@@ -44,9 +44,66 @@ that bound, the code can never overflow; the proof checks it at each digit.
 | `-1`, `+1`, `1.0`, `0x10`, `1 2` | `Invalid` |
 | `5, 5` | `Invalid` |
 
+## Framing from the header block (done)
+
+`framing(block, count)` takes a header block and its number of fields, as
+`parse_block` returns them, and answers:
+
+- `NoBody`: no `Content-Length` and no `Transfer-Encoding` field;
+- `Sized(n)`: exactly one `Content-Length`, with a valid value `n`;
+- `Chunked`: exactly one `Transfer-Encoding`, whose value is `chunked`;
+- `Invalid`: anything else.
+
+It is proven total and equal to `specs.framing`, which reads the fields one
+after the other (`specs.frame`) and folds them with `specs.add_field`:
+the first framing field decides, and any second one, of either kind, makes
+the request invalid.
+
+### Choices, and why they block smuggling
+
+RFC 9112, section 6.3 lists what a server must do; this parser takes the
+strict side of every choice it leaves open.
+
+- **Both `Content-Length` and `Transfer-Encoding`: rejected.** RFC 9112
+  allows a server to ignore `Content-Length` in that case, but says it
+  ought to be handled as an error, since it is how CL.TE and TE.CL
+  smuggling work.
+- **Two `Content-Length` fields: rejected**, even with the same value, and
+  so is a list (`5, 5`).
+- **Two `Transfer-Encoding` fields: rejected**, and so is any value other
+  than exactly `chunked`: `gzip, chunked`, `chunked, gzip`, `identity`,
+  `chunked;` or an empty value. Other codings are not supported (a server
+  answers 501), and a list is where most TE parsing differences hide.
+- **Names and `chunked` are compared without case**, as RFC 9110 requires
+  (`CONTENT-LENGTH`, `cHuNkEd`). Nothing else is folded: `Content_Length`
+  or `Content-Length-X` are ordinary fields.
+- **The count must match.** If `block` holds fewer complete fields than
+  `count` says, the answer is `Invalid`; fields after `count` are not
+  looked at. Use the count that `parse_block` gave for the same bytes.
+
+Not yet covered: an HTTP/1.0 request with `Transfer-Encoding`, which RFC
+9112 says to treat as faulty. That needs the version from the request line
+and comes with the step that ties framing to `parse_head`.
+
+### Examples (from `src/tests.rt`)
+
+| Header block | Framing |
+|---|---|
+| `Host: a` | `NoBody` |
+| `Content-Length: 42` | `Sized(42)` |
+| `CONTENT-LENGTH:   7   ` | `Sized(7)` |
+| `Transfer-Encoding: chunked` | `Chunked` |
+| `transfer-encoding: CHUNKED` | `Chunked` |
+| `Content-Length: 5` + `Transfer-Encoding: chunked` | `Invalid` |
+| `Transfer-Encoding: chunked` + `Content-Length: 5` | `Invalid` |
+| `Content-Length: 5` + `Content-Length: 5` | `Invalid` |
+| `Transfer-Encoding: gzip, chunked` | `Invalid` |
+| `Transfer-Encoding: chunked;` | `Invalid` |
+
 ## Still to come
 
-- The framing of a request from its header block: `Content-Length`,
-  `Transfer-Encoding: chunked`, or no body; every other combination
-  rejected.
+- A theorem that says it directly: `Sized(n)` only with exactly one
+  `Content-Length` field and no `Transfer-Encoding` field, `Chunked` only
+  with exactly one `Transfer-Encoding` field and no `Content-Length` field.
+- The framing of a whole request, with its version.
 - A chunked body decoder.

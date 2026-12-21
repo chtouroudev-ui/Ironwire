@@ -6,6 +6,8 @@
 #[cfg(test)]
 mod tests;
 
+use headers::{parse_field, Field};
+
 /// What a `Content-Length` value says.
 #[derive(Copy, Clone, Drop)]
 pub enum Length {
@@ -40,4 +42,100 @@ pub fn parse_length(value: &[u8]) -> Length
     } else {
         Length::Invalid
     }
+}
+
+/// `b` with ASCII letters in lower case.
+#[total]
+pub fn lower(b: u8) -> u8
+    ensures { result ≡ specs.lower b }
+{
+    if b >= b'A' && b <= b'Z' {
+        b + 32
+    } else {
+        b
+    }
+}
+
+/// Whether `buf` is `pat`, ignoring case. `pat` must be in lower case.
+#[total]
+pub fn same_ci(pat: &[u8], buf: &[u8]) -> bool
+    ensures { result ≡ specs.same_ci pat.now buf.now }
+{
+    if pat.len() != buf.len() {
+        return false;
+    }
+    let mut i = 0;
+    for &p in pat {
+        if lower(buf[i]) != p {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// How the body of a request is framed.
+#[derive(Copy, Clone, Drop)]
+pub enum Framing {
+    /// No `Content-Length` and no `Transfer-Encoding`: no body.
+    NoBody,
+    /// One `Content-Length`: the body is this many bytes.
+    Sized(usize),
+    /// One `Transfer-Encoding: chunked`: the body is chunked.
+    Chunked,
+    /// Two framing fields, a bad length, or a coding other than `chunked`.
+    Invalid,
+}
+
+/// What one more field changes in the framing found so far.
+#[total]
+pub fn add_field(acc: Framing, name: &[u8], value: &[u8]) -> Framing
+    ensures { result ≡ specs.add_field acc name.now value.now }
+{
+    if same_ci(b"content-length", name) {
+        match acc {
+            Framing::NoBody => match parse_length(value) {
+                Length::Valid(n) => Framing::Sized(n),
+                Length::Invalid => Framing::Invalid,
+            },
+            _ => Framing::Invalid,
+        }
+    } else if same_ci(b"transfer-encoding", name) {
+        match acc {
+            Framing::NoBody => {
+                if same_ci(b"chunked", value) {
+                    Framing::Chunked
+                } else {
+                    Framing::Invalid
+                }
+            }
+            _ => Framing::Invalid,
+        }
+    } else {
+        acc
+    }
+}
+
+/// How the body is framed, from a header block and its number of fields,
+/// as `parse_block` returns them: `Complete(count, _)` for `block`.
+#[total]
+pub fn framing(block: &[u8], count: usize) -> Framing
+    ensures { result ≡ specs.framing block.now count }
+{
+    let mut acc = Framing::NoBody;
+    let mut pos = 0;
+    let mut left = count;
+    while left > 0 {
+        let rest = &block[pos..];
+        match parse_field(rest) {
+            Field::Complete(m, s, v, e) => {
+                let after_name = &rest[s..];
+                acc = add_field(acc, &rest[..m], &after_name[..v]);
+                pos += e;
+                left -= 1;
+            }
+            _ => return Framing::Invalid,
+        }
+    }
+    acc
 }

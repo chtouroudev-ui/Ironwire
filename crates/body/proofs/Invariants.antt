@@ -1,9 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.body.crate.given use parse_length-given
+from Rattle.body.crate.given use parse_length-given, same_ci-given, framing-given
 use Rattle.body.specs as specs
-from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use drop, length, ℕ, ◌+◌, ◌≡◌, ◌≤◌
 
 -- The digits read so far are worth `acc`, which never passes the maximum.
 abbrev pub parse_length {𝓁} : parse_length-given {𝓁, _}
@@ -11,4 +11,23 @@ parse_length = record {
   loop-b = λ now.
     (specs.length_from now.acc now.seen now.b-iterator ≡ specs.parse_length now.value.now)
     × (now.acc ≤ 999999999999999999);
+}
+
+-- The bytes compared so far were equal without case.
+abbrev pub same_ci {𝓁} : same_ci-given {𝓁, _}
+same_ci = record {
+  loop-p = λ now.
+    (specs.prefix_ci now.p-iterator (drop now.i now.buf.now) ≡ specs.prefix_ci now.pat.now now.buf.now)
+    × (now.i + length now.p-iterator ≡ length now.pat.now)
+    × (length now.pat.now ≡ length now.buf.now);
+}
+
+-- `left` fields remain after the first `pos` bytes, and `acc` is the framing
+-- of the fields before them.
+abbrev pub framing {𝓁} : framing-given {𝓁, _}
+framing = record {
+  loop-left = λ now.
+    (specs.frame now.left now.acc (drop now.pos now.block.now) ≡ specs.framing now.block.now now.count)
+    × (now.pos ≤ length now.block.now);
+  loop-left-measure = λ now. now.left;
 }

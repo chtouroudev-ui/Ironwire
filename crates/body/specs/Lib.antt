@@ -4,7 +4,9 @@
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, [], cond, drop, eqb, false, leb, length, ltb, take, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌+◌, ◌-◌, ◌*◌
-from Rattle.body.types use Length
+from Rattle.body.types use Length, Framing
+from Rattle.headers.specs use parse_field
+from Rattle.headers.types use Field
 
 -- The largest Content-Length accepted: 10^18 - 1, so that the value always
 -- fits in 64 bits with room to spare.
@@ -25,3 +27,60 @@ length_from acc seen (c ∷ rest) =
 
 abbrev pub parse_length : List ℕ → Length
 parse_length value = length_from 0 false value
+
+-- ASCII letters to lower case; every other byte is left as it is.
+abbrev pub lower : ℕ → ℕ
+lower c = cond (leb 65 c && leb c 90) (c + 32) c
+
+-- Whether `buf` starts with `pat`, ignoring case. `pat` is lower case.
+abbrev pub prefix_ci : List ℕ → List ℕ → Bool
+prefix_ci [] _ = true
+prefix_ci (_ ∷ _) [] = false
+prefix_ci (p ∷ ps) (c ∷ cs) = eqb (lower c) p && prefix_ci ps cs
+
+-- Whether `buf` is `pat`, ignoring case (field names are case-insensitive,
+-- RFC 9110, section 5.1; so are transfer codings, section 10.1.4).
+abbrev pub same_ci : List ℕ → List ℕ → Bool
+same_ci pat buf = eqb (length pat) (length buf) && prefix_ci pat buf
+
+abbrev pub content_length : List ℕ
+content_length = [ 99, 111, 110, 116, 101, 110, 116, 45, 108, 101, 110, 103, 116, 104 ]   -- "content-length"
+
+abbrev pub transfer_encoding : List ℕ
+transfer_encoding = [ 116, 114, 97, 110, 115, 102, 101, 114, 45, 101, 110, 99, 111, 100, 105, 110, 103 ]   -- "transfer-encoding"
+
+abbrev pub chunked : List ℕ
+chunked = [ 99, 104, 117, 110, 107, 101, 100 ]   -- "chunked"
+
+-- What one more field changes. The first framing field decides; any second
+-- one, of either kind, makes the request invalid, and so does a bad value.
+abbrev pub add_field : Framing → List ℕ → List ℕ → Framing
+add_field acc name value =
+  cond (same_ci content_length name)
+    (elim acc [
+      | Framing.NoBody ↦ elim (parse_length value) [
+          | Length.Valid n ↦ Framing.Sized n
+          | Length.Invalid ↦ Framing.Invalid ]
+      | Framing.Sized _ ↦ Framing.Invalid
+      | Framing.Chunked ↦ Framing.Invalid
+      | Framing.Invalid ↦ Framing.Invalid ])
+    (cond (same_ci transfer_encoding name)
+      (elim acc [
+        | Framing.NoBody ↦ cond (same_ci chunked value) Framing.Chunked Framing.Invalid
+        | Framing.Sized _ ↦ Framing.Invalid
+        | Framing.Chunked ↦ Framing.Invalid
+        | Framing.Invalid ↦ Framing.Invalid ])
+      acc)
+
+-- The fields of a block, `left` of them, read one after the other.
+abbrev pub frame : ℕ → Framing → List ℕ → Framing
+frame zero acc buf = acc
+frame (suc left) acc buf = elim (parse_field buf) [
+  | Field.Complete m s v e ↦ frame left (add_field acc (take m buf) (take v (drop s buf))) (drop e buf)
+  | Field.Partial ↦ Framing.Invalid
+  | Field.Invalid _ ↦ Framing.Invalid ]
+
+-- How the body of a request is framed, from its header block and the number
+-- of fields in it, as `parse_block` gives them.
+abbrev pub framing : List ℕ → ℕ → Framing
+framing block count = frame count Framing.NoBody block
