@@ -1,0 +1,10 @@
+{
+  "name": "bench-crud-node",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "fastify": "5.12.10",
+    "pg": "8.23.1"
+  }
+}
