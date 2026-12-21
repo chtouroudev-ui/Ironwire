@@ -1,9 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.body.crate.given use parse_length-given, same_ci-given, framing-given
+from Rattle.body.crate.given use parse_length-given, same_ci-given, framing-given, chunk_size-given, parse_chunked-given
 use Rattle.body.specs as specs
-from RattleGenerated.Prelude use drop, length, ℕ, ◌+◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use drop, length, true, ℕ, ◌+◌, ◌≡◌, ◌≤◌
 
 -- The digits read so far are worth `acc`, which never passes the maximum.
 abbrev pub parse_length {𝓁} : parse_length-given {𝓁, _}
@@ -29,5 +29,26 @@ framing = record {
   loop-left = λ now.
     (specs.frame now.left now.acc (drop now.pos now.block.now) ≡ specs.framing now.block.now now.count)
     × (now.pos ≤ length now.block.now);
+  loop-left-measure = λ now. now.left;
+}
+
+-- The state (i, acc, cr) is the spec's own state after `i` bytes.
+abbrev pub chunk_size {𝓁} : chunk_size-given {𝓁, _}
+chunk_size = record {
+  loop-b = λ now.
+    (specs.size_from now.i now.acc now.cr now.b-iterator ≡ specs.chunk_size now.buf.now)
+    × (now.i + length now.b-iterator ≡ length now.buf.now)
+    × (now.acc ≤ 18446744073709551615)
+    × (now.cr ≡ true → 2 ≤ now.i);
+}
+
+-- The chunks before `pos` hold `total` bytes of data, and the spec goes on
+-- from `pos` with `left` chunks allowed.
+abbrev pub parse_chunked {𝓁} : parse_chunked-given {𝓁, _}
+parse_chunked = record {
+  loop-left = λ now.
+    (specs.chunks now.left now.total now.pos (drop now.pos now.buf.now) ≡ specs.parse_chunked now.buf.now)
+    × (now.pos ≤ length now.buf.now)
+    × (now.total ≤ now.pos);
   loop-left-measure = λ now. now.left;
 }

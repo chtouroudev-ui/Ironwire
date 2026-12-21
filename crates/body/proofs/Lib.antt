@@ -5,14 +5,16 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from native.List use drop-drop, drop_of_length-le, take_of_length-le
 from Rattle.body.crate.proofs.Frame use frame-step, frame-step-at
+from Rattle.body.crate.proofs.Chunks use chunks-unfold
 from Rattle.body.crate.proofs.NoSmuggling use framing-chunked, framing-sized
 from Rattle.body.crate.needs use
     framing-returns-clause-only_chunked-goal, framing-returns-clause-only_one_length-goal
 
 pub mod Frame
 pub mod NoSmuggling
+pub mod Chunks
 
-pub ruleset default_tactic = (auto, drop_next, drop_of_length-le, take_of_length-le, drop-drop, frame-step, frame-step-at)
+pub ruleset default_tactic = (auto, drop_next, drop_of_length-le, take_of_length-le, drop-drop, frame-step, frame-step-at, chunks-unfold)
 
 -- No ambiguous request is accepted: see proofs/NoSmuggling.antt.
 pub framing-returns-clause-only_one_length {𝓁} : framing-returns-clause-only_one_length-goal {𝓁}
