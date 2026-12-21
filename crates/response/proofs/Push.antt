@@ -27,3 +27,26 @@ pub field-bytes : (o n v : List ℕ)
     ≡ o ++ (n ++ (58 ∷ 32 ∷ (v ++ (13 ∷ 10 ∷ []))))
 field-bytes [] n v = fb-n n v
 field-bytes (x ∷ xs) n v = rw (field-bytes xs n v) refl
+
+fb-p : (p d : List ℕ) → ((p ++ d) ++ (13 ∷ [])) ++ (10 ∷ []) ≡ p ++ (d ++ (13 ∷ 10 ∷ []))
+fb-p [] d = fb-v d
+fb-p (x ∷ xs) d = rw (fb-p xs d) refl
+
+-- A prefix, some bytes, then CRLF.
+pub line-bytes : (o p d : List ℕ)
+  → (((o ++ p) ++ d) ++ (13 ∷ [])) ++ (10 ∷ []) ≡ o ++ (p ++ (d ++ (13 ∷ 10 ∷ [])))
+line-bytes [] p d = fb-p p d
+line-bytes (x ∷ xs) p d = rw (line-bytes xs p d) refl
+
+fb-h : (h : List ℕ) (a b c : ℕ) (r : List ℕ)
+  → ((((((h ++ (a ∷ [])) ++ (b ∷ [])) ++ (c ∷ [])) ++ (32 ∷ [])) ++ r) ++ (13 ∷ [])) ++ (10 ∷ [])
+    ≡ h ++ (a ∷ b ∷ c ∷ 32 ∷ (r ++ (13 ∷ 10 ∷ [])))
+fb-h [] a b c r = rw (fb-v r) refl
+fb-h (x ∷ xs) a b c r = rw (fb-h xs a b c r) refl
+
+-- The pushes of `push_status`.
+pub status-bytes : (o h : List ℕ) (a b c : ℕ) (r : List ℕ)
+  → (((((((o ++ h) ++ (a ∷ [])) ++ (b ∷ [])) ++ (c ∷ [])) ++ (32 ∷ [])) ++ r) ++ (13 ∷ [])) ++ (10 ∷ [])
+    ≡ o ++ (h ++ (a ∷ b ∷ c ∷ 32 ∷ (r ++ (13 ∷ 10 ∷ []))))
+status-bytes [] h a b c r = fb-h h a b c r
+status-bytes (x ∷ xs) h a b c r = rw (status-bytes xs h a b c r) refl

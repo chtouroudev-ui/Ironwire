@@ -1,0 +1,62 @@
+-- The number round trip: the digits `push_decimal` writes are read back
+-- by the body crate's `parse_length` as the same number, for every length
+-- that `parse_length` accepts (up to 10^18 - 1).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, List, [], cond, false, leb, ltb, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌≡◌, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, refl
+from Rattle.body.specs use is_digit, length_from, max_before_digit, parse_length
+from Rattle.body.types use Length
+from Rattle.response.specs use decimal, decimal_go
+
+-- Whether `f` steps are enough to write all the digits of `n`.
+abbrev fits : ℕ → ℕ → Bool
+fits zero n = false
+fits (suc f) n = ltb n 10 || fits f (n / 10)
+
+abbrev pw : ℕ → ℕ
+pw zero = 1
+pw (suc k) = 10 * pw k
+
+fits-small : (k n : ℕ) → n < pw (suc k) → fits (suc k) n ≡ true
+fits-small zero n h = let a : ltb n 10 ≡ true = grind h in rw a refl
+fits-small (suc k) n h = step (ltb n 10) refl (λ m. fits-small k m)
+  where
+    step : (b : Bool) → ltb n 10 ≡ b → ((m : ℕ) → m < pw (suc k) → fits (suc k) m ≡ true) → fits (suc (suc k)) n ≡ true
+    step true e ih = rw e refl
+    step false e ih =
+      let small : n / 10 < pw (suc k) = omega in
+      rw (e, ih (n / 10) small) refl
+
+or-right : (a b : Bool) → a ≡ false → (a || b) ≡ true → b ≡ true
+or-right false b e h = h
+or-right true b e h = absurd (cc e)
+
+digit : (n : ℕ) → n < 10 → is_digit (48 + n) ≡ true
+digit n h = grind h
+
+-- Reading the digits of `n`, then `acc`, is reading `acc` after `n`.
+reads : (f n : ℕ) (acc : List ℕ) → fits f n ≡ true → n ≤ 999999999999999999
+  → length_from 0 false (decimal_go f n acc) ≡ length_from n true acc
+reads zero n acc h b = absurd (cc h)
+reads (suc f) n acc h b = step (ltb n 10) refl (λ m. reads f m ((48 + n % 10) ∷ acc))
+  where
+    step : (c : Bool) → ltb n 10 ≡ c
+      → ((m : ℕ) → fits f m ≡ true → m ≤ 999999999999999999 → length_from 0 false (decimal_go f m ((48 + n % 10) ∷ acc)) ≡ length_from m true ((48 + n % 10) ∷ acc))
+      → length_from 0 false (decimal_go (suc f) n acc) ≡ length_from n true acc
+    step true e ih =
+      let lt : n < 10 = grind e in
+      let a : 0 * 10 + (48 + n - 48) ≡ n = omega in
+      rw (e, digit n lt, a) refl
+    step false e ih =
+      let rest = or-right (ltb n 10) (fits f (n / 10)) e h in
+      let lt : n % 10 < 10 = omega in
+      let room : leb (n / 10) max_before_digit ≡ true = grind b in
+      let a : n / 10 * 10 + (48 + n % 10 - 48) ≡ n = omega in
+      rw (e, ih (n / 10) rest omega, digit (n % 10) lt, room, a) refl
+
+-- The theorem.
+pub decimal-reads : (n : ℕ) → n ≤ 999999999999999999 → parse_length (decimal n) ≡ Length.Valid n
+decimal-reads n b =
+  let big : pw 20 ≡ 100000000000000000000 = refl in
+  let small : n < pw 20 = rw big omega in
+  rw (reads 20 n [] (fits-small 19 n small) b) refl

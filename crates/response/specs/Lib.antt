@@ -4,7 +4,7 @@
 -- through a name or a value.
 
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use Bool, List, [], cond, length, ltb, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌++◌
+from RattleGenerated.Prelude use Bool, List, [], cond, false, leb, length, ltb, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌++◌, ◌+◌, ◌/◌, ◌%◌
 from Rattle.headers.specs use is_field_vchar, is_ows, is_tchar
 
 -- Every byte is a tchar.
@@ -39,3 +39,33 @@ field_ok name value =
 -- The bytes of a field line: name, ": ", value, CRLF.
 abbrev pub encode_field : List ℕ → List ℕ → List ℕ
 encode_field name value = name ++ (58 ∷ 32 ∷ (value ++ (13 ∷ 10 ∷ [])))
+
+-- The status line: `HTTP/1.1`, a three-digit code from 100 to 599, and a
+-- reason phrase of the bytes a field value may hold (RFC 9112, section 4).
+abbrev pub status_ok : ℕ → List ℕ → Bool
+status_ok code reason = leb 100 code && leb code 599 && all_value reason
+
+abbrev pub http11 : List ℕ
+http11 = 72 ∷ 84 ∷ 84 ∷ 80 ∷ 47 ∷ 49 ∷ 46 ∷ 49 ∷ 32 ∷ []   -- "HTTP/1.1 "
+
+abbrev pub encode_status : ℕ → List ℕ → List ℕ
+encode_status code reason =
+  http11 ++ ((48 + code / 100) ∷ (48 + code / 10 % 10) ∷ (48 + code % 10) ∷ 32 ∷ (reason ++ (13 ∷ 10 ∷ [])))
+
+-- A number in decimal, most significant digit first, no leading zero.
+-- `decimal_go` puts the digits of `n` in front of `acc`; 20 digits are
+-- enough for any 64-bit number.
+abbrev pub decimal_go : ℕ → ℕ → List ℕ → List ℕ
+decimal_go zero n acc = acc
+decimal_go (suc f) n acc =
+  cond (ltb n 10) ((48 + n) ∷ acc) (decimal_go f (n / 10) ((48 + n % 10) ∷ acc))
+
+abbrev pub decimal : ℕ → List ℕ
+decimal n = decimal_go 20 n []
+
+-- "Content-Length: ", the digits, CRLF.
+abbrev pub content_length : List ℕ
+content_length = 67 ∷ 111 ∷ 110 ∷ 116 ∷ 101 ∷ 110 ∷ 116 ∷ 45 ∷ 76 ∷ 101 ∷ 110 ∷ 103 ∷ 116 ∷ 104 ∷ []
+
+abbrev pub encode_length : ℕ → List ℕ
+encode_length n = encode_field content_length (decimal n)
