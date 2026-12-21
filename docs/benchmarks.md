@@ -1,6 +1,6 @@
 # Benchmarks
 
-Measured with `scripts/bench.sh` (`line` or `head` mode). Raw numbers, one line per round, are in
+Measured with `scripts/bench.sh` (`line`, `head` or `chunked` mode). Raw numbers, one line per round, are in
 `docs/benchmarks/<date>/`. A result is only as good as its caveats, so read
 them before quoting a number.
 
@@ -93,3 +93,40 @@ httparse number moved by more than a quarter with only a change of driver
 code (the slot count became a const generic parameter). That is a reminder
 that the line-only comparison measures little. Raw data:
 [`benchmarks/2026-12-21-line-rerun/`](benchmarks/2026-12-21-line-rerun/).
+
+## 2026-12-21, chunked bodies
+
+Same machine and toolchains, `scripts/bench.sh 50000 chunked`, 50,000
+rounds (a first run of 20,000 rounds gave the same medians, 42.2 and
+40.2 ns, with a noisier p99). Raw data:
+[`benchmarks/2026-12-21-chunked/`](benchmarks/2026-12-21-chunked/).
+
+Each input is a whole chunked body, last chunk included, from
+`corpus/chunked/` (`scripts/gen_chunked.py`, fixed seed): 20 bodies in one
+small chunk, 20 streams of 2 to 40 small chunks, 10 bodies of 1 to 4
+chunks of 1 to 16 KiB, and an empty body. 51 inputs, 226,637 bytes per
+round. There are no trailers and no extensions, so both parsers read the
+same thing. Rattle runs `parse_chunked` (`crates/body`, proven); the Rust
+side runs `httparse::parse_chunk_size` in the loop a server would write
+(size line, skip the data, check the CRLF, stop at the last chunk and its
+empty line). Both return the same checksum.
+
+| Parser | Median per input | p99 per input |
+|---|---|---|
+| Rattle `parse_chunked` (proven) | 42.0 ns | 45.8 ns |
+| httparse 1.10.1 `parse_chunk_size` loop | 39.6 ns | 42.1 ns |
+
+**The proven decoder is about 6% slower.** Neither reads the data bytes,
+only the size lines and the CRLF after each chunk, so the time depends on
+the number of chunks, not on the body size; a throughput in MB/s would mean
+nothing here and is left out.
+
+### Caveats
+
+- **Not the same rules.** `httparse::parse_chunk_size` accepts chunk
+  extensions and spaces before them, which Rattle rejects; the Rust loop
+  here does not read trailers, which Rattle checks with `parse_block`.
+  Neither shows up in this corpus.
+- **The Rust loop is ours**, about 25 lines in `bench/rust/src/main.rs`; a
+  real server's loop may be slower or faster.
+- Shared machine, no CPU pinning, one run published as it came out.

@@ -19,3 +19,7 @@ Lines of 8 KiB and more are tested in `crates/request_line/src/tests.rt`.
 `heads/` holds whole request heads (request line, header block, empty
 line) in the same layout: 62 valid, 58 invalid, and `heads/expected.tsv`.
 `scripts/gen_heads.py` writes them and `crates/request/src/corpus.rt`.
+
+`chunked/` holds 51 valid chunked bodies (no trailers, no extensions) for
+`scripts/bench.sh ROUNDS chunked`, written by `scripts/gen_chunked.py` with a
+fixed seed.

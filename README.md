@@ -59,7 +59,7 @@ and a row only says "proven" once `bazel build` has checked the proof.
 | `request_line` | line parsed, 4 contracts (the 4th without the limit) | `parse_request_line`: total, equal to the spec, positions in bounds, a decided answer never changes, a partial line can be finished; `path_len` equal to the spec | 38 tests: 72 hand-written inputs, 205 corpus files, 4,240 prefixes | Rattle front end, x86-64 Linux model, the spec |
 | `headers` | field lines and the block parsed (milestone 2 in progress) | `parse_field` and `parse_block`: total, equal to the spec (limits included), positions in bounds, a decided answer never changes | 12 tests (58 inputs) | Rattle front end, x86-64 Linux model, the spec |
 | `request` | whole requests parsed, head and body | `parse_head`: total, equal to the spec, positions in bounds, a decided answer never changes; `parse_request`: total, equal to the spec, in bounds, `Transfer-Encoding` refused in HTTP/1.0 | 22 tests: 35 hand-written inputs, 120 corpus heads, 31,941 prefixes | Rattle front end, x86-64 Linux model, the specs |
-| `body` | framing decided, chunked bodies read (phase 3 in progress) | `parse_length`: total, equal to the spec, at most 10^18 - 1, no overflow; `framing`: total, equal to the spec, and `Sized`/`Chunked` only with exactly one framing field (no smuggling by CL.TE, TE.CL, CL.CL or TE.TE); `chunk_size` and `parse_chunked`: total, equal to the spec, in bounds, no overflow | 9 tests (98 inputs) | Rattle front end, x86-64 Linux model, the spec |
+| `body` | framing decided, chunked bodies read (the gate of phase 3) | `parse_length`: total, equal to the spec, at most 10^18 - 1, no overflow; `framing`: total, equal to the spec, and `Sized`/`Chunked` only with exactly one framing field (no smuggling by CL.TE, TE.CL, CL.CL or TE.TE); `chunk_size` and `parse_chunked`: total, equal to the spec, in bounds, no overflow | 9 tests (98 inputs) | Rattle front end, x86-64 Linux model, the spec |
 
 Target guarantees for `request_line` (milestone 1): memory safety,
 termination, no panic, and agreement with the specification. They are goals,
@@ -72,13 +72,14 @@ between proven, tested and assumed is in [docs/trust.md](docs/trust.md).
 
 ## Status
 
-Milestone 2 (`v0.2.0`) is done: a whole HTTP/1.1 request head (request
-line, then header fields) is parsed by proven code, total, equal to its
-specification, in bounds and stable once decided, with limits of 100 fields
-and 16 KiB of headers. Milestone 1 (`v0.1.0`) was the request line alone.
-Next is phase 3: the request body (`Content-Length`, chunked encoding) and
-the rejection of ambiguous requests. There is no networking, and there will
-be none before phase 5. See [ROADMAP.md](ROADMAP.md).
+Milestone 3 (`v0.3.0`) is done: a whole HTTP/1.1 request, head and body,
+is read by proven code. The body is framed by exactly one `Content-Length`
+or exactly one `Transfer-Encoding: chunked`, and it is proven that no
+ambiguous request (the basis of request smuggling) is ever accepted.
+Milestone 2 (`v0.2.0`) was the request head, milestone 1 (`v0.1.0`) the
+request line. Next is phase 4: a router and data validation. There is no
+networking, and there will be none before phase 5. See
+[ROADMAP.md](ROADMAP.md).
 
 ## Repository layout
 
@@ -106,8 +107,11 @@ proven Rattle parser takes about 166 ns per head and Rust's
 about 4% slower**, with no SIMD yet. On request lines alone the Rattle
 parser is faster, but httparse does more work there, so that comparison
 says little. Method, raw numbers and every caveat:
-[docs/benchmarks.md](docs/benchmarks.md). Run `scripts/bench.sh ROUNDS head`
-to reproduce.
+[docs/benchmarks.md](docs/benchmarks.md). On chunked bodies, the proven
+decoder takes about 42 ns per body and a loop over httparse's
+`parse_chunk_size` about 40 ns (6% slower). Run
+`scripts/bench.sh ROUNDS head` or `scripts/bench.sh ROUNDS chunked` to
+reproduce.
 
 ## Contributing
 

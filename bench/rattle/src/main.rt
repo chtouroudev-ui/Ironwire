@@ -1,10 +1,13 @@
-//! Times `parse_request_line` or `parse_head` over the given files.
+//! Times `parse_request_line`, `parse_head` or `parse_chunked` over the
+//! given files.
 //!
 //! Usage: bench ROUNDS MODE FILE...
-//! MODE is `line` (parse_request_line) or `head` (parse_head). Each round
+//! MODE is `line` (parse_request_line), `head` (parse_head) or `chunked`
+//! (parse_chunked). Each round
 //! parses every file once. It prints one line per round, the round's time in
 //! nanoseconds, then a checksum so that no work is skipped.
 
+use body::{parse_chunked, Body};
 use request::{parse_head, Head};
 use request_line::{parse_request_line, Line};
 use std::env;
@@ -28,11 +31,21 @@ fn head(input: &[u8]) -> usize {
     }
 }
 
+fn chunked(input: &[u8]) -> usize {
+    match parse_chunked(input) {
+        Body::Complete(t, e) => t + e,
+        Body::Partial => 1,
+        Body::Invalid => 2,
+    }
+}
+
 #[unconfined]
 fn main() {
     let mut arguments = env::args().skip(1);
     let rounds: usize = arguments.next().unwrap().parse().unwrap();
-    let heads = arguments.next().unwrap() == "head";
+    let mode = arguments.next().unwrap();
+    let heads = mode == "head";
+    let chunks = mode == "chunked";
     let mut inputs: Vec<Vec<u8>> = Vec::new();
     for path in arguments {
         let mut bytes = Vec::new();
@@ -44,7 +57,13 @@ fn main() {
     while round < rounds {
         let start = Instant::now();
         for input in &inputs {
-            let value = if heads { head(input) } else { line(input) };
+            let value = if chunks {
+                chunked(input)
+            } else if heads {
+                head(input)
+            } else {
+                line(input)
+            };
             checksum = checksum.wrapping_add(value);
         }
         println!("{}", start.elapsed().as_nanos());

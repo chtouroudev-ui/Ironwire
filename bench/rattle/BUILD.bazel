@@ -1,12 +1,13 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary")
 
-# Measures parse_request_line or parse_head. Unproven driver code: see bench/README.md.
+# Measures parse_request_line, parse_head or parse_chunked. Unproven driver code: see bench/README.md.
 rattle_binary(
     name = "bench",
     o3 = True,
     # Driver code, outside any proof (CONTRIBUTING.md, rule 4).
     proved = False,
     deps = [
+        "//crates/body",
         "//crates/request",
         "//crates/request_line",
         "@rattle//library/std",
