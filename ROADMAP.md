@@ -265,6 +265,8 @@ up to date as each phase lands.
   fields, proven free of LF, CR and quotes; request IDs. Error logs to come.
 - **Logs:** an access log line per request and error logs, with values
   escaped (no log injection); request IDs.
+- **Graceful stop:** done (SIGTERM, SIGINT; `GET /ready` answers 503
+  while stopping), in both modes.
 - **Graceful shutdown** on a signal: stop accepting, finish what is in
   flight, then exit. Health and readiness routes.
 - **Unproven, documented:** the socket calls themselves and the timers.
