@@ -24,8 +24,35 @@ use std::env;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
+use std::signal::{Signal, Signals};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// What the threads share: whether a stop was asked (SIGTERM, SIGINT),
+/// and how many connections (threads mode) or workers (epoll mode) are
+/// still running.
+#[derive(Drop)]
+pub struct Shared {
+    pub stop: AtomicUsize,
+    pub running: AtomicUsize,
+}
+
+impl Shared {
+    pub fn stopping(&self) -> bool {
+        self.stop.load(Ordering::Relaxed) != 0
+    }
+}
+
+/// While stopping, a complete request is answered with a close: the
+/// connection machine is told so, and decides as for any close.
+pub fn closing_if(seen: Event, stopping: bool) -> Event {
+    match seen {
+        Event::Complete(close) => Event::Complete(close || stopping),
+        other => other, // catch-all: every other event passes through
+    }
+}
 
 /// The routes of the application.
 pub const ROUTES: &[u8] = app::ROUTES;
@@ -65,7 +92,7 @@ fn unchunk(out: &mut Vec<u8>, buf: &[u8], start: usize) {
 /// Answers one complete request, `buf[..end]`, whose head is `buf[..e]`:
 /// finds the route, builds the `Request`, and lets the application
 /// (`app.rt`) answer it.
-fn handle(out: &mut Vec<u8>, index: &[usize], buf: &[u8], e: usize, kind: Kind, close: bool, keep: bool) {
+fn handle(out: &mut Vec<u8>, index: &[usize], buf: &[u8], e: usize, kind: Kind, close: bool, keep: bool, stopping: bool) {
     let (m, t) = match parse_head(buf) {
         Head::Complete(m, t, _, _, _) => (m, t),
         _ => {
@@ -77,6 +104,17 @@ fn handle(out: &mut Vec<u8>, index: &[usize], buf: &[u8], e: usize, kind: Kind, 
     let target = &buf[m + 1..m + 1 + t];
     let p = path_len(target);
     let path = &target[..p];
+    if path == b"/ready" {
+        // Readiness: 503 once the server is stopping, so that a load
+        // balancer stops sending it requests.
+        let r = if stopping {
+            Response::new(503, b"Service Unavailable", b"text/plain", b"stopping\n")
+        } else {
+            Response::text(b"ready\n")
+        };
+        respond(out, r, close, keep);
+        return;
+    }
     match dispatch_indexed(ROUTES, index, method, path) {
         Dispatch::Found(route, s, v) => {
             let mut data = Vec::new();
@@ -218,11 +256,11 @@ impl Logger {
 /// Answers the complete request at the start of `buf`, closing after it
 /// if `close`, and moves the rest of the buffer to its start. Returns the
 /// new fill.
-pub fn answer_one(out: &mut Vec<u8>, index: &[usize], buf: &mut [u8], filled: usize, close: bool, keep: bool, log: &mut Logger) -> usize {
+pub fn answer_one(out: &mut Vec<u8>, index: &[usize], buf: &mut [u8], filled: usize, close: bool, keep: bool, log: &mut Logger, stopping: bool) -> usize {
     match parse_request(&buf[..filled]) {
         Request::Complete(e, kind, end) => {
             let start = out.len();
-            handle(out, index, &buf[..end], e, kind, close, keep && !close);
+            handle(out, index, &buf[..end], e, kind, close, keep && !close, stopping);
             log.note(&buf[..e], out, start);
             let mut i = 0;
             while end + i < filled {
@@ -238,8 +276,9 @@ pub fn answer_one(out: &mut Vec<u8>, index: &[usize], buf: &mut [u8], filled: us
 /// Serves one connection. What it does next is decided by the proven
 /// machine of `crates/lifecycle`; this loop only does the I/O.
 #[unconfined]
-fn serve(mut stream: TcpStream, mut log: Logger) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+fn serve(mut stream: TcpStream, mut log: Logger, shared: &Shared) {
+    let mut idle = 0;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
     let _ = stream.set_nodelay(true);
     let mut buf = [0u8; CAPACITY];
@@ -249,11 +288,12 @@ fn serve(mut stream: TcpStream, mut log: Logger) {
     let mut phase = Phase::Open;
     let mut n = 0;
     loop {
+        let stopping = shared.stopping();
         let (seen, keep) = see(&buf, filled);
-        match step(&mut phase, &mut n, seen) {
+        match step(&mut phase, &mut n, closing_if(seen, stopping)) {
             Action::Answer(close) => {
                 out.clear();
-                filled = answer_one(&mut out, &index, &mut buf, filled, close, keep, &mut log);
+                filled = answer_one(&mut out, &index, &mut buf, filled, close, keep, &mut log, stopping);
                 log.flush();
                 if close {
                     finish(&mut stream, &out);
@@ -263,15 +303,25 @@ fn serve(mut stream: TcpStream, mut log: Logger) {
                     return;
                 }
             }
+            Action::Read if stopping && filled == 0 => return,
             Action::Read => match stream.read(&mut buf[filled..]) {
                 Ok(0) => {
                     step(&mut phase, &mut n, Event::Eof);
                     return;
                 }
-                Ok(k) => filled += k,
-                Err(_) => {
-                    step(&mut phase, &mut n, Event::Idle);
-                    return;
+                Ok(k) => {
+                    filled += k;
+                    idle = 0;
+                }
+                Err(e) => {
+                    // Reads wait 1 s at a time, so that a stop is seen
+                    // soon; 10 s without a byte is the time limit.
+                    let waited = e.kind() == std::io::ErrorKind::WouldBlock || e.kind() == std::io::ErrorKind::TimedOut;
+                    idle += 1;
+                    if !waited || idle >= 10 {
+                        step(&mut phase, &mut n, Event::Idle);
+                        return;
+                    }
                 }
             },
             Action::TooLarge => {
@@ -363,24 +413,69 @@ fn settings() -> (String, String, usize, bool) {
     (address, mode, workers, false)
 }
 
+/// Accepts connections until a stop, then closes the listener.
 #[unconfined]
-fn main() {
-    let (address, mode, workers, logging) = settings();
-    let listener = TcpListener::bind(address.as_str()).unwrap();
-    println!("listening on {} ({})", listener.local_addr().unwrap(), mode);
-    if mode == "epoll" {
-        events::run(listener, workers, logging);
-        return;
-    }
+fn accept_all(listener: TcpListener, logging: bool, shared: Arc<Shared>) {
     let mut connections = 0;
     loop {
         match listener.accept() {
             Ok((stream, _)) => {
+                if shared.stopping() {
+                    return;
+                }
                 let log = Logger::new(logging, b't', 0, connections);
                 connections += 1;
-                thread::spawn_detached(move || serve(stream, log));
+                shared.running.fetch_add(1, Ordering::Relaxed);
+                let mine = shared.clone();
+                thread::spawn_detached(move || {
+                    serve(stream, log, &mine);
+                    mine.running.fetch_sub(1, Ordering::Relaxed);
+                });
             }
             Err(_) => {}
         }
     }
+}
+
+/// How long a stop waits for what is in flight.
+const GRACE: Duration = Duration::from_secs(12);
+
+#[unconfined]
+fn main() {
+    // Before any thread starts: SIGTERM and SIGINT are then read here, and
+    // the other threads never see them.
+    let signals = Signals::new(&[Signal::Terminate, Signal::Interrupt]);
+    let (address, mode, workers, logging) = settings();
+    let listener = TcpListener::bind(address.as_str()).unwrap();
+    let local = listener.local_addr().unwrap();
+    println!("listening on {} ({})", local, mode);
+    let shared = Arc::new(Shared { stop: AtomicUsize::new(0), running: AtomicUsize::new(0) });
+    if mode == "epoll" {
+        events::run(listener, workers, logging, shared.clone());
+    } else {
+        let mine = shared.clone();
+        thread::spawn_detached(move || accept_all(listener, logging, mine));
+    }
+    let Ok(signals) = signals else {
+        // No signal handling: run until killed.
+        loop {
+            thread::sleep(Duration::from_secs(3600));
+        }
+    };
+    let _ = signals.wait();
+    eprintln!("stopping: no new connections, finishing those in flight");
+    shared.stop.store(1, Ordering::Relaxed);
+    // Wakes the accepting thread, which then closes the listener.
+    let _ = TcpStream::connect(local);
+    let start = Instant::now();
+    while shared.running.load(Ordering::Relaxed) > 0 && start.elapsed() < GRACE {
+        thread::sleep(Duration::from_millis(50));
+    }
+    let left = shared.running.load(Ordering::Relaxed);
+    if left > 0 {
+        eprintln!("stopped, {} still running after the grace period", left);
+    } else {
+        eprintln!("stopped");
+    }
+    std::process::exit(0);
 }

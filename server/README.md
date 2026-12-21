@@ -46,10 +46,27 @@ by `crates/accesslog` (any byte that is not printable ASCII, and `"` and
 and the bytes of the answer. Lines are written once per batch of
 answers, not per request.
 
+## Stopping
+
+On SIGTERM or SIGINT (`docker stop`, Ctrl-C) the server stops gracefully:
+
+1. It stops accepting: the listening socket is closed, and new
+   connections are refused.
+2. Connections with nothing in flight are closed at once. A request in
+   flight is finished and answered with `Connection: close` (the
+   connection machine of `crates/lifecycle` is told the request asks to
+   close, and decides as for any close).
+3. The process exits once every connection is done, or after 12 s.
+
+`GET /ready` answers 200 `ready`, and 503 `stopping` once a stop has
+begun, so that a load balancer can take the server out first
+(`/health` stays 200 while the process is up).
+
 ## Behaviour
 
 - Two modes. `threads` (the default): one thread per connection, with 10 s
-  read and write time limits. `epoll WORKERS` (`src/events.rt`): WORKERS
+  read and write time limits (reads wait 1 s at a time, so that a stop
+  is seen quickly). `epoll WORKERS` (`src/events.rt`): WORKERS
   event loops on nonblocking sockets, at most 4,096 connections each, idle
   connections closed after 10 s.
 - Keep-alive, pipelined requests (the bytes after `end` are kept for the

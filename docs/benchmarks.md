@@ -313,3 +313,14 @@ run each; raw output in
 
 The rates match phase 7 within the noise, with a new connection every
 1,000 requests.
+
+With the access log (off) and the graceful stop added, on a quiet
+machine (raw output in
+[`benchmarks/2026-12-22-load-phase9-stop/`](benchmarks/2026-12-22-load-phase9-stop/)):
+
+| Mode | Run | Requests/s | p50 | p99 | Wrong |
+|---|---|---|---|---|---|
+| a thread per connection | first | 959,262 | 60 µs | 159 µs | 0 |
+| a thread per connection | after abuse | 1,000,799 | 60 µs | 122 µs | 0 |
+| `epoll`, 4 workers | first | 764,665 | 78 µs | 170 µs | 0 |
+| `epoll`, 4 workers | after abuse | 750,813 | 80 µs | 177 µs | 0 |
