@@ -1,0 +1,27 @@
+-- The specification of the request body's framing (RFC 9112, section 6).
+-- docs/spec-body.md explains it in plain English.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, drop, eqb, false, leb, length, ltb, take, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌+◌, ◌-◌, ◌*◌
+from Rattle.body.types use Length
+
+-- The largest Content-Length accepted: 10^18 - 1, so that the value always
+-- fits in 64 bits with room to spare.
+abbrev pub max_before_digit : ℕ
+max_before_digit = 99999999999999999   -- (10^18 - 1) / 10, rounded down
+
+abbrev pub is_digit : ℕ → Bool
+is_digit c = leb 48 c && leb c 57
+
+-- Content-Length = 1*DIGIT (RFC 9110, section 8.6). `acc` is the value of
+-- the digits read so far, `seen` says whether there was one.
+abbrev pub length_from : ℕ → Bool → List ℕ → Length
+length_from acc seen [] = cond seen (Length.Valid acc) Length.Invalid
+length_from acc seen (c ∷ rest) =
+  cond (is_digit c && leb acc max_before_digit)
+    (length_from (acc * 10 + (c - 48)) true rest)
+    Length.Invalid
+
+abbrev pub parse_length : List ℕ → Length
+parse_length value = length_from 0 false value

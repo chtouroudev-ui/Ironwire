@@ -33,7 +33,8 @@ ironwire/
 ├── crates/
 │   ├── request_line/        # milestone 1: the request line
 │   ├── headers/             # milestone 2: header fields
-│   └── request/             # milestone 2: the whole request head
+│   ├── request/             # milestone 2: the whole request head
+│   └── body/                # phase 3: the request body
 │       ├── BUILD.bazel      # rattle_library + tests
 │       ├── src/lib.rt       # the parser
 │       ├── specs/Lib.antt   # what a valid request line is

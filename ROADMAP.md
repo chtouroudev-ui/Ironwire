@@ -98,3 +98,20 @@ milestone 3.
    heads (a fair comparison, unlike milestone 1). (Done: about 4% slower than
    httparse, see `docs/benchmarks.md`.)
 
+## Phase 3: request body and ambiguous requests (in progress)
+
+**Scope.** A new crate, `crates/body`, decides how a request body is framed
+and decodes it, from in-memory buffers (RFC 9112, section 6). The gate:
+no ambiguous request is accepted, proven.
+
+**Steps**, each deliverable and checkable on its own:
+
+1. `Content-Length` values: digits only, bounded, no overflow. (Done.)
+2. Framing from the header block: exactly one `Content-Length`, or exactly
+   one `Transfer-Encoding: chunked`, or neither (no body). Every other
+   combination is rejected, proven. Names compared without case.
+3. A chunked body decoder, incremental like the head parsers, with proven
+   limits on chunk sizes and on the total.
+4. A bounded buffer pool, if the server design of phase 5 confirms the need.
+5. Tests, corpus and benchmark against httparse's chunked decoder.
+

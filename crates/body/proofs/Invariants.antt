@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.body.crate.given use parse_length-given
+use Rattle.body.specs as specs
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌≤◌
+
+-- The digits read so far are worth `acc`, which never passes the maximum.
+abbrev pub parse_length {𝓁} : parse_length-given {𝓁, _}
+parse_length = record {
+  loop-b = λ now.
+    (specs.length_from now.acc now.seen now.b-iterator ≡ specs.parse_length now.value.now)
+    × (now.acc ≤ 999999999999999999);
+}

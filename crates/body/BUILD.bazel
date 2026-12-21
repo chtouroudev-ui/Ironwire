@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# Phase 3: the request body, and how its length is known.
+rattle_library(
+    name = "body",
+    deps = [
+        "//crates/headers",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "tests",
+    size = "small",
+    crate = ":body",
+)

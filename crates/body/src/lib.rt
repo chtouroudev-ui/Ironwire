@@ -1,0 +1,43 @@
+// The request body (phase 3): how its length is known, and its decoding.
+// RFC 9112, section 6.
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+/// What a `Content-Length` value says.
+#[derive(Copy, Clone, Drop)]
+pub enum Length {
+    /// The body is this many bytes long.
+    Valid(usize),
+    /// Not one or more digits, or more than `MAX_LENGTH`.
+    Invalid,
+}
+
+/// The largest `Content-Length` accepted: 10^18 - 1.
+pub const MAX_LENGTH: usize = 999_999_999_999_999_999;
+
+/// Reads a `Content-Length` value, as `parse_field` returns it (without
+/// the spaces around it).
+#[total]
+pub fn parse_length(value: &[u8]) -> Length
+    ensures { result ≡ specs.parse_length value.now }
+    ensures in_bounds { (n : ℕ) → result ≡ types.Length.Valid n → n ≤ 999999999999999999 }
+{
+    let mut acc = 0;
+    let mut seen = false;
+    for &b in value {
+        if b >= b'0' && b <= b'9' && acc <= MAX_LENGTH / 10 {
+            acc = acc * 10 + (b - b'0') as usize;
+            seen = true;
+        } else {
+            return Length::Invalid;
+        }
+    }
+    if seen {
+        Length::Valid(acc)
+    } else {
+        Length::Invalid
+    }
+}
