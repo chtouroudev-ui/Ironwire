@@ -1,0 +1,55 @@
+use super::*;
+
+fn check(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+fn reads(buf: &[u8], n: usize) -> bool {
+    match number(buf) {
+        Number::Complete(m) => m == n,
+        Number::Invalid => false,
+    }
+}
+
+fn refuses(buf: &[u8]) -> bool {
+    match number(buf) {
+        Number::Complete(_) => false,
+        Number::Invalid => true,
+    }
+}
+
+#[test]
+fn reads_numbers() {
+    check(reads(b"0", 1));
+    check(reads(b"-0", 2));
+    check(reads(b"7", 1));
+    check(reads(b"123", 3));
+    check(reads(b"-123.45", 7));
+    check(reads(b"1e9", 3));
+    check(reads(b"1E+9", 4));
+    check(reads(b"2.5e-10", 7));
+    check(reads(b"0.0", 3));
+    check(reads(b"12,", 2));
+    check(reads(b"12]", 2));
+    check(reads(b"12 ", 2));
+    check(reads(b"0123", 1));
+    check(reads(b"1.5.2", 3));
+}
+
+#[test]
+fn refuses_what_is_not_a_number() {
+    check(refuses(b""));
+    check(refuses(b"-"));
+    check(refuses(b"+1"));
+    check(refuses(b".5"));
+    check(refuses(b"1."));
+    check(refuses(b"1.e5"));
+    check(refuses(b"1e"));
+    check(refuses(b"1e+"));
+    check(refuses(b"-x"));
+    check(refuses(b"x"));
+    check(refuses(b"Infinity"));
+    check(refuses(b"NaN"));
+}

@@ -1,0 +1,45 @@
+-- The specification of JSON numbers (RFC 8259, section 6):
+--
+--   number = [ "-" ] int [ frac ] [ exp ]
+--   int    = "0" / ( digit1-9 *DIGIT )
+--   frac   = "." 1*DIGIT
+--   exp    = ( "e" / "E" ) [ "-" / "+" ] 1*DIGIT
+--
+-- as a machine over bytes. The states:
+--   0 start, 1 after "-", 2 after a leading "0", 3 in the int digits,
+--   4 after ".", 5 in the frac digits, 6 after "e", 7 after its sign,
+--   8 in the exp digits; 9 means the byte cannot continue the number.
+-- A number may end in states 2, 3, 5 and 8.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, leb, ℕ, ◌&&◌, ◌||◌, ◌∷◌
+from Rattle.json.types use Number
+
+abbrev pub is_digit : ℕ → Bool
+is_digit c = leb 48 c && leb c 57
+
+abbrev pub step : ℕ → ℕ → ℕ
+step st c =
+  cond (eqb st 0) (cond (eqb c 45) 1 (cond (eqb c 48) 2 (cond (is_digit c) 3 9)))
+  (cond (eqb st 1) (cond (eqb c 48) 2 (cond (is_digit c) 3 9))
+  (cond (eqb st 2) (cond (eqb c 46) 4 (cond (eqb c 101 || eqb c 69) 6 9))
+  (cond (eqb st 3) (cond (is_digit c) 3 (cond (eqb c 46) 4 (cond (eqb c 101 || eqb c 69) 6 9)))
+  (cond (eqb st 4) (cond (is_digit c) 5 9)
+  (cond (eqb st 5) (cond (is_digit c) 5 (cond (eqb c 101 || eqb c 69) 6 9))
+  (cond (eqb st 6) (cond (eqb c 45 || eqb c 43) 7 (cond (is_digit c) 8 9))
+  (cond (eqb st 7) (cond (is_digit c) 8 9)
+  (cond (eqb st 8) (cond (is_digit c) 8 9) 9))))))))
+
+abbrev pub accepting : ℕ → Bool
+accepting st = eqb st 2 || eqb st 3 || eqb st 5 || eqb st 8
+
+abbrev pub finish : ℕ → ℕ → Number
+finish st i = cond (accepting st) (Number.Complete i) Number.Invalid
+
+-- `i` bytes read, in state `st`.
+abbrev pub number_from : ℕ → ℕ → List ℕ → Number
+number_from st i [] = finish st i
+number_from st i (c ∷ cs) = cond (eqb (step st c) 9) (finish st i) (number_from (step st c) (suc i) cs)
+
+abbrev pub number : List ℕ → Number
+number buf = number_from 0 0 buf
