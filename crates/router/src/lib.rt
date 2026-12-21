@@ -244,3 +244,149 @@ pub fn dispatch(table: &[u8], method: &[u8], path: &[u8]) -> Dispatch
     }
     Dispatch::NotFound
 }
+
+/// What an unsigned decimal number says.
+#[derive(Copy, Clone, Drop)]
+pub enum Digits {
+    /// The number.
+    Valid(usize),
+    /// Not one or more digits, or more than `MAX_NUMBER`.
+    Invalid,
+}
+
+/// The largest number `parse_number` accepts: 10^18 - 1.
+pub const MAX_NUMBER: usize = 999_999_999_999_999_999;
+
+/// Reads an unsigned decimal number, such as an id in a path: one or more
+/// digits, nothing else, at most `MAX_NUMBER`. Leading zeros are allowed.
+#[total]
+pub fn parse_number(buf: &[u8]) -> Digits
+    ensures { result ≡ specs.parse_number buf.now }
+    ensures in_bounds { (n : ℕ) → result ≡ types.Digits.Valid n → n ≤ 999999999999999999 }
+{
+    let mut acc = 0;
+    let mut seen = false;
+    for &b in buf {
+        if b >= b'0' && b <= b'9' && acc <= MAX_NUMBER / 10 {
+            acc = acc * 10 + (b - b'0') as usize;
+            seen = true;
+        } else {
+            return Digits::Invalid;
+        }
+    }
+    if seen {
+        Digits::Valid(acc)
+    } else {
+        Digits::Invalid
+    }
+}
+
+/// Whether `b` is a hexadecimal digit.
+#[total]
+pub fn is_hex(b: u8) -> bool
+    ensures { result ≡ specs.is_hex b }
+{
+    (b >= b'0' && b <= b'9') || (b >= b'A' && b <= b'F') || (b >= b'a' && b <= b'f')
+}
+
+/// The value of a hexadecimal digit.
+#[total]
+pub fn hex_value(b: u8) -> u8
+    requires { specs.is_hex b ≡ true }
+    ensures { result ≡ specs.hex_value b }
+    ensures small { result < 16 }
+{
+    if b <= b'9' {
+        b - b'0'
+    } else if b <= b'F' {
+        b - b'A' + 10
+    } else {
+        b - b'a' + 10
+    }
+}
+
+/// One byte at the start of a buffer, percent-decoded.
+#[derive(Copy, Clone, Drop)]
+pub enum Piece {
+    /// `Byte(d, w)`: the byte is `d`, and it takes `w` bytes of the buffer
+    /// (3 for `%XX`, else 1).
+    Byte(u8, usize),
+    /// An empty buffer, or a `%` not followed by two hex digits.
+    Bad,
+}
+
+/// Decodes the byte at the start of `buf`.
+#[total]
+pub fn piece(buf: &[u8]) -> Piece
+    ensures { result ≡ specs.piece buf.now }
+    ensures in_bounds { (d w : ℕ) → result ≡ types.Piece.Byte d w → (1 ≤ w) × (w ≤ length buf.now) }
+{
+    if buf.len() == 0 {
+        return Piece::Bad;
+    }
+    if buf[0] != b'%' {
+        return Piece::Byte(buf[0], 1);
+    }
+    if buf.len() == 1 {
+        return Piece::Bad;
+    }
+    if buf.len() == 2 {
+        return Piece::Bad;
+    }
+    let a = buf[1];
+    let b = buf[2];
+    if is_hex(a) && is_hex(b) {
+        Piece::Byte(hex_value(a) * 16 + hex_value(b), 3)
+    } else {
+        Piece::Bad
+    }
+}
+
+/// Whether a value may hold the decoded byte `d`: never NUL, and `/` only
+/// if `slash` is true.
+#[total]
+pub fn allowed(d: u8, slash: bool) -> bool
+    ensures { result ≡ specs.allowed d slash }
+{
+    d != 0 && (slash || d != b'/')
+}
+
+/// What a value says once percent-decoded.
+#[derive(Copy, Clone, Drop)]
+pub enum Decoded {
+    /// It decodes to this many bytes.
+    Valid(usize),
+    /// A bad `%` escape, a NUL byte, or a `/` where none is allowed.
+    Invalid,
+}
+
+/// Checks that `buf` percent-decodes well, and gives its decoded length. A
+/// path parameter is checked with `slash` false, so that `%2F` can never
+/// add a segment; a query value may allow it.
+#[total]
+pub fn check_value(buf: &[u8], slash: bool) -> Decoded
+    ensures { result ≡ specs.check_value buf.now slash }
+    ensures in_bounds { (n : ℕ) → result ≡ types.Decoded.Valid n → n ≤ length buf.now }
+{
+    let mut left = buf.len() + 1;
+    let mut n = 0;
+    let mut i = 0;
+    while left > 0 {
+        let rest = &buf[i..];
+        if rest.len() == 0 {
+            return Decoded::Valid(n);
+        }
+        match piece(rest) {
+            Piece::Byte(d, w) => {
+                if !allowed(d, slash) {
+                    return Decoded::Invalid;
+                }
+                n += 1;
+                i += w;
+            }
+            Piece::Bad => return Decoded::Invalid,
+        }
+        left -= 1;
+    }
+    Decoded::Invalid
+}

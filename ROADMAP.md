@@ -145,7 +145,7 @@ and the query, all on in-memory buffers.
    text, one `METHOD /pattern` per line.)
 3. Validation of parameters: unsigned decimal numbers without overflow,
    percent-decoding that rejects bad escapes, `/` and NUL bytes once
-   decoded. Proven.
+   decoded. Proven. (Done; `/` is refused in path parameters only.)
 4. The query string: `key=value` pairs split on `&`, and a look-up by key.
 5. Tests, corpus and a benchmark against a simple Rust router on the same
    routes.

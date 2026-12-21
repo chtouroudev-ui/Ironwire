@@ -3,8 +3,8 @@
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    Bool, List, [], cond, drop, eqb, false, length, ltb, take, true, ℕ, ◌&&◌, ◌∷◌, ◌+◌, ◌-◌
-from Rattle.router.types use Route, Param, Dispatch
+    Bool, List, [], cond, drop, eqb, false, leb, length, ltb, take, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌+◌, ◌-◌, ◌*◌
+from Rattle.router.types use Route, Param, Dispatch, Digits, Piece, Decoded
 
 -- Whether `buf` starts with the byte `b`.
 abbrev pub starts_with : List ℕ → ℕ → Bool
@@ -106,3 +106,51 @@ lookup (suc l) idx seen pos t method path = cond (eqb (length t) 0)
 -- else NotFound.
 abbrev pub dispatch : List ℕ → List ℕ → List ℕ → Dispatch
 dispatch table method path = lookup (suc (length table)) 0 false 0 table method path
+
+-- An unsigned decimal number: one or more digits, at most 10^18 - 1.
+-- `acc` is the value of the digits read so far, `seen` says whether there
+-- was one.
+abbrev pub digits_from : ℕ → Bool → List ℕ → Digits
+digits_from acc seen [] = cond seen (Digits.Valid acc) Digits.Invalid
+digits_from acc seen (c ∷ rest) =
+  cond (leb 48 c && leb c 57 && leb acc 99999999999999999)
+    (digits_from (acc * 10 + (c - 48)) true rest)
+    Digits.Invalid
+
+abbrev pub parse_number : List ℕ → Digits
+parse_number buf = digits_from 0 false buf
+
+-- HEXDIG (RFC 5234): 0-9, A-F, a-f.
+abbrev pub is_hex : ℕ → Bool
+is_hex c = (leb 48 c && leb c 57) || (leb 65 c && leb c 70) || (leb 97 c && leb c 102)
+
+abbrev pub hex_value : ℕ → ℕ
+hex_value c = cond (leb c 57) (c - 48) (cond (leb c 70) (c - 55) (c - 87))
+
+-- The byte at the start of `buf`, percent-decoded (RFC 3986, section 2.1):
+-- Byte(d, w), the byte is d and takes w bytes of `buf`.
+abbrev pub piece : List ℕ → Piece
+piece [] = Piece.Bad
+piece (c ∷ rest) = cond (eqb c 37)
+  (elim rest [
+    | [] ↦ Piece.Bad
+    | a ∷ r ↦ elim r [
+        | [] ↦ Piece.Bad
+        | b ∷ _ ↦ cond (is_hex a && is_hex b) (Piece.Byte (hex_value a * 16 + hex_value b) 3) Piece.Bad ] ])
+  (Piece.Byte c 1)
+
+-- A decoded byte that a value may hold: never NUL, and `/` only if
+-- `slash` allows it.
+abbrev pub allowed : ℕ → Bool → Bool
+allowed d slash = ltb 0 d && (slash || ltb 0 (cond (eqb d 47) 0 1))
+
+-- A whole value, percent-decoded: Valid(n), it decodes to n bytes.
+abbrev pub decode_from : ℕ → ℕ → Bool → List ℕ → Decoded
+decode_from zero _ _ _ = Decoded.Invalid
+decode_from (suc l) n slash t = cond (eqb (length t) 0) (Decoded.Valid n)
+  (elim (piece t) [
+    | Piece.Byte d w ↦ cond (allowed d slash) (decode_from l (suc n) slash (drop w t)) Decoded.Invalid
+    | Piece.Bad ↦ Decoded.Invalid ])
+
+abbrev pub check_value : List ℕ → Bool → Decoded
+check_value buf slash = decode_from (suc (length buf)) 0 slash buf
