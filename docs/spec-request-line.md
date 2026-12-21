@@ -270,7 +270,37 @@ Since that wait is bounded by the limit itself, this is accepted for now. A
 stricter parser would answer `TooLong` as soon as the shortest possible end
 no longer fits.
 
+## Path and query (done)
+
+`specs.path_len target` is the number of bytes before the first `?`, or the
+whole length if there is none. For a `Complete(m, t, v)` line, call
+`path_len` on the target `buf[m + 1..m + 1 + t]`: the path is its first
+`path_len` bytes, and if a `?` follows, the query is everything after it.
+
+`path_len` in `src/lib.rt` is proven to return exactly `specs.path_len`,
+and to be at most the target's length.
+
+### Choices
+
+- **The first `?` splits.** `/a?b?c` has path `/a` and query `b?c`, as in
+  RFC 3986, section 3.4, where `?` may appear inside a query.
+- **No decoding.** `%7E` stays as three bytes, and `+` is not a space.
+- **The split is a separate step**, not part of `Line`, so a caller that
+  does not need it pays nothing.
+
+### Examples (from `src/tests.rt`)
+
+| Target | `path_len` |
+|---|---|
+| `/users?id=42` | 6 |
+| `/users` | 6 |
+| `/?` | 1 (empty query) |
+| `?a` | 0 (empty path) |
+| `/a?b?c` | 2 |
+| `*` | 1 |
+| (empty) | 0 |
+
 ## Still to come
 
-- Optionally, the stricter limit described just above.
-- The split of the target into path and query.
+- Optionally, the stricter limit described in contract 4 above.
+- The corpus of at least 200 cases, and the benchmark against httparse.

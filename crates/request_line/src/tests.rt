@@ -214,3 +214,14 @@ fn refuses_longer_lines() {
     let shorter = long_line(8193, 8191);
     check(line_partial(&shorter));
 }
+
+#[test]
+fn splits_path_and_query() {
+    check(path_len(b"/users?id=42") == 6);
+    check(path_len(b"/users") == 6);
+    check(path_len(b"/?") == 1);
+    check(path_len(b"?a") == 0);
+    check(path_len(b"/a?b?c") == 2);
+    check(path_len(b"*") == 1);
+    check(path_len(b"") == 0);
+}

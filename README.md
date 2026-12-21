@@ -39,7 +39,7 @@ and a row only says "proven" once `bazel build` has checked the proof.
 
 | Module | Status | Proven | Only tested | Assumed |
 |---|---|---|---|---|
-| `request_line` | line parsed, 4 contracts (the 4th without the limit) | `parse_request_line`: total, equal to the spec, positions in bounds, a decided answer never changes, a partial line can be finished | 15 tests (65 inputs) | Rattle front end, x86-64 Linux model, the spec |
+| `request_line` | line parsed, 4 contracts (the 4th without the limit) | `parse_request_line`: total, equal to the spec, positions in bounds, a decided answer never changes, a partial line can be finished; `path_len` equal to the spec | 16 tests (72 inputs) | Rattle front end, x86-64 Linux model, the spec |
 
 Target guarantees for `request_line` (milestone 1): memory safety,
 termination, no panic, and agreement with the specification. They are goals,
