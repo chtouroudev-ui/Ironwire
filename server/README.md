@@ -31,7 +31,7 @@ is not `threads` or `epoll`, or if `workers` is not a number. Keys:
 `workers` (default 4, for `epoll`), `access_log` (`on` or `off`, default
 `off`), `idle_seconds` (1 to 3600, default 10: a connection without a
 byte for this long is closed), `static_dir` (an absolute folder; see
-below), `metrics` (`on` or `off`, default `off`). The arguments `server [ADDRESS]
+below), `metrics` (`on` or `off`, default `off`), `cors_origin` (see below). The arguments `server [ADDRESS]
 [threads | epoll WORKERS]` still work.
 
 ## Static files
@@ -44,6 +44,18 @@ anything else, a folder, a missing file or one over 16 MiB is a 404. The
 media type comes from the extension, with `X-Content-Type-Options:
 nosniff`. The folder is the operator's: a symbolic link inside it is
 followed.
+
+## CORS
+
+With `cors_origin = https://app.example.com`, a request whose `Origin`
+is exactly that origin gets `Access-Control-Allow-Origin` with it and
+`Vary: Origin`, on static files and routes; another origin gets neither.
+An `OPTIONS` preflight from that origin (with
+`Access-Control-Request-Method`) is answered 200 with the methods GET,
+POST, PUT, PATCH and DELETE, the headers `Content-Type` and
+`Authorization`, and a max age of 600 s. `cors_origin = *` allows any
+origin; credentials are never allowed. Without the setting the server
+sends no CORS field.
 
 ## Metrics
 

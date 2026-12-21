@@ -11,6 +11,7 @@ rattle_binary(
     deps = [
         "//crates/accesslog",
         "//crates/body",
+        "//crates/headers",
         "//crates/config",
         "//crates/connection",
         "//crates/ironwire",

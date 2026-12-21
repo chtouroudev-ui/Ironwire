@@ -315,6 +315,8 @@ up to date as each phase lands.
   the server on loopback. Writing TLS in Rattle is out of scope.
 - **Static files:** done (`crates/paths`, `static_dir`): paths proven to
   hold no `.` or `..` segment, no hidden file, plain bytes only.
+- **CORS:** done (`cors_origin`): one allowed origin or `*`, preflight
+  answered.
 - **CORS**, **static files** (with proven path checks: no `..` escapes),
   **request validation** helpers, **database migrations**, a container
   image and a sample app that uses every part.
