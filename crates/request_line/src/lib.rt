@@ -1,0 +1,4 @@
+// The HTTP/1.1 request-line parser (milestone 1).
+//
+// Empty for now: this crate only checks that the Bazel setup can build and
+// verify a Rattle library. See docs/spec-request-line.md for what it will do.

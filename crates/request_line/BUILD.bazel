@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# Milestone 1: the HTTP/1.1 request-line parser. Empty for now.
+rattle_library(
+    name = "request_line",
+    deps = ["@rattle//library/std"],
+)
