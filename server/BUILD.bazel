@@ -10,6 +10,7 @@ rattle_binary(
     proved = False,
     deps = [
         "//crates/body",
+        "//crates/config",
         "//crates/connection",
         "//crates/ironwire",
         "//crates/lifecycle",

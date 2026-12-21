@@ -20,6 +20,17 @@ is not.
 | Status line, header fields, `Content-Length`, numbers in bodies | `response::push_status`, `push_field`, `push_content_length`, `push_decimal` | yes: no CR or LF can get into a field, and lengths read back as written |
 | The handlers, and which response they choose | `server/src/app.rt`, written against `crates/ironwire` | no |
 
+## Configuration
+
+`server --config FILE` reads its settings from a file such as
+[`ironwire.conf`](ironwire.conf): `key = value` lines, comments (`#`) and
+blank lines, read by the proven parser of `crates/config`. The server
+refuses to start (exit status 2) if a line is not of the format, if `mode`
+is not `threads` or `epoll`, or if `workers` is not a number. Keys:
+`address` (default `127.0.0.1:8080`), `mode` (default `threads`),
+`workers` (default 4, for `epoll`). The arguments `server [ADDRESS]
+[threads | epoll WORKERS]` still work.
+
 ## Behaviour
 
 - Two modes. `threads` (the default): one thread per connection, with 10 s
