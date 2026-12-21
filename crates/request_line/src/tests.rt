@@ -126,3 +126,91 @@ fn refuses_other_endings() {
     check(ending_invalid(b"HTTP/1.1\r\r"));
     check(ending_invalid(b"HTTP/0.9\r\n"));
 }
+
+fn line(buf: &[u8], m: usize, t: usize, http11: bool) -> bool {
+    match parse_request_line(buf) {
+        Line::Complete(m2, t2, Version::Http11) => m2 == m && t2 == t && http11,
+        Line::Complete(m2, t2, Version::Http10) => m2 == m && t2 == t && !http11,
+        _ => false,
+    }
+}
+
+fn line_partial(buf: &[u8]) -> bool {
+    matches!(parse_request_line(buf), Line::Partial)
+}
+
+fn line_invalid(buf: &[u8], reason: Reason) -> bool {
+    match (parse_request_line(buf), reason) {
+        (Line::Invalid(Reason::BadMethod), Reason::BadMethod) => true,
+        (Line::Invalid(Reason::BadTarget), Reason::BadTarget) => true,
+        (Line::Invalid(Reason::BadVersion), Reason::BadVersion) => true,
+        (Line::Invalid(Reason::TooLong), Reason::TooLong) => true,
+        _ => false,
+    }
+}
+
+/// `GET /aaa…a HTTP/1.1\r\n`, `total` bytes long, cut after `keep` bytes.
+fn long_line(total: usize, keep: usize) -> Vec<u8> {
+    let mut v = Vec::new();
+    for &b in b"GET /" {
+        v.push(b);
+    }
+    while v.len() + 11 < total {
+        v.push(b'a');
+    }
+    for &b in b" HTTP/1.1\r\n" {
+        v.push(b);
+    }
+    while v.len() > keep {
+        v.pop();
+    }
+    v
+}
+
+#[test]
+fn reads_whole_lines() {
+    check(line(b"GET / HTTP/1.1\r\n", 3, 1, true));
+    check(line(b"POST /users?id=42 HTTP/1.0\r\n", 4, 12, false));
+    check(line(b"OPTIONS * HTTP/1.1\r\nHost: a\r\n\r\n", 7, 1, true));
+    check(line(b"CONNECT example.com:443 HTTP/1.1\r\n", 7, 15, true));
+}
+
+#[test]
+fn waits_for_whole_lines() {
+    check(line_partial(b""));
+    check(line_partial(b"GET"));
+    check(line_partial(b"GET "));
+    check(line_partial(b"GET /index.html"));
+    check(line_partial(b"GET /index.html "));
+    check(line_partial(b"GET /index.html HTTP/1.1"));
+    check(line_partial(b"GET /index.html HTTP/1.1\r"));
+}
+
+#[test]
+fn names_what_is_wrong() {
+    check(line_invalid(b"GET\t/ HTTP/1.1\r\n", Reason::BadMethod));
+    check(line_invalid(b" GET / HTTP/1.1\r\n", Reason::BadMethod));
+    check(line_invalid(b"GET  / HTTP/1.1\r\n", Reason::BadTarget));
+    check(line_invalid(b"GET /a\x00b HTTP/1.1\r\n", Reason::BadTarget));
+    check(line_invalid(b"GET / HTTP/2.0\r\n", Reason::BadVersion));
+    check(line_invalid(b"GET / HTTP/1.1\n", Reason::BadVersion));
+    check(line_invalid(b"GET /\r\n", Reason::BadTarget));
+}
+
+#[test]
+fn accepts_lines_up_to_8_kib() {
+    let v = long_line(8192, 8192);
+    check(v.len() == 8192);
+    check(line(&v, 3, 8177, true));
+}
+
+#[test]
+fn refuses_longer_lines() {
+    let v = long_line(8193, 8193);
+    check(v.len() == 8193);
+    check(line_invalid(&v, Reason::TooLong));
+    let cut = long_line(8193, 8192);
+    check(line_invalid(&cut, Reason::TooLong));
+    let shorter = long_line(8193, 8191);
+    check(line_partial(&shorter));
+}

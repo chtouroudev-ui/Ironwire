@@ -3,10 +3,10 @@
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    Bool, List, [], cond, eqb, false, leb, ltb, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌
+    Bool, List, [], cond, drop, eqb, false, leb, length, ltb, take, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌+◌
 from Rattle.request_line.types use
     Piece, Complete, Invalid, Partial, Match, Matched, NeedMore, Mismatch,
-    Version, Http10, Http11, Ending
+    Version, Http10, Http11, Ending, Line, Reason
 
 -- tchar (RFC 9110, section 5.6.2):
 --   "!" / "#" / "$" / "%" / "&" / "'" / "*" / "+" / "-" / "." /
@@ -63,3 +63,29 @@ parse_version buf = elim (against http11_line_end buf) [
       | Matched ↦ Ending.Complete Http10
       | NeedMore ↦ Ending.Partial
       | Mismatch ↦ Ending.Invalid ] ]
+
+-- request-line = method SP request-target SP HTTP-version CRLF, read piece
+-- by piece. Each piece starts after the space that ends the one before.
+abbrev pub parse_unlimited : List ℕ → Line
+parse_unlimited buf = elim (parse_method buf) [
+  | Complete m ↦ elim (parse_target (drop (suc m) buf)) [
+      | Complete t ↦ elim (parse_version (drop (suc t) (drop (suc m) buf))) [
+          | Ending.Complete v ↦ Line.Complete m t v
+          | Ending.Partial ↦ Line.Partial
+          | Ending.Invalid ↦ Line.Invalid Reason.BadVersion ]
+      | Partial ↦ Line.Partial
+      | Invalid ↦ Line.Invalid Reason.BadTarget ]
+  | Partial ↦ Line.Partial
+  | Invalid ↦ Line.Invalid Reason.BadMethod ]
+
+-- The longest line accepted, CRLF included: 8 KiB.
+abbrev pub max_line : ℕ
+max_line = 8192
+
+-- Only the first `max_line` bytes are read. If they are not enough to finish
+-- the line, and there are that many, the line is too long.
+abbrev pub parse_request_line : List ℕ → Line
+parse_request_line buf = elim (parse_unlimited (take max_line buf)) [
+  | Line.Partial ↦ cond (leb max_line (length buf)) (Line.Invalid Reason.TooLong) Line.Partial
+  | Line.Complete m t v ↦ Line.Complete m t v
+  | Line.Invalid r ↦ Line.Invalid r ]

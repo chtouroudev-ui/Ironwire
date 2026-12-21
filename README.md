@@ -27,16 +27,18 @@ guarantees cost, not to win a race.
 
 ## What is proven
 
-**The three pieces of the line, separately.** The method, the request
-target, and the version with its CRLF are each proven. The assembly of the
-full line and the 8 KiB limit are not written yet.
+**The whole request line.** `parse_request_line` is proven total and equal
+to its specification, including the 8 KiB limit, and every position it
+returns is proven to be inside the buffer. Not proven yet: that an invalid
+line stays invalid whatever follows, and that a partial line can still
+become valid.
 
 This table is the heart of the project. It is updated with every module,
 and a row only says "proven" once `bazel build` has checked the proof.
 
 | Module | Status | Proven | Only tested | Assumed |
 |---|---|---|---|---|
-| `request_line` | pieces done, assembly planned | `parse_method`, `parse_target`, `parse_version`: total, and return exactly the spec's answer | 10 tests (43 inputs) | Rattle front end, x86-64 Linux model, the spec |
+| `request_line` | line parsed, 2 of 4 contracts | `parse_request_line`: total, equal to the spec, positions in bounds | 15 tests (65 inputs) | Rattle front end, x86-64 Linux model, the spec |
 
 Target guarantees for `request_line` (milestone 1): memory safety,
 termination, no panic, and agreement with the specification. They are goals,
