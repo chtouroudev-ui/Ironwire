@@ -1,0 +1,241 @@
+-- No ambiguous request is accepted: `framing` answers `Sized` only when the
+-- block has exactly one Content-Length field and no Transfer-Encoding
+-- field, and `Chunked` only in the opposite case.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, cond, drop, eqb, false, length, take, true, ℕ, ◌&&◌, ◌+◌, ◌≡◌, refl
+from std.Logic use inl, inr, ◌⊎◌
+from Rattle.body.specs use
+    add_field, chunked, content_length, count_named, frame, framing, parse_length, same_ci,
+    transfer_encoding
+from Rattle.body.types use Framing, Length
+from Rattle.headers.specs use parse_field
+from Rattle.headers.types use Field
+
+-- A name cannot be both: the two names differ in length.
+pub not_both : (name : List ℕ) → same_ci content_length name ≡ true → same_ci transfer_encoding name ≡ false
+not_both name h = grind h
+
+-- Once a framing field was seen, more fields keep the answer or make it
+-- invalid.
+pub add-stuck : (acc : Framing) (name value : List ℕ) → ¬ (acc ≡ Framing.NoBody)
+  → (add_field acc name value ≡ acc) ⊎ (add_field acc name value ≡ Framing.Invalid)
+add-stuck Framing.NoBody name value h = absurd (h refl)
+add-stuck (Framing.Sized k) name value h = step (same_ci content_length name) refl
+  where
+    step : (b : Bool) → same_ci content_length name ≡ b
+      → (add_field (Framing.Sized k) name value ≡ Framing.Sized k) ⊎ (add_field (Framing.Sized k) name value ≡ Framing.Invalid)
+    step true e = inr (rw e refl)
+    step false e = step2 (same_ci transfer_encoding name) refl
+      where
+        step2 : (b : Bool) → same_ci transfer_encoding name ≡ b
+          → (add_field (Framing.Sized k) name value ≡ Framing.Sized k) ⊎ (add_field (Framing.Sized k) name value ≡ Framing.Invalid)
+        step2 true e2 = inr (rw (e, e2) refl)
+        step2 false e2 = inl (rw (e, e2) refl)
+add-stuck Framing.Chunked name value h = step (same_ci content_length name) refl
+  where
+    step : (b : Bool) → same_ci content_length name ≡ b
+      → (add_field Framing.Chunked name value ≡ Framing.Chunked) ⊎ (add_field Framing.Chunked name value ≡ Framing.Invalid)
+    step true e = inr (rw e refl)
+    step false e = step2 (same_ci transfer_encoding name) refl
+      where
+        step2 : (b : Bool) → same_ci transfer_encoding name ≡ b
+          → (add_field Framing.Chunked name value ≡ Framing.Chunked) ⊎ (add_field Framing.Chunked name value ≡ Framing.Invalid)
+        step2 true e2 = inr (rw (e, e2) refl)
+        step2 false e2 = inl (rw (e, e2) refl)
+add-stuck Framing.Invalid name value h = step (same_ci content_length name) refl
+  where
+    step : (b : Bool) → same_ci content_length name ≡ b
+      → (add_field Framing.Invalid name value ≡ Framing.Invalid) ⊎ (add_field Framing.Invalid name value ≡ Framing.Invalid)
+    step true e = inr (rw e refl)
+    step false e = step2 (same_ci transfer_encoding name) refl
+      where
+        step2 : (b : Bool) → same_ci transfer_encoding name ≡ b
+          → (add_field Framing.Invalid name value ≡ Framing.Invalid) ⊎ (add_field Framing.Invalid name value ≡ Framing.Invalid)
+        step2 true e2 = inr (rw (e, e2) refl)
+        step2 false e2 = inl (rw (e, e2) refl)
+
+pub frame-stuck : (left : ℕ) (acc : Framing) (buf : List ℕ) → ¬ (acc ≡ Framing.NoBody)
+  → (frame left acc buf ≡ acc) ⊎ (frame left acc buf ≡ Framing.Invalid)
+frame-stuck zero acc buf h = inl refl
+frame-stuck (suc l) acc buf h = go (parse_field buf) refl (λ a b. frame-stuck l a b)
+  where
+    go : (pf : Field) → parse_field buf ≡ pf
+      → ((a : Framing) (b : List ℕ) → ¬ (a ≡ Framing.NoBody) → (frame l a b ≡ a) ⊎ (frame l a b ≡ Framing.Invalid))
+      → (frame (suc l) acc buf ≡ acc) ⊎ (frame (suc l) acc buf ≡ Framing.Invalid)
+    go (Field.Complete m s v e) ef ih =
+      elim (add-stuck acc (take m buf) (take v (drop s buf)) h) [
+        | inl same ↦ rw (ef, same) (ih acc (drop e buf) h)
+        | inr bad ↦
+            let rest : frame l Framing.Invalid (drop e buf) ≡ Framing.Invalid =
+              elim (ih Framing.Invalid (drop e buf) (λ q. cc q)) [ | inl x ↦ x | inr x ↦ x ] in
+            inr (rw (ef, bad) rest) ]
+    go Field.Partial ef ih = inr (rw ef refl)
+    go (Field.Invalid x) ef ih = inr (rw ef refl)
+
+-- What `frame` answering `Sized n` says about the fields still to read.
+abbrev pub SizedBy : ℕ → Framing → List ℕ → ℕ → Type 0
+SizedBy left acc buf n =
+  ((acc ≡ Framing.NoBody) × (count_named content_length left buf ≡ 1) × (count_named transfer_encoding left buf ≡ 0))
+  ⊎ ((acc ≡ Framing.Sized n) × (count_named content_length left buf ≡ 0) × (count_named transfer_encoding left buf ≡ 0))
+
+-- A stuck framing other than `Sized n` never becomes `Sized n`.
+never-sized : (left : ℕ) (acc : Framing) (buf : List ℕ) (n : ℕ)
+  → ¬ (acc ≡ Framing.NoBody) → ¬ (acc ≡ Framing.Sized n) → ¬ (frame left acc buf ≡ Framing.Sized n)
+never-sized left acc buf n h1 h2 hs =
+  elim (frame-stuck left acc buf h1) [
+    | inl same ↦ h2 (rw same at hs)
+    | inr bad ↦ cc (rw bad at hs) ]
+
+pub frame-sized : (left : ℕ) (acc : Framing) (buf : List ℕ) (n : ℕ)
+  → frame left acc buf ≡ Framing.Sized n → SizedBy left acc buf n
+frame-sized zero acc buf n h = inr (h, refl, refl)
+frame-sized (suc l) Framing.NoBody buf n h = go (parse_field buf) refl (λ a b. frame-sized l a b n)
+  where
+    go : (pf : Field) → parse_field buf ≡ pf
+      → ((a : Framing) (b : List ℕ) → frame l a b ≡ Framing.Sized n → SizedBy l a b n)
+      → SizedBy (suc l) Framing.NoBody buf n
+    go (Field.Complete m s v e) ef ih = stepc (same_ci content_length (take m buf)) refl
+      where
+        stepc : (b : Bool) → same_ci content_length (take m buf) ≡ b → SizedBy (suc l) Framing.NoBody buf n
+        stepc true ec = steplen (parse_length (take v (drop s buf))) refl
+          where
+            steplen : (pl : Length) → parse_length (take v (drop s buf)) ≡ pl → SizedBy (suc l) Framing.NoBody buf n
+            steplen (Length.Valid k) el =
+              elim (ih (Framing.Sized k) (drop e buf) (rw (ef, ec, el) at h)) [
+                | inl r ↦ absurd (cc r.0)
+                | inr r ↦ inl (refl, rw (ef, ec, r.1) refl, rw (ef, not_both (take m buf) ec, r.2) refl) ]
+            steplen Length.Invalid el =
+              absurd (never-sized l Framing.Invalid (drop e buf) n (λ q. cc q) (λ q. cc q) (rw (ef, ec, el) at h))
+        stepc false ec = stepte (same_ci transfer_encoding (take m buf)) refl
+          where
+            stepte : (b : Bool) → same_ci transfer_encoding (take m buf) ≡ b → SizedBy (suc l) Framing.NoBody buf n
+            stepte true et = stepch (same_ci chunked (take v (drop s buf))) refl
+              where
+                stepch : (b : Bool) → same_ci chunked (take v (drop s buf)) ≡ b → SizedBy (suc l) Framing.NoBody buf n
+                stepch true eh =
+                  absurd (never-sized l Framing.Chunked (drop e buf) n (λ q. cc q) (λ q. cc q) (rw (ef, ec, et, eh) at h))
+                stepch false eh =
+                  absurd (never-sized l Framing.Invalid (drop e buf) n (λ q. cc q) (λ q. cc q) (rw (ef, ec, et, eh) at h))
+            stepte false et =
+              elim (ih Framing.NoBody (drop e buf) (rw (ef, ec, et) at h)) [
+                | inl r ↦ inl (refl, rw (ef, ec, r.1) refl, rw (ef, et, r.2) refl)
+                | inr r ↦ absurd (cc r.0) ]
+    go Field.Partial ef ih = absurd (cc (rw ef at h))
+    go (Field.Invalid x) ef ih = absurd (cc (rw ef at h))
+frame-sized (suc l) (Framing.Sized k) buf n h = go (parse_field buf) refl (λ a b. frame-sized l a b n)
+  where
+    go : (pf : Field) → parse_field buf ≡ pf
+      → ((a : Framing) (b : List ℕ) → frame l a b ≡ Framing.Sized n → SizedBy l a b n)
+      → SizedBy (suc l) (Framing.Sized k) buf n
+    go (Field.Complete m s v e) ef ih = stepc (same_ci content_length (take m buf)) refl
+      where
+        stepc : (b : Bool) → same_ci content_length (take m buf) ≡ b → SizedBy (suc l) (Framing.Sized k) buf n
+        stepc true ec =
+          absurd (never-sized l Framing.Invalid (drop e buf) n (λ q. cc q) (λ q. cc q) (rw (ef, ec) at h))
+        stepc false ec = stepte (same_ci transfer_encoding (take m buf)) refl
+          where
+            stepte : (b : Bool) → same_ci transfer_encoding (take m buf) ≡ b → SizedBy (suc l) (Framing.Sized k) buf n
+            stepte true et =
+              absurd (never-sized l Framing.Invalid (drop e buf) n (λ q. cc q) (λ q. cc q) (rw (ef, ec, et) at h))
+            stepte false et =
+              elim (ih (Framing.Sized k) (drop e buf) (rw (ef, ec, et) at h)) [
+                | inl r ↦ absurd (cc r.0)
+                | inr r ↦ inr (r.0, rw (ef, ec, r.1) refl, rw (ef, et, r.2) refl) ]
+    go Field.Partial ef ih = absurd (cc (rw ef at h))
+    go (Field.Invalid x) ef ih = absurd (cc (rw ef at h))
+frame-sized (suc l) Framing.Chunked buf n h =
+  absurd (never-sized (suc l) Framing.Chunked buf n (λ q. cc q) (λ q. cc q) h)
+frame-sized (suc l) Framing.Invalid buf n h =
+  absurd (never-sized (suc l) Framing.Invalid buf n (λ q. cc q) (λ q. cc q) h)
+
+-- What `frame` answering `Chunked` says about the fields still to read.
+abbrev pub ChunkedBy : ℕ → Framing → List ℕ → Type 0
+ChunkedBy left acc buf =
+  ((acc ≡ Framing.NoBody) × (count_named transfer_encoding left buf ≡ 1) × (count_named content_length left buf ≡ 0))
+  ⊎ ((acc ≡ Framing.Chunked) × (count_named transfer_encoding left buf ≡ 0) × (count_named content_length left buf ≡ 0))
+
+never-chunked : (left : ℕ) (acc : Framing) (buf : List ℕ)
+  → ¬ (acc ≡ Framing.NoBody) → ¬ (acc ≡ Framing.Chunked) → ¬ (frame left acc buf ≡ Framing.Chunked)
+never-chunked left acc buf h1 h2 hs =
+  elim (frame-stuck left acc buf h1) [
+    | inl same ↦ h2 (rw same at hs)
+    | inr bad ↦ cc (rw bad at hs) ]
+
+pub frame-chunked : (left : ℕ) (acc : Framing) (buf : List ℕ)
+  → frame left acc buf ≡ Framing.Chunked → ChunkedBy left acc buf
+frame-chunked zero acc buf h = inr (h, refl, refl)
+frame-chunked (suc l) Framing.NoBody buf h = go (parse_field buf) refl (λ a b. frame-chunked l a b)
+  where
+    go : (pf : Field) → parse_field buf ≡ pf
+      → ((a : Framing) (b : List ℕ) → frame l a b ≡ Framing.Chunked → ChunkedBy l a b)
+      → ChunkedBy (suc l) Framing.NoBody buf
+    go (Field.Complete m s v e) ef ih = stepc (same_ci content_length (take m buf)) refl
+      where
+        stepc : (b : Bool) → same_ci content_length (take m buf) ≡ b → ChunkedBy (suc l) Framing.NoBody buf
+        stepc true ec = steplen (parse_length (take v (drop s buf))) refl
+          where
+            steplen : (pl : Length) → parse_length (take v (drop s buf)) ≡ pl → ChunkedBy (suc l) Framing.NoBody buf
+            steplen (Length.Valid k) el =
+              absurd (never-chunked l (Framing.Sized k) (drop e buf) (λ q. cc q) (λ q. cc q) (rw (ef, ec, el) at h))
+            steplen Length.Invalid el =
+              absurd (never-chunked l Framing.Invalid (drop e buf) (λ q. cc q) (λ q. cc q) (rw (ef, ec, el) at h))
+        stepc false ec = stepte (same_ci transfer_encoding (take m buf)) refl
+          where
+            stepte : (b : Bool) → same_ci transfer_encoding (take m buf) ≡ b → ChunkedBy (suc l) Framing.NoBody buf
+            stepte true et = stepch (same_ci chunked (take v (drop s buf))) refl
+              where
+                stepch : (b : Bool) → same_ci chunked (take v (drop s buf)) ≡ b → ChunkedBy (suc l) Framing.NoBody buf
+                stepch true eh =
+                  elim (ih Framing.Chunked (drop e buf) (rw (ef, ec, et, eh) at h)) [
+                    | inl r ↦ absurd (cc r.0)
+                    | inr r ↦ inl (refl, rw (ef, et, r.1) refl, rw (ef, ec, r.2) refl) ]
+                stepch false eh =
+                  absurd (never-chunked l Framing.Invalid (drop e buf) (λ q. cc q) (λ q. cc q) (rw (ef, ec, et, eh) at h))
+            stepte false et =
+              elim (ih Framing.NoBody (drop e buf) (rw (ef, ec, et) at h)) [
+                | inl r ↦ inl (refl, rw (ef, et, r.1) refl, rw (ef, ec, r.2) refl)
+                | inr r ↦ absurd (cc r.0) ]
+    go Field.Partial ef ih = absurd (cc (rw ef at h))
+    go (Field.Invalid x) ef ih = absurd (cc (rw ef at h))
+frame-chunked (suc l) Framing.Chunked buf h = go (parse_field buf) refl (λ a b. frame-chunked l a b)
+  where
+    go : (pf : Field) → parse_field buf ≡ pf
+      → ((a : Framing) (b : List ℕ) → frame l a b ≡ Framing.Chunked → ChunkedBy l a b)
+      → ChunkedBy (suc l) Framing.Chunked buf
+    go (Field.Complete m s v e) ef ih = stepc (same_ci content_length (take m buf)) refl
+      where
+        stepc : (b : Bool) → same_ci content_length (take m buf) ≡ b → ChunkedBy (suc l) Framing.Chunked buf
+        stepc true ec =
+          absurd (never-chunked l Framing.Invalid (drop e buf) (λ q. cc q) (λ q. cc q) (rw (ef, ec) at h))
+        stepc false ec = stepte (same_ci transfer_encoding (take m buf)) refl
+          where
+            stepte : (b : Bool) → same_ci transfer_encoding (take m buf) ≡ b → ChunkedBy (suc l) Framing.Chunked buf
+            stepte true et =
+              absurd (never-chunked l Framing.Invalid (drop e buf) (λ q. cc q) (λ q. cc q) (rw (ef, ec, et) at h))
+            stepte false et =
+              elim (ih Framing.Chunked (drop e buf) (rw (ef, ec, et) at h)) [
+                | inl r ↦ absurd (cc r.0)
+                | inr r ↦ inr (r.0, rw (ef, et, r.1) refl, rw (ef, ec, r.2) refl) ]
+    go Field.Partial ef ih = absurd (cc (rw ef at h))
+    go (Field.Invalid x) ef ih = absurd (cc (rw ef at h))
+frame-chunked (suc l) (Framing.Sized k) buf h =
+  absurd (never-chunked (suc l) (Framing.Sized k) buf (λ q. cc q) (λ q. cc q) h)
+frame-chunked (suc l) Framing.Invalid buf h =
+  absurd (never-chunked (suc l) Framing.Invalid buf (λ q. cc q) (λ q. cc q) h)
+
+-- The two theorems, for a whole block: no ambiguous request is accepted.
+pub framing-sized : (block : List ℕ) (count n : ℕ) → framing block count ≡ Framing.Sized n
+  → (count_named content_length count block ≡ 1) × (count_named transfer_encoding count block ≡ 0)
+framing-sized block count n h =
+  elim (frame-sized count Framing.NoBody block n h) [
+    | inl r ↦ (r.1, r.2)
+    | inr r ↦ absurd (cc r.0) ]
+
+pub framing-chunked : (block : List ℕ) (count : ℕ) → framing block count ≡ Framing.Chunked
+  → (count_named transfer_encoding count block ≡ 1) × (count_named content_length count block ≡ 0)
+framing-chunked block count h =
+  elim (frame-chunked count Framing.NoBody block h) [
+    | inl r ↦ (r.1, r.2)
+    | inr r ↦ absurd (cc r.0) ]

@@ -121,6 +121,16 @@ pub fn add_field(acc: Framing, name: &[u8], value: &[u8]) -> Framing
 #[total]
 pub fn framing(block: &[u8], count: usize) -> Framing
     ensures { result ≡ specs.framing block.now count }
+    ensures only_one_length {
+        (n : ℕ) → specs.framing block.now count ≡ types.Framing.Sized n
+        → (specs.count_named specs.content_length count block.now ≡ 1)
+          × (specs.count_named specs.transfer_encoding count block.now ≡ 0)
+    }
+    ensures only_chunked {
+        specs.framing block.now count ≡ types.Framing.Chunked
+        → (specs.count_named specs.transfer_encoding count block.now ≡ 1)
+          × (specs.count_named specs.content_length count block.now ≡ 0)
+    }
 {
     let mut acc = Framing::NoBody;
     let mut pos = 0;
