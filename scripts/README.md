@@ -10,6 +10,12 @@
   bazel, cargo and awk.
 - `load.sh [CONNECTIONS] [REQUESTS]`: runs the experimental server under
   load and checks its answers; see `docs/benchmarks.md`.
+- `build-core.sh`: builds `ffi/` and copies `libironwire_core.so` to
+  `framework/core-lib/`, so that cargo needs no bazel.
+- `load-core.sh [CONNECTIONS] [REQUESTS] [PASSES]`: runs that library in a
+  Tokio server under load and checks every answer.
+- `bench-core.sh [ROUNDS]`: what a call through that library costs, against
+  native Rattle and httparse.
 
 Planned: `check-all.sh` (build, proofs, tests).
 

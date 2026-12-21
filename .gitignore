@@ -7,6 +7,10 @@ MODULE.bazel.lock.tmp
 /bench/rust/target/
 **/*.rs.bk
 
+# The framework's build, and the library that scripts/build-core.sh makes
+/framework/target/
+/framework/core-lib/
+
 # Benchmark output (raw results that are published go in docs/)
 /bench/results/
 *.perf

@@ -24,6 +24,8 @@ added axiom.
 | `json` | `valid`, `number` and `string`, and every function they call, are total and equal to their spec; `valid` reads one value with white space around it, objects and arrays nested at most 32 deep, every closing bracket matching its opener; a `Complete(n)` number or string has `n ≤ length buf` | 93 example inputs (42 whole documents: trailing commas, missing colons, unquoted keys, mismatched brackets, `truex`, depth 32 and 33, ...) and 51 in `src/tests.rt`: numbers such as `0123`, `1.`, `1e+`, `.5`, `NaN`; strings with every escape, raw control bytes, bad `\u`, overlong UTF-8 (`C0 AF`, `E0 80 AF`), a surrogate (`ED A0 80`), code points above U+10FFFF, cut sequences | the spec's machines match RFC 8259 sections 6, 7 and 8.1 and RFC 3629 section 4; a `\u` escape of a lone surrogate is accepted, as the RFC 8259 grammar allows |
 | `ironwire` | nothing of its own: it builds, type-checks and proves memory-safe like every crate, but states no contract; what it reads (parameters, queries) and writes (status line, fields, length) is done by the proven functions of `router` and `response` | 2 tests in `src/tests.rt` | that the glue passes the right slices; see the code, about 200 lines |
 | `server/` | nothing: it is the unproven I/O layer (`server/README.md` lists which steps call proven code); since phase 7 it routes with `dispatch_indexed`, decides persistence with `connection::persistent` and writes every status line and header field with `crates/response` | `scripts/load.sh`: 56 million requests with checked answers, abusive clients, `/health` after each run | Rattle's `std::net` and threads, and Linux, behave as documented; which response a handler chooses is only tested |
+| `ffi/` | nothing: `ironwire_parse_head` is unproven glue over the proven `request::parse_head`, and `libironwire_core.so` is a joined library, for which Rattle gives no verdict | through `framework/` | Rattle's adapters between the two calling conventions, its linker, and libc behave as documented; the caller passes a valid pointer and length |
+| `framework/` | nothing: it is Rust | `ironwire-core`: the answers for the 120 heads of `corpus/heads/` and for each of their 50,698 prefixes equal native Rattle's, at 65 alignments and right before an unreadable page; calls from Tokio workers, blocking threads and threads with 32 KiB stacks; `scripts/load-core.sh` | rustc and Tokio; that both sides declare the same struct (the wrapper checks the ranges of an answer, and panics on an impossible one) |
 
 For `request_line`, roadmap contract 4 is proven only without the length
 limit (`proofs/Partial.antt`): a `Partial` buffer is the start of a line
@@ -57,6 +59,9 @@ These hold for every module and are outside what any Ironwire proof covers:
 - Timing: there is no constant-time guarantee.
 - Performance is measured, never proven.
 - Anything in `bench/`, and any future network layer, is unproven code.
+- Calls across `ffi/`. The parser's theorem is about the Rattle crate; it
+  says nothing of the same code called from Rust. There, a bug in unsafe
+  foreign code anywhere in the process can break it.
 
 ## Known Rattle limitations, and what Ironwire does about them
 

@@ -69,6 +69,8 @@ and a row only says "proven" once `bazel build` has checked the proof.
 | `json` | JSON validation, phase 8 | `valid`: total, equal to the spec, which writes the grammar of RFC 8259 (and strict UTF-8, RFC 3629) as machines over bytes, with nesting limited to 32; `number` and `string` likewise, with lengths inside the buffer | 6 tests (93 inputs) | Rattle front end, x86-64 Linux model, the spec |
 | `ironwire` | the handler API: `Request` and `Response` (phase 7) | not proven itself: thin glue over `router` (parameters, queries) and `response` (every byte written); `header` refuses a field that `push_field` refuses, and `write` falls back to 500 for a bad status or type | 2 tests | the crates it calls |
 | `server/` (not a crate) | experimental server (milestone 5) | **nothing**: the socket loop, threads and handlers are unproven; they call the proven crates above | `scripts/load.sh`: 56 million requests checked, abusive clients | Rattle's `std::net` and threads, Linux |
+| `ffi/` (not a crate) | the head parser as a shared library, for Rust | **nothing**: the exported function is glue, and the joined library has no verdict | through `framework/`, below | Rattle's FFI adapters and linker, libc |
+| `framework/` (Rust, not a crate) | a safe Rust call to that library | **nothing** | the 120 corpus heads and their 50,698 prefixes agree with native Rattle; Tokio tasks and short-lived threads; `scripts/load-core.sh`: 128 million requests checked, abusive clients | rustc, Tokio, everything `ffi/` assumes |
 
 Target guarantees for `request_line` (milestone 1): memory safety,
 termination, no panic, and agreement with the specification. They are goals,
@@ -106,7 +108,8 @@ framework: JSON, a sturdy server, PostgreSQL, sign-in and deployment. See
 
 See [docs/architecture.md](docs/architecture.md). In short: proven Rattle
 crates live in `crates/` (`crates/ironwire`, the handler API, is thin
-unproven glue over them), the unproven server lives in `server/`,
+unproven glue over them), the unproven server lives in `server/`, the
+unproven C interface and the Rust code that calls it in `ffi/` and `framework/`,
 unproven comparison code lives in `bench/`, and they never mix.
 
 ## Build

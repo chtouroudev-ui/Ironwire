@@ -17,6 +17,9 @@ describes the intended layout; most directories are still empty.
 - **In-memory first.** Every crate works on byte buffers. Network I/O lives
   in `server/`, a separate, clearly marked unproven layer that only calls
   the crates.
+- **Foreign code stays outside `crates/`.** `ffi/` exports proven code
+  through a C interface, and `framework/` calls it from Rust. They depend on
+  the crates, never the other way round, and neither is proven.
 
 ## Layout
 
@@ -47,6 +50,9 @@ ironwire/
 │   ├── valid/
 │   └── invalid/
 ├── server/                  # phase 5: experimental server, UNPROVEN I/O layer
+├── ffi/                     # the head parser as a shared library, UNPROVEN
+├── framework/               # Rust that calls that library, UNPROVEN
+│   └── ironwire-core/       # the safe wrapper, its tests and load test
 ├── bench/
 │   ├── rattle/              # Rattle measurement binary
 │   └── rust/                # same measurement with httparse

@@ -1,0 +1,62 @@
+//! The C interface of the proven request head parser. UNPROVEN glue: it calls
+//! `request::parse_head`, which is proven, and copies its answer into a C
+//! struct. It allocates nothing and keeps nothing: the caller owns the buffer.
+
+use headers::BlockError;
+use request::{parse_head, Head, HeadError};
+use request_line::{Reason, Version};
+use std::alloc::Heap;
+
+// A library that links std names its allocator, even if it never allocates.
+#[global_allocator]
+static HEAP: Heap = Heap;
+
+/// The answer of `ironwire_parse_head`. `framework/ironwire-core/src/lib.rs`
+/// declares the same struct; change both together.
+#[repr(C)]
+#[derive(Copy, Clone, Drop)]
+pub struct RawHead {
+    /// 0: complete, 1: partial, 2: invalid.
+    status: u32,
+    /// 0 unless `status` is 2. 1: bad method, 2: bad target, 3: bad version,
+    /// 4: line too long, 5: bad field, 6: too many fields, 7: block too long.
+    error: u32,
+    // The numbers of `Head::Complete`. All are 0 unless `status` is 0.
+    method_len: usize,
+    target_len: usize,
+    /// 10 for HTTP/1.0, 11 for HTTP/1.1.
+    version: usize,
+    field_count: usize,
+    end: usize,
+}
+
+fn without_numbers(status: u32, error: u32) -> RawHead {
+    RawHead { status, error, method_len: 0, target_len: 0, version: 0, field_count: 0, end: 0 }
+}
+
+/// In C: `struct raw_head ironwire_parse_head(const uint8_t *bytes, size_t length)`.
+/// `bytes` may be null if `length` is 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn ironwire_parse_head(buf: &[u8]) -> RawHead {
+    match parse_head(buf) {
+        Head::Complete(m, t, v, n, e) => {
+            let version = match v {
+                Version::Http10 => 10,
+                Version::Http11 => 11,
+            };
+            RawHead { status: 0, error: 0, method_len: m, target_len: t, version, field_count: n, end: e }
+        }
+        Head::Partial => without_numbers(1, 0),
+        Head::Invalid(HeadError::BadLine(reason)) => without_numbers(2, match reason {
+            Reason::BadMethod => 1,
+            Reason::BadTarget => 2,
+            Reason::BadVersion => 3,
+            Reason::TooLong => 4,
+        }),
+        Head::Invalid(HeadError::BadHeaders(reason)) => without_numbers(2, match reason {
+            BlockError::BadField => 5,
+            BlockError::TooMany => 6,
+            BlockError::TooLong => 7,
+        }),
+    }
+}
