@@ -1,0 +1,157 @@
+-- Contract 3 of the roadmap, and more: once the spec's answer is not
+-- `Partial`, more bytes never change it.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, drop, leb, eqb, false, length, true, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌∷◌, ◌≡◌, refl
+from native.List use
+    drop-append_of_le, length-append, take, take-append, take-append_of_le, take_of_length-le
+from std.Logic use inl, inr, ◌⊎◌
+from Rattle.request_line.specs use
+    against, http10_line_end, http11_line_end, is_tchar, is_target_byte, max_line, parse_request_line,
+    parse_unlimited,
+    parse_version, until_space
+from Rattle.request_line.types use
+    Piece, Complete, Invalid, Partial, Match, Matched, NeedMore, Mismatch, Ending, Line
+
+pub until_space-append : (p : ℕ → Bool) (n : ℕ) (buf more : List ℕ)
+  → ¬ (until_space p n buf ≡ Partial)
+  → until_space p n (buf ++ more) ≡ until_space p n buf
+until_space-append p n [] more h = absurd (h refl)
+until_space-append p n (c ∷ cs) more h =
+  step (p c) refl (until_space-append p (suc n) cs more)
+  where
+    step : (b : Bool) → p c ≡ b
+      → (¬ (until_space p (suc n) cs ≡ Partial) → until_space p (suc n) (cs ++ more) ≡ until_space p (suc n) cs)
+      → until_space p n ((c ∷ cs) ++ more) ≡ until_space p n (c ∷ cs)
+    step true e ih = rw e (ih (λ q. h (rw e q)))
+    step false e ih = rw e
+
+-- A `Complete k` piece ends inside the buffer.
+pub until_space-bound : (p : ℕ → Bool) (n : ℕ) (buf : List ℕ) (k : ℕ)
+  → until_space p n buf ≡ Complete k
+  → k < n + length buf
+until_space-bound p n [] k h = absurd (cc h)
+until_space-bound p n (c ∷ cs) k h =
+  step (p c) refl (until_space-bound p (suc n) cs k)
+  where
+    step : (b : Bool) → p c ≡ b
+      → (until_space p (suc n) cs ≡ Complete k → k < suc n + length cs)
+      → k < n + length (c ∷ cs)
+    step true e ih = omega (ih (rw e at h))
+    step false e ih = grind (rw e at h)
+
+pub against-append : (pat buf more : List ℕ)
+  → ¬ (against pat buf ≡ NeedMore)
+  → against pat (buf ++ more) ≡ against pat buf
+against-append [] buf more h = refl
+against-append (q ∷ qs) [] more h = absurd (h refl)
+against-append (q ∷ qs) (c ∷ cs) more h =
+  step (eqb c q) refl (against-append qs cs more)
+  where
+    step : (b : Bool) → eqb c q ≡ b
+      → (¬ (against qs cs ≡ NeedMore) → against qs (cs ++ more) ≡ against qs cs)
+      → against (q ∷ qs) ((c ∷ cs) ++ more) ≡ against (q ∷ qs) (c ∷ cs)
+    step true e ih = rw e (ih (λ r. h (rw e r)))
+    step false e ih = rw e
+
+pub parse_version-append : (buf more : List ℕ)
+  → ¬ (parse_version buf ≡ Ending.Partial)
+  → parse_version (buf ++ more) ≡ parse_version buf
+parse_version-append buf more h = go (against http11_line_end buf) refl
+  where
+    go : (a : Match) → against http11_line_end buf ≡ a
+      → parse_version (buf ++ more) ≡ parse_version buf
+    go Matched e = rw (against-append http11_line_end buf more (λ r. cc (e, r)), e) refl
+    go NeedMore e = absurd (h (rw e))
+    go Mismatch e = go10 (against http10_line_end buf) refl
+      where
+        go10 : (a : Match) → against http10_line_end buf ≡ a
+          → parse_version (buf ++ more) ≡ parse_version buf
+        go10 Matched e2 = rw (against-append http11_line_end buf more (λ r. cc (e, r)), e,
+                              against-append http10_line_end buf more (λ r. cc (e2, r)), e2) refl
+        go10 NeedMore e2 = absurd (h (rw (e, e2)))
+        go10 Mismatch e2 = rw (against-append http11_line_end buf more (λ r. cc (e, r)), e,
+                               against-append http10_line_end buf more (λ r. cc (e2, r)), e2) refl
+
+pub parse_unlimited-append : (buf more : List ℕ)
+  → ¬ (parse_unlimited buf ≡ Line.Partial)
+  → parse_unlimited (buf ++ more) ≡ parse_unlimited buf
+parse_unlimited-append buf more h = go (until_space is_tchar 0 buf) refl
+  where
+    go : (pm : Piece) → until_space is_tchar 0 buf ≡ pm
+      → parse_unlimited (buf ++ more) ≡ parse_unlimited buf
+    go (Complete m) em =
+      go_target (until_space is_target_byte 0 (drop (suc m) buf)) refl
+      where
+        um : until_space is_tchar 0 (buf ++ more) ≡ until_space is_tchar 0 buf
+        um = until_space-append is_tchar 0 buf more (λ r. cc (em, r))
+        dm : drop (suc m) (buf ++ more) ≡ drop (suc m) buf ++ more
+        dm = drop-append_of_le (suc m) buf more (omega (until_space-bound is_tchar 0 buf m em))
+        go_target : (pt : Piece) → until_space is_target_byte 0 (drop (suc m) buf) ≡ pt
+          → parse_unlimited (buf ++ more) ≡ parse_unlimited buf
+        go_target (Complete t) et = go_version (parse_version (drop (suc t) (drop (suc m) buf))) refl
+          where
+            ut : until_space is_target_byte 0 (drop (suc m) buf ++ more) ≡ until_space is_target_byte 0 (drop (suc m) buf)
+            ut = until_space-append is_target_byte 0 (drop (suc m) buf) more (λ r. cc (et, r))
+            dt : drop (suc t) (drop (suc m) buf ++ more) ≡ drop (suc t) (drop (suc m) buf) ++ more
+            dt = drop-append_of_le (suc t) (drop (suc m) buf) more
+                   (omega (until_space-bound is_target_byte 0 (drop (suc m) buf) t et))
+            go_version : (pv : Ending) → parse_version (drop (suc t) (drop (suc m) buf)) ≡ pv
+              → parse_unlimited (buf ++ more) ≡ parse_unlimited buf
+            go_version Ending.Partial ev = absurd (h (rw (em, et, ev)))
+            go_version (Ending.Complete v) ev =
+              rw (um, em, dm, ut, et, dt,
+                  parse_version-append (drop (suc t) (drop (suc m) buf)) more (λ r. cc (ev, r))) refl
+            go_version Ending.Invalid ev =
+              rw (um, em, dm, ut, et, dt,
+                  parse_version-append (drop (suc t) (drop (suc m) buf)) more (λ r. cc (ev, r))) refl
+        go_target Partial et = absurd (h (rw (em, et)))
+        go_target Invalid et =
+          rw (um, em, dm, until_space-append is_target_byte 0 (drop (suc m) buf) more (λ r. cc (et, r)), et) refl
+    go Partial em = absurd (h (rw em))
+    go Invalid em = rw (until_space-append is_tchar 0 buf more (λ r. cc (em, r)), em) refl
+
+-- With 8192 bytes or more, only the first 8192 are read, and more bytes
+-- after them change nothing.
+long-append : (buf more : List ℕ) → max_line ≤ length buf
+  → parse_request_line (buf ++ more) ≡ parse_request_line buf
+long-append buf more le = go (parse_unlimited (take max_line buf)) refl
+  where
+    tk : take max_line (buf ++ more) ≡ take max_line buf
+    tk = take-append_of_le max_line buf more le
+    go : (pu : Line) → parse_unlimited (take max_line buf) ≡ pu
+      → parse_request_line (buf ++ more) ≡ parse_request_line buf
+    go Line.Partial e = rw (tk, e) (grind (length-append buf more))
+    go (Line.Complete m t v) e = rw (tk, e) refl
+    go (Line.Invalid r) e = rw (tk, e) refl
+
+-- With fewer than 8192 bytes, the whole buffer is read; if that is not
+-- `Partial`, the bytes after it change nothing.
+short-append : (buf more : List ℕ) → length buf < max_line
+  → ¬ (parse_request_line buf ≡ Line.Partial)
+  → parse_request_line (buf ++ more) ≡ parse_request_line buf
+short-append buf more lt h = go (parse_unlimited buf) refl
+  where
+    tk : take max_line buf ≡ buf
+    tk = take_of_length-le buf {i = max_line} (omega lt)
+    go : (pu : Line) → parse_unlimited buf ≡ pu
+      → parse_request_line (buf ++ more) ≡ parse_request_line buf
+    go Line.Partial e = absurd (h (rw (tk, e) (grind lt)))
+    go (Line.Complete m t v) e =
+      rw (take-append max_line buf more, tk,
+          parse_unlimited-append buf (take (max_line - length buf) more) (λ r. cc (e, r)), e) refl
+    go (Line.Invalid r) e =
+      rw (take-append max_line buf more, tk,
+          parse_unlimited-append buf (take (max_line - length buf) more) (λ r. cc (e, r)), e) refl
+
+-- Roadmap contract 3, and the same for a complete line: an answer that is
+-- not `Partial` never changes when more bytes arrive.
+pub parse_request_line-append : (buf more : List ℕ)
+  → ¬ (parse_request_line buf ≡ Line.Partial)
+  → parse_request_line (buf ++ more) ≡ parse_request_line buf
+parse_request_line-append buf more h =
+  let cases : (max_line ≤ length buf) ⊎ (length buf < max_line) = omega in
+  elim cases [
+    | inl le ↦ long-append buf more le
+    | inr lt ↦ short-append buf more lt h ]

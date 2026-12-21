@@ -228,8 +228,25 @@ the buffer: `m + t + 12 ≤ length buf`.
 | the same line with 8193 bytes, whole or cut at 8192 | `Invalid(TooLong)` |
 | that 8193-byte line cut at 8191 bytes | `Partial` |
 
+## Once decided, always decided (roadmap contract 3, done)
+
+`proofs/Stable.antt` proves, for every buffer `buf` and every `more`:
+
+    ¬ (parse_request_line buf ≡ Partial)
+      → parse_request_line (buf ++ more) ≡ parse_request_line buf
+
+So an `Invalid` line stays invalid, with the same reason, whatever bytes
+arrive next; a server can reject it at once, without waiting. The same holds
+for a `Complete` line: bytes after the CRLF never change it. This is the
+`settled` clause of `parse_request_line`.
+
+The proof goes piece by piece: `until_space`, `against` and `parse_version`
+each keep their answer when bytes are appended, and a `Complete` piece is
+proven to end inside the buffer, so the next piece starts at the same place.
+For the 8 KiB limit, it splits on whether `buf` already has 8192 bytes.
+
 ## Still to come
 
+- Roadmap contract 4: that a `Partial` buffer is the start of some valid
+  line.
 - The split of the target into path and query.
-- Roadmap contracts 3 and 4: that `Invalid` stays invalid whatever bytes
-  follow, and that `Partial` is a prefix of some valid line.
