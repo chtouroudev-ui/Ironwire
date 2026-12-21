@@ -111,8 +111,18 @@ of the loop is one step of the spec.
 | one 16,382-byte field, then CRLF | 16,384 bytes, accepted |
 | one 16,383-byte field, then CRLF | `Invalid(TooLong)` |
 
+## Once decided, always decided (done)
+
+`proofs/Stable.antt` proves, for every buffer `buf` and every bytes `more`:
+
+    parse_block buf ≠ Partial  →  parse_block (buf ++ more) ≡ parse_block buf
+
+This is the `settled` clause of `parse_block`. So a server can parse the
+bytes it has, and if the answer is `Complete` or `Invalid`, no later byte can
+change it: no field line or block is rejected early and accepted later, or
+the reverse. On the way, the same is proven for `parse_field`, and that a
+complete field line and a complete block end inside the buffer.
+
 ## Still to come
 
-- A decided block stays decided when more bytes arrive (as contract 3 of
-  milestone 1).
 - A full request: the request line, then the header block.

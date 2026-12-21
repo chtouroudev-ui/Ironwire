@@ -1,0 +1,260 @@
+-- Once the spec's answer for a block is not `Partial`, more bytes never
+-- change it (as contract 3 of milestone 1 for the request line).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, drop, eqb, false, length, true, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌∷◌, ◌≡◌, refl
+from native.List use
+    drop-append_of_le, drop_of_length-le, length-append, length-drop, take, take-append,
+    take-append_of_le, take_of_length-le
+from std.Logic use inl, inr, ◌⊎◌
+from Rattle.headers.specs use
+    block, crlf_start, is_field_vchar, is_ows, is_tchar, max_block, max_fields, ows_len, parse_block,
+    parse_block_unlimited, parse_field, parse_name, parse_value, scan_value, until_colon
+from Rattle.headers.types use Name, Value, Field, End, Block
+
+pub until_colon-append : (n : ℕ) (buf more : List ℕ)
+  → ¬ (until_colon n buf ≡ Name.Partial)
+  → until_colon n (buf ++ more) ≡ until_colon n buf
+until_colon-append n [] more h = absurd (h refl)
+until_colon-append n (c ∷ cs) more h =
+  step (is_tchar c) refl (until_colon-append (suc n) cs more)
+  where
+    step : (b : Bool) → is_tchar c ≡ b
+      → (¬ (until_colon (suc n) cs ≡ Name.Partial) → until_colon (suc n) (cs ++ more) ≡ until_colon (suc n) cs)
+      → until_colon n ((c ∷ cs) ++ more) ≡ until_colon n (c ∷ cs)
+    step true e ih = rw e (ih (λ q. h (rw e q)))
+    step false e ih = rw e
+
+pub until_colon-bound : (n : ℕ) (buf : List ℕ) (k : ℕ)
+  → until_colon n buf ≡ Name.Complete k
+  → k < n + length buf
+until_colon-bound n [] k h = absurd (cc h)
+until_colon-bound n (c ∷ cs) k h =
+  step (is_tchar c) refl (until_colon-bound (suc n) cs k)
+  where
+    step : (b : Bool) → is_tchar c ≡ b
+      → (until_colon (suc n) cs ≡ Name.Complete k → k < suc n + length cs)
+      → k < n + length (c ∷ cs)
+    step true e ih = omega (ih (rw e at h))
+    step false e ih = grind (rw e at h)
+
+pub ows_len-le : (buf : List ℕ) → ows_len buf ≤ length buf
+ows_len-le [] = omega
+ows_len-le (c ∷ cs) = step (is_ows c) refl (ows_len-le cs)
+  where
+    step : (b : Bool) → is_ows c ≡ b → ows_len cs ≤ length cs → ows_len (c ∷ cs) ≤ length (c ∷ cs)
+    step true e ih = rw e (omega ih)
+    step false e ih = rw e omega
+
+-- Spaces that stop before the end of the buffer stop at the same place
+-- whatever follows.
+pub ows_len-append : (buf more : List ℕ) → ows_len buf < length buf
+  → ows_len (buf ++ more) ≡ ows_len buf
+ows_len-append [] more h = absurd (omega h)
+ows_len-append (c ∷ cs) more h = step (is_ows c) refl (ows_len-append cs more)
+  where
+    step : (b : Bool) → is_ows c ≡ b
+      → (ows_len cs < length cs → ows_len (cs ++ more) ≡ ows_len cs)
+      → ows_len ((c ∷ cs) ++ more) ≡ ows_len (c ∷ cs)
+    step true e ih = rw e (rw (ih (omega (rw e at h))) refl)
+    step false e ih = rw e
+
+pub scan_value-append : (i last : ℕ) (cr : Bool) (buf more : List ℕ)
+  → ¬ (scan_value i last cr buf ≡ Value.Partial)
+  → scan_value i last cr (buf ++ more) ≡ scan_value i last cr buf
+scan_value-append i last cr [] more h = absurd (h refl)
+scan_value-append i last true (c ∷ cs) more h = refl
+scan_value-append i last false (c ∷ cs) more h =
+  step (is_field_vchar c) refl (λ l b. scan_value-append (suc i) l b cs more)
+  where
+    step : (b : Bool) → is_field_vchar c ≡ b
+      → ((l : ℕ) (b2 : Bool) → ¬ (scan_value (suc i) l b2 cs ≡ Value.Partial)
+          → scan_value (suc i) l b2 (cs ++ more) ≡ scan_value (suc i) l b2 cs)
+      → scan_value i last false ((c ∷ cs) ++ more) ≡ scan_value i last false (c ∷ cs)
+    step true e ih = rw e (ih (suc i) false (λ q. h (rw e q)))
+    step false e ih = step2 (is_ows c) refl
+      where
+        step2 : (b : Bool) → is_ows c ≡ b
+          → scan_value i last false ((c ∷ cs) ++ more) ≡ scan_value i last false (c ∷ cs)
+        step2 true e2 = rw (e, e2) (ih last false (λ q. h (rw (e, e2) q)))
+        step2 false e2 = step3 (eqb c 13) refl
+          where
+            step3 : (b : Bool) → eqb c 13 ≡ b
+              → scan_value i last false ((c ∷ cs) ++ more) ≡ scan_value i last false (c ∷ cs)
+            step3 true e3 = rw (e, e2, e3) (ih last true (λ q. h (rw (e, e2, e3) q)))
+            step3 false e3 = rw (e, e2, e3) refl
+
+pub scan_value-bound : (i last : ℕ) (cr : Bool) (buf : List ℕ) (v e : ℕ)
+  → scan_value i last cr buf ≡ Value.Complete v e
+  → e ≤ i + length buf
+scan_value-bound i last cr [] v e h = absurd (cc h)
+scan_value-bound i last true (c ∷ cs) v e h =
+  step (eqb c 10) refl
+  where
+    step : (b : Bool) → eqb c 10 ≡ b → e ≤ i + length (c ∷ cs)
+    step true e1 = grind (rw e1 at h)
+    step false e1 = grind (rw e1 at h)
+scan_value-bound i last false (c ∷ cs) v e h =
+  step (is_field_vchar c) refl (λ l b. scan_value-bound (suc i) l b cs v e)
+  where
+    step : (b : Bool) → is_field_vchar c ≡ b
+      → ((l : ℕ) (b2 : Bool) → scan_value (suc i) l b2 cs ≡ Value.Complete v e → e ≤ suc i + length cs)
+      → e ≤ i + length (c ∷ cs)
+    step true e1 ih = omega (ih (suc i) false (rw e1 at h))
+    step false e1 ih = step2 (is_ows c) refl
+      where
+        step2 : (b : Bool) → is_ows c ≡ b → e ≤ i + length (c ∷ cs)
+        step2 true e2 = omega (ih last false (rw (e1, e2) at h))
+        step2 false e2 = step3 (eqb c 13) refl
+          where
+            step3 : (b : Bool) → eqb c 13 ≡ b → e ≤ i + length (c ∷ cs)
+            step3 true e3 = omega (ih last true (rw (e1, e2, e3) at h))
+            step3 false e3 = grind (rw (e1, e2, e3) at h)
+
+-- A complete field line ends inside the buffer.
+pub parse_field-bound : (buf : List ℕ) (m s v e : ℕ)
+  → parse_field buf ≡ Field.Complete m s v e
+  → e ≤ length buf
+parse_field-bound buf m s v e h = go (until_colon 0 buf) refl
+  where
+    go : (pn : Name) → until_colon 0 buf ≡ pn → e ≤ length buf
+    go (Name.Complete m0) en = go2 (parse_value (drop (ows_len (drop (suc m0) buf)) (drop (suc m0) buf))) refl
+      where
+        go2 : (pv : Value) → parse_value (drop (ows_len (drop (suc m0) buf)) (drop (suc m0) buf)) ≡ pv
+          → e ≤ length buf
+        go2 (Value.Complete v0 e0) ev =
+          grind (rw (en, ev) at h,
+                 until_colon-bound 0 buf m0 en,
+                 ows_len-le (drop (suc m0) buf),
+                 length-drop (suc m0) buf,
+                 length-drop (ows_len (drop (suc m0) buf)) (drop (suc m0) buf),
+                 scan_value-bound 0 0 false (drop (ows_len (drop (suc m0) buf)) (drop (suc m0) buf)) v0 e0 ev)
+        go2 Value.Partial ev = absurd (cc (rw (en, ev) at h))
+        go2 Value.Invalid ev = absurd (cc (rw (en, ev) at h))
+    go Name.Partial en = absurd (cc (rw en at h))
+    go Name.Invalid en = absurd (cc (rw en at h))
+
+pub crlf_start-append : (buf more : List ℕ)
+  → ¬ (crlf_start buf ≡ End.NeedMore)
+  → crlf_start (buf ++ more) ≡ crlf_start buf
+crlf_start-append [] more h = absurd (h refl)
+crlf_start-append (c ∷ []) more h = step (eqb c 13) refl
+  where
+    step : (b : Bool) → eqb c 13 ≡ b → crlf_start ((c ∷ []) ++ more) ≡ crlf_start (c ∷ [])
+    step true e = absurd (h (rw e))
+    step false e = rw e
+crlf_start-append (c ∷ d ∷ ds) more h = refl
+
+-- A field line that is decided stays so whatever follows.
+pub parse_field-append : (buf more : List ℕ)
+  → ¬ (parse_field buf ≡ Field.Partial)
+  → parse_field (buf ++ more) ≡ parse_field buf
+parse_field-append buf more h = go (until_colon 0 buf) refl
+  where
+    go : (pn : Name) → until_colon 0 buf ≡ pn → parse_field (buf ++ more) ≡ parse_field buf
+    go (Name.Complete m) en =
+      let cases : (ows_len (drop (suc m) buf) < length (drop (suc m) buf))
+                  ⊎ (length (drop (suc m) buf) ≤ ows_len (drop (suc m) buf)) = omega in
+      elim cases [
+        | inl lt ↦ go2 lt (parse_value (drop (ows_len (drop (suc m) buf)) (drop (suc m) buf))) refl
+        | inr le ↦ absurd (h (rw (en, drop_of_length-le (drop (suc m) buf) le))) ]
+      where
+        un : until_colon 0 (buf ++ more) ≡ until_colon 0 buf
+        un = until_colon-append 0 buf more (λ r. cc (en, r))
+        dm : drop (suc m) (buf ++ more) ≡ drop (suc m) buf ++ more
+        dm = drop-append_of_le (suc m) buf more (omega (until_colon-bound 0 buf m en))
+        go2 : ows_len (drop (suc m) buf) < length (drop (suc m) buf)
+          → (pv : Value) → parse_value (drop (ows_len (drop (suc m) buf)) (drop (suc m) buf)) ≡ pv
+          → parse_field (buf ++ more) ≡ parse_field buf
+        go2 lt Value.Partial ev = absurd (h (rw (en, ev)))
+        go2 lt (Value.Complete v e) ev =
+          rw (un, en, dm, ows_len-append (drop (suc m) buf) more lt,
+              drop-append_of_le (ows_len (drop (suc m) buf)) (drop (suc m) buf) more (omega lt),
+              scan_value-append 0 0 false (drop (ows_len (drop (suc m) buf)) (drop (suc m) buf)) more
+                (λ r. cc (ev, r)),
+              ev) refl
+        go2 lt Value.Invalid ev =
+          rw (un, en, dm, ows_len-append (drop (suc m) buf) more lt,
+              drop-append_of_le (ows_len (drop (suc m) buf)) (drop (suc m) buf) more (omega lt),
+              scan_value-append 0 0 false (drop (ows_len (drop (suc m) buf)) (drop (suc m) buf)) more
+                (λ r. cc (ev, r)),
+              ev) refl
+    go Name.Partial en = absurd (h (rw en))
+    go Name.Invalid en = rw (until_colon-append 0 buf more (λ r. cc (en, r)), en) refl
+
+pub block-append : (left n pos : ℕ) (buf more : List ℕ)
+  → ¬ (block left n pos buf ≡ Block.Partial)
+  → block left n pos (buf ++ more) ≡ block left n pos buf
+block-append zero n pos buf more h = go (crlf_start buf) refl
+  where
+    go : (pc : End) → crlf_start buf ≡ pc → block zero n pos (buf ++ more) ≡ block zero n pos buf
+    go End.Found ec = rw (crlf_start-append buf more (λ r. cc (ec, r)), ec) refl
+    go End.NeedMore ec = absurd (h (rw ec))
+    go End.Other ec = rw (crlf_start-append buf more (λ r. cc (ec, r)), ec) refl
+block-append (suc l) n pos buf more h =
+  go (crlf_start buf) refl (λ n2 p2 b2. block-append l n2 p2 b2 more)
+  where
+    go : (pc : End) → crlf_start buf ≡ pc
+      → ((n2 p2 : ℕ) (b2 : List ℕ) → ¬ (block l n2 p2 b2 ≡ Block.Partial)
+          → block l n2 p2 (b2 ++ more) ≡ block l n2 p2 b2)
+      → block (suc l) n pos (buf ++ more) ≡ block (suc l) n pos buf
+    go End.Found ec ih = rw (crlf_start-append buf more (λ r. cc (ec, r)), ec) refl
+    go End.NeedMore ec ih = absurd (h (rw ec))
+    go End.Other ec ih = go2 (parse_field buf) refl
+      where
+        cs : crlf_start (buf ++ more) ≡ crlf_start buf
+        cs = crlf_start-append buf more (λ r. cc (ec, r))
+        go2 : (pf : Field) → parse_field buf ≡ pf
+          → block (suc l) n pos (buf ++ more) ≡ block (suc l) n pos buf
+        go2 (Field.Complete m s v e) ef =
+          rw (cs, ec, parse_field-append buf more (λ r. cc (ef, r)), ef,
+              drop-append_of_le e buf more (parse_field-bound buf m s v e ef),
+              ih (suc n) (pos + e) (drop e buf) (λ r. h (rw (ec, ef) r))) refl
+        go2 Field.Partial ef = absurd (h (rw (ec, ef)))
+        go2 (Field.Invalid x) ef = rw (cs, ec, parse_field-append buf more (λ r. cc (ef, r)), ef) refl
+
+pub parse_block_unlimited-append : (buf more : List ℕ)
+  → ¬ (parse_block_unlimited buf ≡ Block.Partial)
+  → parse_block_unlimited (buf ++ more) ≡ parse_block_unlimited buf
+parse_block_unlimited-append buf more h = block-append max_fields 0 0 buf more h
+
+-- With 16384 bytes or more, only the first 16384 are read.
+long-append : (buf more : List ℕ) → max_block ≤ length buf
+  → parse_block (buf ++ more) ≡ parse_block buf
+long-append buf more le = go (parse_block_unlimited (take max_block buf)) refl
+  where
+    tk : take max_block (buf ++ more) ≡ take max_block buf
+    tk = take-append_of_le max_block buf more le
+    go : (pu : Block) → parse_block_unlimited (take max_block buf) ≡ pu
+      → parse_block (buf ++ more) ≡ parse_block buf
+    go Block.Partial e = rw (tk, e) (grind (length-append buf more))
+    go (Block.Complete n k) e = rw (tk, e) refl
+    go (Block.Invalid r) e = rw (tk, e) refl
+
+short-append : (buf more : List ℕ) → length buf < max_block
+  → ¬ (parse_block buf ≡ Block.Partial)
+  → parse_block (buf ++ more) ≡ parse_block buf
+short-append buf more lt h = go (parse_block_unlimited buf) refl
+  where
+    tk : take max_block buf ≡ buf
+    tk = take_of_length-le buf {i = max_block} (omega lt)
+    go : (pu : Block) → parse_block_unlimited buf ≡ pu
+      → parse_block (buf ++ more) ≡ parse_block buf
+    go Block.Partial e = absurd (h (rw (tk, e) (grind lt)))
+    go (Block.Complete n k) e =
+      rw (take-append max_block buf more, tk,
+          parse_block_unlimited-append buf (take (max_block - length buf) more) (λ r. cc (e, r)), e) refl
+    go (Block.Invalid r) e =
+      rw (take-append max_block buf more, tk,
+          parse_block_unlimited-append buf (take (max_block - length buf) more) (λ r. cc (e, r)), e) refl
+
+-- A block that is complete or invalid stays so whatever bytes follow.
+pub parse_block-append : (buf more : List ℕ)
+  → ¬ (parse_block buf ≡ Block.Partial)
+  → parse_block (buf ++ more) ≡ parse_block buf
+parse_block-append buf more h =
+  let cases : (max_block ≤ length buf) ⊎ (length buf < max_block) = omega in
+  elim cases [
+    | inl le ↦ long-append buf more le
+    | inr lt ↦ short-append buf more lt h ]

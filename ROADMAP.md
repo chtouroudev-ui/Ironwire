@@ -89,7 +89,7 @@ milestone 3.
    Proven total and equal to the spec. (Done.)
 2. The header block: field lines until the empty line, with a proven limit on
    the number of fields and on the total size. (Done.) A decided answer never
-   changes when more bytes arrive, as in milestone 1. (Next.)
+   changes when more bytes arrive, as in milestone 1. (Done.)
 3. A full request head: the request line from `request_line`, then the header
    block. This is the gate of phase 2.
 4. Tests and corpus for headers, benchmark against httparse on whole request

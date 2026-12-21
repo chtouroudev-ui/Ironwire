@@ -270,6 +270,10 @@ pub fn parse_block_unlimited(buf: &[u8]) -> Block
 pub fn parse_block(buf: &[u8]) -> Block
     ensures { result ≡ specs.parse_block buf.now }
     ensures in_bounds { (n e : ℕ) → result ≡ types.Block.Complete n e → (n ≤ 100) × (e ≤ length buf.now) }
+    ensures settled {
+        ¬ (specs.parse_block buf.now ≡ types.Block.Partial)
+        → (more : List ℕ) → specs.parse_block (buf.now ++ more) ≡ specs.parse_block buf.now
+    }
 {
     let limited = if buf.len() > MAX_BLOCK { &buf[..MAX_BLOCK] } else { buf };
     match parse_block_unlimited(limited) {
