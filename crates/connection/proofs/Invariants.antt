@@ -1,0 +1,37 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.connection.crate.given use comma_len-given, vis_len-given, list_has-given, has_option-given
+use Rattle.connection.specs as specs
+from RattleGenerated.Prelude use drop, length, ℕ, ◌+◌, ◌≡◌, ◌≤◌
+
+abbrev pub comma_len {𝓁} : comma_len-given {𝓁, _}
+comma_len = record {
+  loop-b = λ now.
+    (now.n + specs.comma_len now.b-iterator ≡ specs.comma_len now.buf.now)
+    × (now.n + length now.b-iterator ≡ length now.buf.now);
+}
+
+abbrev pub vis_len {𝓁} : vis_len-given {𝓁, _}
+vis_len = record {
+  loop-b = λ now.
+    (specs.vis_from now.i now.last now.b-iterator ≡ specs.vis_len now.buf.now)
+    × (now.i + length now.b-iterator ≡ length now.buf.now)
+    × (now.last ≤ now.i);
+}
+
+abbrev pub list_has {𝓁} : list_has-given {𝓁, _}
+list_has = record {
+  loop-left = λ now.
+    (specs.list_go now.left now.pat.now (drop now.pos now.value.now) ≡ specs.list_has now.pat.now now.value.now)
+    × (now.pos ≤ length now.value.now);
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub has_option {𝓁} : has_option-given {𝓁, _}
+has_option = record {
+  loop-left = λ now.
+    (specs.opt_go now.left now.pat.now (drop now.pos now.block.now) ≡ specs.has_option now.block.now now.count now.pat.now)
+    × (now.pos ≤ length now.block.now);
+  loop-left-measure = λ now. now.left;
+}

@@ -1,0 +1,119 @@
+// Whether a connection stays open after a request: the `Connection` field
+// (RFC 9110, section 7.6.1) and the rule of RFC 9112, section 9.3.
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+use body::same_ci;
+use headers::{is_ows, ows_len, parse_field, Field};
+use request_line::Version;
+
+/// The number of bytes before the first comma, or all of them.
+#[total]
+pub fn comma_len(buf: &[u8]) -> usize
+    ensures { result ≡ specs.comma_len buf.now }
+    ensures within { result ≤ length buf.now }
+{
+    let mut n = 0;
+    for &b in buf {
+        if b == b',' {
+            return n;
+        }
+        n += 1;
+    }
+    n
+}
+
+/// The length of `buf` without the spaces and tabs at its end.
+#[total]
+pub fn vis_len(buf: &[u8]) -> usize
+    ensures { result ≡ specs.vis_len buf.now }
+    ensures within { result ≤ length buf.now }
+{
+    let mut i = 0;
+    let mut last = 0;
+    for &b in buf {
+        i += 1;
+        if !is_ows(b) {
+            last = i;
+        }
+    }
+    last
+}
+
+/// Whether a list item is `pat` (lower case), ignoring case and the white
+/// space around it.
+#[total]
+pub fn item_is(pat: &[u8], item: &[u8]) -> bool
+    ensures { result ≡ specs.item_is pat.now item.now }
+{
+    let rest = &item[ows_len(item)..];
+    same_ci(pat, &rest[..vis_len(rest)])
+}
+
+/// Whether the comma-separated list `value` holds `pat` (lower case).
+#[total]
+pub fn list_has(pat: &[u8], value: &[u8]) -> bool
+    ensures { result ≡ specs.list_has pat.now value.now }
+{
+    let mut pos = 0;
+    let mut left = value.len() + 1;
+    while left > 0 {
+        let rest = &value[pos..];
+        let n = comma_len(rest);
+        if item_is(pat, &rest[..n]) {
+            return true;
+        }
+        if n < rest.len() {
+            pos += n + 1;
+            left -= 1;
+        } else {
+            return false;
+        }
+    }
+    false
+}
+
+/// Whether a `Connection` field among the first `count` fields of `block`
+/// lists `pat` (lower case). `block` and `count` are as `parse_block`
+/// gives them.
+#[total]
+pub fn has_option(block: &[u8], count: usize, pat: &[u8]) -> bool
+    ensures { result ≡ specs.has_option block.now count pat.now }
+{
+    let mut pos = 0;
+    let mut left = count;
+    while left > 0 {
+        let rest = &block[pos..];
+        match parse_field(rest) {
+            Field::Complete(m, s, v, e) => {
+                let after_name = &rest[s..];
+                if same_ci(b"connection", &rest[..m]) && list_has(pat, &after_name[..v]) {
+                    return true;
+                }
+                pos += e;
+                left -= 1;
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// Whether the connection stays open after a request of version `version`
+/// with this header block: never with `close`; for HTTP/1.1 otherwise
+/// always; for HTTP/1.0 only with `keep-alive`.
+#[total]
+pub fn persistent(version: Version, block: &[u8], count: usize) -> bool
+    ensures { result ≡ specs.persistent version block.now count }
+{
+    if has_option(block, count, b"close") {
+        return false;
+    }
+    match version {
+        Version::Http11 => true,
+        Version::Http10 => has_option(block, count, b"keep-alive"),
+    }
+}

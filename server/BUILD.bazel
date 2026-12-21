@@ -10,8 +10,10 @@ rattle_binary(
     proved = False,
     deps = [
         "//crates/body",
+        "//crates/connection",
         "//crates/request",
         "//crates/request_line",
+        "//crates/response",
         "//crates/router",
         "@rattle//library/std",
     ],

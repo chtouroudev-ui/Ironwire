@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from native.List use drop-drop, drop_of_length-le, take_of_length-le
+from Rattle.connection.crate.proofs.Steps use and-false1, and-false2, list-step-at, opt-step-at, opt-hit-at
+
+pub mod Steps
+
+pub ruleset default_tactic = (auto, drop_next, drop_of_length-le, take_of_length-le, drop-drop, and-false1, and-false2, list-step-at, opt-step-at, opt-hit-at)

@@ -1,0 +1,49 @@
+-- One turn of the two loops, as the spec says it.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, List, drop, false, length, ltb, take, true, ℕ, ◌&&◌, ◌||◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, refl
+from std.Path use sym
+from native.List use drop-drop
+from Rattle.body.specs use same_ci
+from Rattle.connection.specs use comma_len, connection, item_is, list_go, list_has, opt_go
+from Rattle.headers.specs use parse_field
+from Rattle.headers.types use Field
+
+pub and-false1 : (a b : Bool) → a ≡ false → (a && b) ≡ false
+and-false1 false b h = refl
+and-false1 true b h = absurd (cc h)
+
+pub and-false2 : (a b : Bool) → a ≡ true → b ≡ false → (a && b) ≡ false
+and-false2 true b h k = k
+and-false2 false b h k = absurd (cc h)
+
+-- The list loop moves past one item and its comma.
+pub list-step-at : (left : ℕ) (pat v : List ℕ) (pos : ℕ) → 0 < left
+  → item_is pat (take (comma_len (drop pos v)) (drop pos v)) ≡ false
+  → comma_len (drop pos v) < length (drop pos v)
+  → list_go (left - 1) pat (drop (pos + (comma_len (drop pos v) + 1)) v) ≡ list_go left pat (drop pos v)
+list-step-at zero pat v pos h hi hc = absurd (omega h)
+list-step-at (suc l) pat v pos h hi hc =
+  let a : suc l - 1 ≡ l = omega in
+  let lt : ltb (comma_len (drop pos v)) (length (drop pos v)) ≡ true = grind hc in
+  let b : pos + (comma_len (drop pos v) + 1) ≡ pos + suc (comma_len (drop pos v)) = omega in
+  rw (a, hi, lt, b, sym (drop-drop (suc (comma_len (drop pos v))) pos v)) refl
+
+-- The field loop moves past one field that does not say `pat`.
+pub opt-step-at : (left : ℕ) (pat block : List ℕ) (pos m s v e : ℕ) → 0 < left
+  → parse_field (drop pos block) ≡ Field.Complete m s v e
+  → (same_ci connection (take m (drop pos block)) && list_has pat (take v (drop s (drop pos block)))) ≡ false
+  → opt_go (left - 1) pat (drop (pos + e) block) ≡ opt_go left pat (drop pos block)
+opt-step-at zero pat block pos m s v e h hf hn = absurd (omega h)
+opt-step-at (suc l) pat block pos m s v e h hf hn =
+  let a : suc l - 1 ≡ l = omega in
+  rw (a, hf, hn, sym (drop-drop e pos block)) refl
+
+-- A field that says `pat` ends the search.
+pub opt-hit-at : (left : ℕ) (pat block : List ℕ) (pos m s v e : ℕ) → 0 < left
+  → parse_field (drop pos block) ≡ Field.Complete m s v e
+  → same_ci connection (take m (drop pos block)) ≡ true
+  → list_has pat (take v (drop s (drop pos block))) ≡ true
+  → opt_go left pat (drop pos block) ≡ true
+opt-hit-at zero pat block pos m s v e h hf hn hl = absurd (omega h)
+opt-hit-at (suc l) pat block pos m s v e h hf hn hl = rw (hf, hn, hl) refl

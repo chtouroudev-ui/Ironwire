@@ -1,0 +1,49 @@
+use super::*;
+
+fn check(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+#[test]
+fn reads_lists() {
+    check(list_has(b"close", b"close"));
+    check(list_has(b"close", b"Close"));
+    check(list_has(b"close", b"keep-alive, close"));
+    check(list_has(b"close", b"x ,\tCLOSE\t, y"));
+    check(list_has(b"keep-alive", b"Keep-Alive"));
+    check(!list_has(b"close", b""));
+    check(!list_has(b"close", b"closed"));
+    check(!list_has(b"close", b"clo se"));
+    check(!list_has(b"close", b"keep-alive"));
+    check(list_has(b"close", b",,close,"));
+}
+
+fn block_of(block: &[u8]) -> usize {
+    match headers::parse_block(block) {
+        headers::Block::Complete(n, _) => n,
+        _ => {
+            abort();
+        }
+    }
+}
+
+#[test]
+fn decides_persistence() {
+    let none: &[u8] = b"Host: a\r\n\r\n";
+    let close: &[u8] = b"Host: a\r\nConnection: close\r\n\r\n";
+    let keep: &[u8] = b"Host: a\r\nconnection: Keep-Alive\r\n\r\n";
+    let both: &[u8] = b"Connection: keep-alive\r\nConnection: close\r\n\r\n";
+    let other: &[u8] = b"X-Connection: close\r\nKeep-Alive: close\r\n\r\n";
+    check(persistent(Version::Http11, none, block_of(none)));
+    check(!persistent(Version::Http11, close, block_of(close)));
+    check(persistent(Version::Http11, keep, block_of(keep)));
+    check(!persistent(Version::Http11, both, block_of(both)));
+    check(persistent(Version::Http11, other, block_of(other)));
+    check(!persistent(Version::Http10, none, block_of(none)));
+    check(!persistent(Version::Http10, close, block_of(close)));
+    check(persistent(Version::Http10, keep, block_of(keep)));
+    check(!persistent(Version::Http10, both, block_of(both)));
+    check(!persistent(Version::Http10, other, block_of(other)));
+}

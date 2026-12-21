@@ -10,9 +10,11 @@
 mod events;
 
 use body::{chunk_size, Size};
+use connection::persistent;
 use request::{parse_head, parse_request, Head, Kind, Request};
 use request_line::{path_len, Version};
-use router::{check_value, dispatch, param, parse_number, query_value, Decoded, Digits, Dispatch, Param, Query};
+use response::{push_content_length, push_decimal, push_field, push_status};
+use router::{check_value, compile, dispatch_indexed, param, parse_number, query_value, Decoded, Digits, Dispatch, Param, Query};
 use std::env;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -31,36 +33,22 @@ fn push(out: &mut Vec<u8>, bytes: &[u8]) {
     }
 }
 
-fn push_number(out: &mut Vec<u8>, n: usize) {
-    let mut digits = [0u8; 20];
-    let mut count = 0;
-    let mut rest = n;
-    loop {
-        digits[count] = b'0' + (rest % 10) as u8;
-        count += 1;
-        rest /= 10;
-        if rest == 0 {
-            break;
-        }
-    }
-    while count > 0 {
-        count -= 1;
-        out.push(digits[count]);
-    }
-}
-
-/// Writes a whole response with a body.
-fn respond(out: &mut Vec<u8>, status: &[u8], kind: &[u8], body: &[u8], close: bool) {
-    push(out, b"HTTP/1.1 ");
-    push(out, status);
-    push(out, b"\r\nContent-Type: ");
-    push(out, kind);
-    push(out, b"\r\nContent-Length: ");
-    push_number(out, body.len());
+/// Writes a whole response with a body, with the proven writers of
+/// `crates/response`: the status line, the fields and `Content-Length`
+/// cannot carry a CR or LF that would start another field. `close` adds
+/// `Connection: close`; `keep` adds `Connection: keep-alive` (for an
+/// HTTP/1.0 client that asked for it).
+fn respond(out: &mut Vec<u8>, code: u16, reason: &[u8], kind: &[u8], body: &[u8], close: bool, keep: bool) {
+    push_status(out, code, reason);
+    push_field(out, b"Content-Type", kind);
+    push_content_length(out, body.len());
     if close {
-        push(out, b"\r\nConnection: close");
+        push_field(out, b"Connection", b"close");
+    } else if keep {
+        push_field(out, b"Connection", b"keep-alive");
     }
-    push(out, b"\r\n\r\n");
+    out.push(b'\r');
+    out.push(b'\n');
     push(out, body);
 }
 
@@ -83,11 +71,11 @@ fn unchunk(out: &mut Vec<u8>, buf: &[u8], start: usize) {
 }
 
 /// Answers one complete request, `buf[..end]`, whose head is `buf[..e]`.
-fn handle(out: &mut Vec<u8>, buf: &[u8], e: usize, kind: Kind, close: bool) {
+fn handle(out: &mut Vec<u8>, index: &[usize], buf: &[u8], e: usize, kind: Kind, close: bool, keep: bool) {
     let (m, t) = match parse_head(buf) {
         Head::Complete(m, t, _, _, _) => (m, t),
         _ => {
-            respond(out, b"400 Bad Request", b"text/plain", b"bad request\n", true);
+            respond(out, 400, b"Bad Request", b"text/plain", b"bad request\n", true, false);
             return;
         }
     };
@@ -95,11 +83,11 @@ fn handle(out: &mut Vec<u8>, buf: &[u8], e: usize, kind: Kind, close: bool) {
     let target = &buf[m + 1..m + 1 + t];
     let p = path_len(target);
     let path = &target[..p];
-    match dispatch(ROUTES, method, path) {
+    match dispatch_indexed(ROUTES, index, method, path) {
         Dispatch::Found(0, _, _) => {
-            respond(out, b"200 OK", b"text/plain", b"Ironwire: HTTP parsing and routing proven in Rattle.\n", close)
+            respond(out, 200, b"OK", b"text/plain", b"Ironwire: HTTP parsing and routing proven in Rattle.\n", close, keep)
         }
-        Dispatch::Found(1, _, _) => respond(out, b"200 OK", b"text/plain", b"ok\n", close),
+        Dispatch::Found(1, _, _) => respond(out, 200, b"OK", b"text/plain", b"ok\n", close, keep),
         Dispatch::Found(2, s, v) => {
             let pattern = &ROUTES[s..s + v];
             match param(pattern, path, 0) {
@@ -109,16 +97,16 @@ fn handle(out: &mut Vec<u8>, buf: &[u8], e: usize, kind: Kind, close: bool) {
                         Digits::Valid(n) => {
                             let mut json = Vec::new();
                             push(&mut json, b"{\"id\":");
-                            push_number(&mut json, n);
+                            push_decimal(&mut json, n);
                             push(&mut json, b"}\n");
-                            respond(out, b"200 OK", b"application/json", &json, close);
+                            respond(out, 200, b"OK", b"application/json", &json, close, keep);
                         }
                         Digits::Invalid => {
-                            respond(out, b"400 Bad Request", b"text/plain", b"the id is not a number\n", close)
+                            respond(out, 400, b"Bad Request", b"text/plain", b"the id is not a number\n", close, keep)
                         }
                     }
                 }
-                Param::Missing => respond(out, b"404 Not Found", b"text/plain", b"not found\n", close),
+                Param::Missing => respond(out, 404, b"Not Found", b"text/plain", b"not found\n", close, keep),
             }
         }
         Dispatch::Found(3, _, _) => {
@@ -128,7 +116,7 @@ fn handle(out: &mut Vec<u8>, buf: &[u8], e: usize, kind: Kind, close: bool) {
                 Kind::Fixed(n) => push(&mut data, &buf[e..e + n]),
                 Kind::Chunks(_) => unchunk(&mut data, buf, e),
             }
-            respond(out, b"200 OK", b"application/octet-stream", &data, close);
+            respond(out, 200, b"OK", b"application/octet-stream", &data, close, keep);
         }
         Dispatch::Found(_, _, _) => {
             let query: &[u8] = if p < t { &target[p + 1..] } else { b"" };
@@ -137,30 +125,37 @@ fn handle(out: &mut Vec<u8>, buf: &[u8], e: usize, kind: Kind, close: bool) {
                     Decoded::Valid(n) => {
                         let mut text = Vec::new();
                         push(&mut text, b"q decodes to ");
-                        push_number(&mut text, n);
+                        push_decimal(&mut text, n);
                         push(&mut text, b" bytes\n");
-                        respond(out, b"200 OK", b"text/plain", &text, close);
+                        respond(out, 200, b"OK", b"text/plain", &text, close, keep);
                     }
                     Decoded::Invalid => {
-                        respond(out, b"400 Bad Request", b"text/plain", b"bad percent-encoding in q\n", close)
+                        respond(out, 400, b"Bad Request", b"text/plain", b"bad percent-encoding in q\n", close, keep)
                     }
                 },
-                Query::Missing => respond(out, b"400 Bad Request", b"text/plain", b"missing q\n", close),
+                Query::Missing => respond(out, 400, b"Bad Request", b"text/plain", b"missing q\n", close, keep),
             }
         }
         Dispatch::MethodNotAllowed => {
-            respond(out, b"405 Method Not Allowed", b"text/plain", b"method not allowed\n", close)
+            respond(out, 405, b"Method Not Allowed", b"text/plain", b"method not allowed\n", close, keep)
         }
-        Dispatch::NotFound => respond(out, b"404 Not Found", b"text/plain", b"not found\n", close),
+        Dispatch::NotFound => respond(out, 404, b"Not Found", b"text/plain", b"not found\n", close, keep),
     }
 }
 
-/// Whether the request asks to close: HTTP/1.0. (A `Connection` field is
-/// not read yet.)
-fn closes(buf: &[u8]) -> bool {
+/// Whether to close the connection after this request, and whether to
+/// say `Connection: keep-alive` (HTTP/1.0 only), by the proven rule of
+/// `connection::persistent` (RFC 9112, section 9.3).
+fn closes(buf: &[u8]) -> (bool, bool) {
     match parse_head(buf) {
-        Head::Complete(_, _, Version::Http10, _, _) => true,
-        _ => false,
+        Head::Complete(m, t, v, n, e) => {
+            let open = persistent(v, &buf[m + t + 12..e], n);
+            match v {
+                Version::Http10 => (!open, open),
+                Version::Http11 => (!open, false),
+            }
+        }
+        _ => (true, false),
     }
 }
 
@@ -193,12 +188,13 @@ fn serve(mut stream: TcpStream) {
     let mut buf = [0u8; CAPACITY];
     let mut filled = 0;
     let mut out: Vec<u8> = Vec::new();
+    let index = compile(ROUTES);
     loop {
         match parse_request(&buf[..filled]) {
             Request::Complete(e, kind, end) => {
-                let close = closes(&buf[..end]);
+                let (close, keep) = closes(&buf[..end]);
                 out.clear();
-                handle(&mut out, &buf[..end], e, kind, close);
+                handle(&mut out, &index, &buf[..end], e, kind, close, keep);
                 if close {
                     finish(&mut stream, &out);
                     return;
@@ -216,7 +212,7 @@ fn serve(mut stream: TcpStream) {
             Request::Partial => {
                 if filled == CAPACITY {
                     out.clear();
-                    respond(&mut out, b"413 Content Too Large", b"text/plain", b"request too large\n", true);
+                    respond(&mut out, 413, b"Content Too Large", b"text/plain", b"request too large\n", true, false);
                     finish(&mut stream, &out);
                     return;
                 }
@@ -228,7 +224,7 @@ fn serve(mut stream: TcpStream) {
             }
             Request::Invalid(_) => {
                 out.clear();
-                respond(&mut out, b"400 Bad Request", b"text/plain", b"bad request\n", true);
+                respond(&mut out, 400, b"Bad Request", b"text/plain", b"bad request\n", true, false);
                 finish(&mut stream, &out);
                 return;
             }

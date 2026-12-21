@@ -221,14 +221,16 @@ up to date as each phase lands.
   proven to read back, with our own header and length parsers, as exactly
   the field or number given, so no CR or LF can be injected. Still to do:
   chunked encoding on the way out, and a whole response head.
-- **The `Connection` field**, proven: `close` and `keep-alive` tokens read
-  from the header block, and the rule of RFC 9112 section 9.3 for HTTP/1.0
-  and 1.1.
+- **The `Connection` field**, proven: done (`crates/connection`): `close`
+  and `keep-alive` read from the header block, and the rule of RFC 9112
+  section 9.3 for HTTP/1.0 and 1.1.
 - **Handler API** (unproven glue, kept small): a handler gets the method,
   the path parameters, the query and the body, and returns a status, fields
   and a body. Routes are declared once, compiled once with `compile`, and
   dispatched with `dispatch_indexed`.
-- **The server on the index:** both modes use `dispatch_indexed`.
+- **The server on the index:** done: both modes use `dispatch_indexed`,
+  `connection::persistent` and the writers of `crates/response`; 0 wrong
+  answers under load (`docs/benchmarks/2026-12-21-load-phase7/`).
 
 ### Phase 8: JSON
 
