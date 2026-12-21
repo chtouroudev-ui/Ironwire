@@ -91,7 +91,7 @@ milestone 3.
    the number of fields and on the total size. (Done.) A decided answer never
    changes when more bytes arrive, as in milestone 1. (Done.)
 3. A full request head: the request line from `request_line`, then the header
-   block. This is the gate of phase 2.
+   block. This is the gate of phase 2. (Done.)
 4. Tests and corpus for headers, benchmark against httparse on whole request
    heads (a fair comparison, unlike milestone 1).
 

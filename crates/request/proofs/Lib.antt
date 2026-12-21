@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from native.List use drop_of_length-le, take_of_length-le
+from Rattle.request.crate.needs use parse_head-returns-clause-settled-goal
+from Rattle.request.crate.proofs.Stable use parse_head-append
+
+pub mod Stable
+
+pub ruleset default_tactic = (auto, drop_next, drop_of_length-le, take_of_length-le)
+
+-- A decided head stays decided: see proofs/Stable.antt.
+pub parse_head-returns-clause-settled {𝓁} : parse_head-returns-clause-settled-goal {𝓁}
+parse_head-returns-clause-settled known = λ np more. parse_head-append known.args.buf.now more np

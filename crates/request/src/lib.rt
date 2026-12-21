@@ -1,0 +1,59 @@
+// An HTTP/1.1 request head (milestone 2): the request line, then the header
+// block (RFC 9112, section 2.1).
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+use headers::{parse_block, Block, BlockError};
+use request_line::{parse_request_line, Line, Reason, Version};
+
+/// Why a request head is invalid.
+#[derive(Copy, Clone, Drop)]
+pub enum HeadError {
+    /// The request line is invalid.
+    BadLine(Reason),
+    /// The header block is invalid.
+    BadHeaders(BlockError),
+}
+
+/// What the start of a buffer says about a request head.
+#[derive(Copy, Clone, Drop)]
+pub enum Head {
+    /// `Complete(m, t, v, n, e)`: the method is `buf[..m]`, the target is
+    /// `buf[m + 1..m + 1 + t]`, the version is `v`, the header block starts
+    /// at `m + t + 12` and holds `n` fields, and the head, empty line
+    /// included, is `buf[..e]`. The body, if any, starts at `e`.
+    Complete(usize, usize, Version, usize, usize),
+    /// More bytes are needed.
+    Partial,
+    /// No more bytes can make this a valid request head.
+    Invalid(HeadError),
+}
+
+/// Reads a request head at the start of `buf`.
+#[total]
+pub fn parse_head(buf: &[u8]) -> Head
+    ensures { result ≡ specs.parse_head buf.now }
+    ensures in_bounds {
+        (m t : ℕ) (v : _) (n e : ℕ)
+        → result ≡ types.Head.Complete m t v n e → (m + t + 12 ≤ e) × (e ≤ length buf.now)
+    }
+    ensures settled {
+        ¬ (specs.parse_head buf.now ≡ types.Head.Partial)
+        → (more : List ℕ) → specs.parse_head (buf.now ++ more) ≡ specs.parse_head buf.now
+    }
+{
+    let (m, t, v) = match parse_request_line(buf) {
+        Line::Complete(m, t, v) => (m, t, v),
+        Line::Partial => return Head::Partial,
+        Line::Invalid(r) => return Head::Invalid(HeadError::BadLine(r)),
+    };
+    let start = m + t + 12;
+    match parse_block(&buf[start..]) {
+        Block::Complete(n, e) => Head::Complete(m, t, v, n, start + e),
+        Block::Partial => Head::Partial,
+        Block::Invalid(r) => Head::Invalid(HeadError::BadHeaders(r)),
+    }
+}

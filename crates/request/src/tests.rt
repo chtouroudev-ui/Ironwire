@@ -1,0 +1,56 @@
+use super::*;
+
+fn check(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+fn head(buf: &[u8], m: usize, t: usize, n: usize, e: usize) -> bool {
+    match parse_head(buf) {
+        Head::Complete(m2, t2, _, n2, e2) => m2 == m && t2 == t && n2 == n && e2 == e,
+        _ => false,
+    }
+}
+
+fn partial(buf: &[u8]) -> bool {
+    matches!(parse_head(buf), Head::Partial)
+}
+
+fn bad_line(buf: &[u8]) -> bool {
+    matches!(parse_head(buf), Head::Invalid(HeadError::BadLine(_)))
+}
+
+fn bad_headers(buf: &[u8]) -> bool {
+    matches!(parse_head(buf), Head::Invalid(HeadError::BadHeaders(_)))
+}
+
+#[test]
+fn reads_whole_heads() {
+    check(head(b"GET / HTTP/1.1\r\n\r\n", 3, 1, 0, 18));
+    check(head(b"GET / HTTP/1.1\r\nHost: a\r\n\r\n", 3, 1, 1, 27));
+    check(head(
+        b"GET /index.html HTTP/1.1\r\nHost: example.com\r\nAccept: */*\r\nUser-Agent: test\r\n\r\n",
+        3, 11, 3, 78,
+    ));
+    check(head(b"POST /x HTTP/1.0\r\nContent-Length: 2\r\n\r\nhi", 4, 2, 1, 39));
+}
+
+#[test]
+fn waits_for_more_bytes() {
+    check(partial(b""));
+    check(partial(b"GET / HTTP/1.1"));
+    check(partial(b"GET / HTTP/1.1\r\n"));
+    check(partial(b"GET / HTTP/1.1\r\nHost: a"));
+    check(partial(b"GET / HTTP/1.1\r\nHost: a\r\n"));
+    check(partial(b"GET / HTTP/1.1\r\nHost: a\r\n\r"));
+}
+
+#[test]
+fn says_which_part_is_invalid() {
+    check(bad_line(b"GET / HTTP/2.0\r\n\r\n"));
+    check(bad_line(b"GET  / HTTP/1.1\r\n\r\n"));
+    check(bad_headers(b"GET / HTTP/1.1\r\nHost : a\r\n\r\n"));
+    check(bad_headers(b"GET / HTTP/1.1\r\nHost: a\r\n b\r\n\r\n"));
+    check(bad_headers(b"GET / HTTP/1.1\r\n\n"));
+}

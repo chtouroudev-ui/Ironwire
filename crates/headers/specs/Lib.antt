@@ -1,6 +1,10 @@
 -- The specification of HTTP/1.1 header fields (RFC 9112, section 5).
 -- docs/spec-headers.md explains it in plain English.
 
+-- Laws of the spec (in specs/, so that crates that depend on this one can
+-- use them).
+pub mod Stable
+
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, [], cond, drop, eqb, false, leb, length, ltb, take, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌+◌
