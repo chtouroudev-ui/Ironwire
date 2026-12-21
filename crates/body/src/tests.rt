@@ -1,4 +1,5 @@
 use super::*;
+use headers::{parse_block, Block};
 
 fn check(condition: bool) {
     if !condition {
@@ -41,4 +42,85 @@ fn rejects_bad_lengths() {
     check(invalid(b"1000000000000000000"));
     check(invalid(b"18446744073709551616"));
     check(invalid(b"99999999999999999999999"));
+}
+
+#[test]
+fn compares_without_case() {
+    check(same_ci(b"content-length", b"Content-Length"));
+    check(same_ci(b"content-length", b"CONTENT-LENGTH"));
+    check(same_ci(b"chunked", b"cHuNkEd"));
+    check(!same_ci(b"chunked", b"chunke"));
+    check(!same_ci(b"chunked", b"chunked "));
+    check(!same_ci(b"chunked", b"chunkef"));
+    check(!same_ci(b"content-length", b"content_length"));
+}
+
+/// The framing of the header block that starts `head`.
+fn frame_of(block: &[u8]) -> Framing {
+    match parse_block(block) {
+        Block::Complete(n, e) => framing(&block[..e], n),
+        _ => Framing::Invalid,
+    }
+}
+
+fn no_body(block: &[u8]) -> bool {
+    matches!(frame_of(block), Framing::NoBody)
+}
+
+fn sized(block: &[u8], n: usize) -> bool {
+    match frame_of(block) {
+        Framing::Sized(m) => m == n,
+        _ => false,
+    }
+}
+
+fn is_chunked(block: &[u8]) -> bool {
+    matches!(frame_of(block), Framing::Chunked)
+}
+
+fn rejected(block: &[u8]) -> bool {
+    matches!(frame_of(block), Framing::Invalid)
+}
+
+#[test]
+fn frames_ordinary_requests() {
+    check(no_body(b"\r\n"));
+    check(no_body(b"Host: a\r\nAccept: */*\r\n\r\n"));
+    check(sized(b"Host: a\r\nContent-Length: 42\r\n\r\n", 42));
+    check(sized(b"content-length:0\r\n\r\n", 0));
+    check(sized(b"CONTENT-LENGTH:   7   \r\nX: y\r\n\r\n", 7));
+    check(is_chunked(b"Host: a\r\nTransfer-Encoding: chunked\r\n\r\n"));
+    check(is_chunked(b"transfer-encoding: CHUNKED\r\n\r\n"));
+    check(no_body(b"Content-Length-X: 5\r\nX-Transfer-Encoding: gzip\r\n\r\n"));
+}
+
+#[test]
+fn rejects_ambiguous_requests() {
+    // Both framings: the classic CL.TE and TE.CL smuggling.
+    check(rejected(b"Content-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n"));
+    check(rejected(b"Transfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n"));
+    // Two lengths, even equal ones.
+    check(rejected(b"Content-Length: 5\r\nContent-Length: 6\r\n\r\n"));
+    check(rejected(b"Content-Length: 5\r\nContent-Length: 5\r\n\r\n"));
+    check(rejected(b"Content-Length: 5, 5\r\n\r\n"));
+    // Two codings, or a coding other than chunked alone.
+    check(rejected(b"Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n"));
+    check(rejected(b"Transfer-Encoding: gzip, chunked\r\n\r\n"));
+    check(rejected(b"Transfer-Encoding: chunked, gzip\r\n\r\n"));
+    check(rejected(b"Transfer-Encoding: identity\r\n\r\n"));
+    check(rejected(b"Transfer-Encoding: xchunked\r\n\r\n"));
+    check(rejected(b"Transfer-Encoding: chunked;\r\n\r\n"));
+    check(rejected(b"Transfer-Encoding:\r\n\r\n"));
+    // Bad lengths.
+    check(rejected(b"Content-Length: -1\r\n\r\n"));
+    check(rejected(b"Content-Length: 1e3\r\n\r\n"));
+    check(rejected(b"Content-Length:\r\n\r\n"));
+    check(rejected(b"Content-Length: 99999999999999999999\r\n\r\n"));
+}
+
+#[test]
+fn rejects_counts_that_do_not_match() {
+    check(matches!(framing(b"Host: a\r\n\r\n", 2), Framing::Invalid));
+    check(matches!(framing(b"", 1), Framing::Invalid));
+    check(matches!(framing(b"Content-Length: 3\r\n", 0), Framing::NoBody));
 }

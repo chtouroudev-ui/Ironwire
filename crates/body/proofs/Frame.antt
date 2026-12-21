@@ -1,0 +1,29 @@
+-- One turn of the framing loop, as the spec says it.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, drop, take, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, refl
+from std.Path use sym
+from native.List use drop-drop
+from Rattle.body.specs use add_field, frame
+from Rattle.body.types use Framing
+from Rattle.headers.specs use parse_field
+from Rattle.headers.types use Field
+
+pub frame-step : (left : ℕ) (acc : Framing) (buf : List ℕ) (m s v e : ℕ)
+  → 0 < left
+  → parse_field buf ≡ Field.Complete m s v e
+  → frame (left - 1) (add_field acc (take m buf) (take v (drop s buf))) (drop e buf) ≡ frame left acc buf
+frame-step zero acc buf m s v e h hf = absurd (omega h)
+frame-step (suc l) acc buf m s v e h hf =
+  let a : suc l - 1 ≡ l = omega in
+  rw (a, hf) refl
+
+-- The same, at position `pos` of a block, in the form the loop has.
+pub frame-step-at : (left : ℕ) (acc : Framing) (block : List ℕ) (pos m s v e : ℕ)
+  → 0 < left
+  → parse_field (drop pos block) ≡ Field.Complete m s v e
+  → frame (left - 1) (add_field acc (take m (drop pos block)) (take v (drop s (drop pos block))))
+      (drop (pos + e) block)
+    ≡ frame left acc (drop pos block)
+frame-step-at left acc block pos m s v e h hf =
+  rw (sym (drop-drop e pos block)) (frame-step left acc (drop pos block) m s v e h hf)
