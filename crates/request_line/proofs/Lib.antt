@@ -4,13 +4,20 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from native.List use drop_of_length-le, take_of_length-le
-from Rattle.request_line.crate.needs use parse_request_line-returns-clause-settled-goal
+from Rattle.request_line.crate.needs use
+    parse_request_line-returns-clause-can_finish-goal, parse_request_line-returns-clause-settled-goal
+from Rattle.request_line.crate.proofs.Partial use partial-completes
 from Rattle.request_line.crate.proofs.Stable use parse_request_line-append
 
 pub mod Stable
+pub mod Partial
 
 pub ruleset default_tactic = (auto, drop_next, drop_of_length-le, take_of_length-le)
 
 -- Roadmap contract 3: see proofs/Stable.antt.
 pub parse_request_line-returns-clause-settled {𝓁} : parse_request_line-returns-clause-settled-goal {𝓁}
 parse_request_line-returns-clause-settled known = λ np more. parse_request_line-append known.args.buf.now more np
+
+-- Roadmap contract 4, without the limit: see proofs/Partial.antt.
+pub parse_request_line-returns-clause-can_finish {𝓁} : parse_request_line-returns-clause-can_finish-goal {𝓁}
+parse_request_line-returns-clause-can_finish known = λ hp. partial-completes known.args.buf.now hp

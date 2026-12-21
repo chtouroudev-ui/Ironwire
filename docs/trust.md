@@ -16,8 +16,11 @@ added axiom.
 |---|---|---|---|
 | `request_line` | every public function, `parse_request_line` included, is total (always terminates, never panics) and returns exactly the matching function of `specs`; a `Complete(m, t, v)` line is proven to fit in the buffer (`m + t + 12 ≤ length buf`); an answer other than `Partial` is proven to stay the same whatever bytes are appended (`proofs/Stable.antt`) | 65 example inputs, including lines of 8191, 8192 and 8193 bytes, in `src/tests.rt` | the spec matches RFC 9112 sections 2.2, 2.3 and 3, and RFC 9110 section 5.6.2 (see `docs/spec-request-line.md`) |
 
-Not proven yet for `request_line`: that a `Partial` line is the start of
-some valid line (roadmap contract 4).
+For `request_line`, roadmap contract 4 is proven only without the length
+limit (`proofs/Partial.antt`): a `Partial` buffer is the start of a line
+that `parse_unlimited` reads as complete, but near 8 KiB that line may be
+too long, so the parser may answer `Partial` for a buffer that can only end
+as `TooLong`.
 
 ## What a Rattle proof gives (when it exists)
 
