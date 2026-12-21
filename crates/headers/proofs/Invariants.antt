@@ -1,0 +1,34 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.headers.crate.given use parse_name-given, ows_len-given, parse_value-given
+use Rattle.headers.specs as specs
+from RattleGenerated.Prelude use length, true, ℕ, ◌+◌, ◌≡◌, ◌≤◌
+
+-- Every byte read so far was a tchar, so reading the rest from `n` gives the
+-- same answer as reading the whole buffer from the start.
+abbrev pub parse_name {𝓁} : parse_name-given {𝓁, _}
+parse_name = record {
+  loop-b = λ now.
+    (specs.until_colon now.n now.b-iterator ≡ specs.parse_name now.buf.now)
+    × (now.n + length now.b-iterator ≡ length now.buf.now);
+}
+
+-- Every byte read so far was a space or a tab.
+abbrev pub ows_len {𝓁} : ows_len-given {𝓁, _}
+ows_len = record {
+  loop-b = λ now.
+    (now.n + specs.ows_len now.b-iterator ≡ specs.ows_len now.buf.now)
+    × (now.n + length now.b-iterator ≡ length now.buf.now);
+}
+
+-- The state (i, last, cr) is the spec's own state after `i` bytes. After a
+-- CR, the value ended before it.
+abbrev pub parse_value {𝓁} : parse_value-given {𝓁, _}
+parse_value = record {
+  loop-b = λ now.
+    (specs.scan_value now.i now.last now.cr now.b-iterator ≡ specs.parse_value now.buf.now)
+    × (now.i + length now.b-iterator ≡ length now.buf.now)
+    × (now.last ≤ now.i)
+    × (now.cr ≡ true → now.last + 1 ≤ now.i);
+}

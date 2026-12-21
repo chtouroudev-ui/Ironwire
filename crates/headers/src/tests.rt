@@ -1,0 +1,107 @@
+use super::*;
+
+fn check(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+/// `buf` is one complete field line, with the given name, value and length.
+fn field(buf: &[u8], name: &[u8], value: &[u8], e: usize) -> bool {
+    match parse_field(buf) {
+        Field::Complete(m, s, v, e2) => {
+            e2 == e && same(&buf[..m], name) && same(&buf[s..s + v], value)
+        }
+        _ => false,
+    }
+}
+
+fn same(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn partial(buf: &[u8]) -> bool {
+    matches!(parse_field(buf), Field::Partial)
+}
+
+fn bad_name(buf: &[u8]) -> bool {
+    matches!(parse_field(buf), Field::Invalid(FieldError::BadName))
+}
+
+fn bad_value(buf: &[u8]) -> bool {
+    matches!(parse_field(buf), Field::Invalid(FieldError::BadValue))
+}
+
+#[test]
+fn reads_common_fields() {
+    check(field(b"Host: example.com\r\n", b"Host", b"example.com", 19));
+    check(field(b"Content-Length: 42\r\n", b"Content-Length", b"42", 20));
+    check(field(b"Accept: */*\r\nUser-Agent: x\r\n", b"Accept", b"*/*", 13));
+}
+
+#[test]
+fn trims_spaces_and_tabs_around_the_value() {
+    check(field(b"A:b\r\n", b"A", b"b", 5));
+    check(field(b"A: \t b \t \r\n", b"A", b"b", 11));
+    check(field(b"A: b c\r\n", b"A", b"b c", 8));
+    check(field(b"A: b\tc  \r\n", b"A", b"b\tc", 10));
+}
+
+#[test]
+fn accepts_empty_values() {
+    check(field(b"A:\r\n", b"A", b"", 4));
+    check(field(b"A:   \r\n", b"A", b"", 7));
+}
+
+#[test]
+fn accepts_obs_text_in_values() {
+    check(field(b"X: caf\xC3\xA9\r\n", b"X", b"caf\xC3\xA9", 10));
+    check(field(b"X: \x80\xFF\r\n", b"X", b"\x80\xFF", 7));
+}
+
+#[test]
+fn waits_for_more_bytes() {
+    check(partial(b""));
+    check(partial(b"Hos"));
+    check(partial(b"Host"));
+    check(partial(b"Host:"));
+    check(partial(b"Host:  "));
+    check(partial(b"Host: a"));
+    check(partial(b"Host: a "));
+    check(partial(b"Host: a\r"));
+}
+
+#[test]
+fn rejects_bad_names() {
+    check(bad_name(b": a\r\n"));
+    check(bad_name(b"Host : a\r\n"));
+    check(bad_name(b" Host: a\r\n"));
+    check(bad_name(b"\tHost: a\r\n"));
+    check(bad_name(b"Ho st: a\r\n"));
+    check(bad_name(b"Ho(st: a\r\n"));
+    check(bad_name(b"Host\r\n"));
+    check(bad_name(b"\r\n"));
+    check(bad_name(b"H\x00st: a\r\n"));
+    check(bad_name(b"H\xC3\xA9: a\r\n"));
+}
+
+#[test]
+fn rejects_bad_values() {
+    check(bad_value(b"A: b\nc\r\n"));
+    check(bad_value(b"A: b\rc\r\n"));
+    check(bad_value(b"A: b\r\r\n"));
+    check(bad_value(b"A: b\x00\r\n"));
+    check(bad_value(b"A: b\x7F\r\n"));
+    check(bad_value(b"A: \x01\r\n"));
+    check(bad_value(b"A: b\n"));
+}
