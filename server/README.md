@@ -28,8 +28,23 @@ blank lines, read by the proven parser of `crates/config`. The server
 refuses to start (exit status 2) if a line is not of the format, if `mode`
 is not `threads` or `epoll`, or if `workers` is not a number. Keys:
 `address` (default `127.0.0.1:8080`), `mode` (default `threads`),
-`workers` (default 4, for `epoll`). The arguments `server [ADDRESS]
+`workers` (default 4, for `epoll`), `access_log` (`on` or `off`, default
+`off`). The arguments `server [ADDRESS]
 [threads | epoll WORKERS]` still work.
+
+## Access log
+
+With `access_log = on`, the server writes one line per answer to
+standard error:
+
+    w1-17-3 GET "/users/42" 200 81
+
+The request ID (`w1-17-3`: worker 1, its 17th connection, its 4th request;
+`t` instead of `w` in `threads` mode), the method and the path, escaped
+by `crates/accesslog` (any byte that is not printable ASCII, and `"` and
+`\`, are written `\xHH`: proven to leave no LF, CR or quote), the status
+and the bytes of the answer. Lines are written once per batch of
+answers, not per request.
 
 ## Behaviour
 

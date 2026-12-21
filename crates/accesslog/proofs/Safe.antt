@@ -1,0 +1,32 @@
+-- An escaped field holds only printable ASCII and no quote: no LF, no
+-- CR, nothing that ends the field.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, leb, ltb, true, ℕ, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌, ◌<◌, ◌+◌, ◌/◌, ◌%◌, refl
+from Rattle.accesslog.specs use esc, escape, hex, plain, printable
+
+printable-app : (a b : List ℕ) → printable a ≡ true → printable b ≡ true → printable (a ++ b) ≡ true
+printable-app [] b ha hb = hb
+printable-app (x ∷ xs) b ha hb =
+  let t : printable xs ≡ true = grind ha in
+  rw (printable-app xs b t hb) (grind ha)
+
+hex-ok : (n : ℕ) → n < 16 → (leb 32 (hex n) && leb (hex n) 126 && cond (eqb (hex n) 34) false true) ≡ true
+hex-ok n h = grind
+
+plain-ok : (c : ℕ) → plain c ≡ true → (leb 32 c && leb c 126 && cond (eqb c 34) false true) ≡ true
+plain-ok c h = grind h
+
+esc-by : (c : ℕ) (b : Bool) → plain c ≡ b → printable (esc c) ≡ true
+esc-by c true e = rw (e, plain-ok c e) refl
+esc-by c false e =
+  let a : c / 16 % 16 < 16 = omega in
+  let b : c % 16 < 16 = omega in
+  rw (e, hex-ok (c / 16 % 16) a, hex-ok (c % 16) b) refl
+
+esc-printable : (c : ℕ) → printable (esc c) ≡ true
+esc-printable c = esc-by c (plain c) refl
+
+pub escape-printable : (bs : List ℕ) → printable (escape bs) ≡ true
+escape-printable [] = refl
+escape-printable (c ∷ cs) = printable-app (esc c) (escape cs) (esc-printable c) (escape-printable cs)

@@ -261,6 +261,8 @@ up to date as each phase lands.
   address, mode and workers so far; limits and timeouts to come.
 - **Configuration:** a simple file format with a proven parser (address,
   workers, limits, timeouts, routes' files), checked at start.
+- **Access log:** done (`crates/accesslog`, `access_log = on`): escaped
+  fields, proven free of LF, CR and quotes; request IDs. Error logs to come.
 - **Logs:** an access log line per request and error logs, with values
   escaped (no log injection); request IDs.
 - **Graceful shutdown** on a signal: stop accepting, finish what is in

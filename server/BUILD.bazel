@@ -9,6 +9,7 @@ rattle_binary(
     o3 = True,
     proved = False,
     deps = [
+        "//crates/accesslog",
         "//crates/body",
         "//crates/config",
         "//crates/connection",

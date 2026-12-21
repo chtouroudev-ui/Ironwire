@@ -1,0 +1,17 @@
+-- How the bytes pushed one by one add up to the escaped bytes.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, [], ℕ, ◌++◌, ◌∷◌, ◌≡◌, refl
+
+pub snoc-app : (o : List ℕ) (b : ℕ) (rest : List ℕ) → (o ++ (b ∷ [])) ++ rest ≡ o ++ (b ∷ rest)
+snoc-app [] b rest = refl
+snoc-app (x ∷ xs) b rest = rw (snoc-app xs b rest) refl
+
+pub app-nil : (o : List ℕ) → o ++ [] ≡ o
+app-nil [] = refl
+app-nil (x ∷ xs) = rw (app-nil xs) refl
+
+pub push4 : (o r : List ℕ) (a b c d : ℕ)
+  → ((((o ++ (a ∷ [])) ++ (b ∷ [])) ++ (c ∷ [])) ++ (d ∷ [])) ++ r ≡ o ++ (a ∷ b ∷ c ∷ d ∷ r)
+push4 [] r a b c d = refl
+push4 (x ∷ xs) r a b c d = rw (push4 xs r a b c d) refl

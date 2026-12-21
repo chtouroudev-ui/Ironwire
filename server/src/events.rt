@@ -4,7 +4,7 @@
 //! accepts what it can, and serves its connections without blocking. The
 //! proven crates are called exactly as in the thread-per-connection mode.
 
-use super::{answer_one, respond, see, step, CAPACITY};
+use super::{answer_one, respond, see, step, Logger, CAPACITY};
 use lifecycle::{Action, Phase};
 use ironwire::Response;
 use std::io::{ErrorKind, Read, Write};
@@ -80,6 +80,7 @@ struct Connection {
     /// EPOLLOUT is on the list.
     waiting_out: bool,
     last: Instant,
+    log: Logger,
 }
 
 enum Next {
@@ -114,7 +115,7 @@ fn answer(c: &mut Connection, index: &[usize]) {
         let (seen, keep) = see(&c.buf, c.filled);
         match step(&mut c.phase, &mut c.served, seen) {
             Action::Answer(close) => {
-                c.filled = answer_one(&mut c.out, index, &mut c.buf, c.filled, close, keep);
+                c.filled = answer_one(&mut c.out, index, &mut c.buf, c.filled, close, keep, &mut c.log);
             }
             Action::TooLarge => {
                 respond(&mut c.out, Response::new(413, b"Content Too Large", b"text/plain", b"request too large\n"), true, false);
@@ -168,6 +169,7 @@ fn progress(c: &mut Connection, events: u32, index: &[usize]) -> Next {
             Ok(n) => {
                 c.filled += n;
                 answer(c, index);
+                c.log.flush();
                 if !flush(c) {
                     return Next::Close;
                 }
@@ -181,6 +183,7 @@ fn progress(c: &mut Connection, events: u32, index: &[usize]) -> Next {
         }
     }
     answer(c, index);
+    c.log.flush();
     if !flush(c) {
         return Next::Close;
     }
@@ -199,7 +202,7 @@ fn progress(c: &mut Connection, events: u32, index: &[usize]) -> Next {
 
 /// Serves connections from `listener` until the process ends.
 #[unconfined]
-fn worker(listener: TcpListener) {
+fn worker(listener: TcpListener, logging: bool, number: usize) {
     let list = epoll_create1(EPOLL_CLOEXEC);
     if list < 0 {
         return;
@@ -212,6 +215,7 @@ fn worker(listener: TcpListener) {
     let index = router::compile(super::ROUTES);
     let mut connections: Vec<Option<Connection>> = Vec::new();
     let mut live = 0;
+    let mut accepted = 0;
     let mut events = [0u8; 12 * 256];
     let mut last_sweep = Instant::now();
     loop {
@@ -251,7 +255,9 @@ fn worker(listener: TcpListener) {
                                 draining: false,
                                 waiting_out: false,
                                 last: Instant::now(),
+                                log: Logger::new(logging, b'w', number, accepted),
                             });
+                            accepted += 1;
                             live += 1;
                         }
                         Err(_) => break,
@@ -305,13 +311,13 @@ fn worker(listener: TcpListener) {
 
 /// Starts `workers` event loops on `listener` and never returns.
 #[unconfined]
-pub fn run(listener: TcpListener, workers: usize) {
+pub fn run(listener: TcpListener, workers: usize, logging: bool) {
     listener.set_nonblocking(true).unwrap();
     let mut n = 1;
     while n < workers {
         let copy = listener.try_clone().unwrap();
-        thread::spawn_detached(move || worker(copy));
+        thread::spawn_detached(move || worker(copy, logging, n));
         n += 1;
     }
-    worker(listener);
+    worker(listener, logging, 0);
 }
