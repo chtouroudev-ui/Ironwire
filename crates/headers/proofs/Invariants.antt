@@ -1,9 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.headers.crate.given use parse_name-given, ows_len-given, parse_value-given, parse_block_unlimited-given
+from Rattle.headers.crate.given use parse_name-given, ows_len-given, vchar_count-given, vchar_run-given, parse_value-given, parse_block_unlimited-given
 use Rattle.headers.specs as specs
-from RattleGenerated.Prelude use drop, length, true, ℕ, ◌+◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use drop, length, true, ℕ, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
 
 -- Every byte read so far was a tchar, so reading the rest from `n` gives the
 -- same answer as reading the whole buffer from the start.
@@ -20,6 +20,23 @@ ows_len = record {
   loop-b = λ now.
     (now.n + specs.ows_len now.b-iterator ≡ specs.ows_len now.buf.now)
     × (now.n + length now.b-iterator ≡ length now.buf.now);
+}
+
+-- Every byte read so far was a field-vchar.
+abbrev pub vchar_count {𝓁} : vchar_count-given {𝓁, _}
+vchar_count = record {
+  loop-b = λ now.
+    (now.n + specs.vchar_run now.b-iterator ≡ specs.vchar_run now.buf.now)
+    × (now.n + length now.b-iterator ≡ length now.buf.now);
+}
+
+-- The 16-byte groups before `pos` hold only field-vchars.
+abbrev pub vchar_run {𝓁} : vchar_run-given {𝓁, _}
+vchar_run = record {
+  loop-pos = λ now.
+    (now.pos + specs.vchar_run (drop now.pos now.buf.now) ≡ specs.vchar_run now.buf.now)
+    × (now.pos ≤ length now.buf.now);
+  loop-pos-measure = λ now. length now.buf - now.pos;
 }
 
 -- The state (i, last, cr) is the spec's own state after `i` bytes. After a

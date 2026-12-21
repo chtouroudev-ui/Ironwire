@@ -8,6 +8,8 @@
 #[cfg(test)]
 mod tests;
 
+use core::simd::prelude::*;
+
 /// Whether `b` is a `tchar`, a byte allowed in a field name.
 #[total]
 pub fn is_tchar(b: u8) -> bool
@@ -82,6 +84,42 @@ pub fn is_field_vchar(b: u8) -> bool
     (b >= 0x21 && b <= 0x7E) || b >= 0x80
 }
 
+/// The number of field-vchars at the start of `buf`, one byte at a time.
+#[total]
+pub fn vchar_count(buf: &[u8]) -> usize
+    ensures { result ≡ specs.vchar_run buf.now }
+    ensures in_bounds { result ≤ length buf.now }
+{
+    let mut n = 0;
+    for &b in buf {
+        if !is_field_vchar(b) {
+            return n;
+        }
+        n += 1;
+    }
+    n
+}
+
+/// The number of field-vchars at the start of `buf`, 16 bytes at a time
+/// while 16 are left. A byte is not a field-vchar if it is below 33 or is
+/// 127 (DEL): one comparison of each kind covers 16 bytes.
+#[total]
+pub fn vchar_run(buf: &[u8]) -> usize
+    ensures { result ≡ specs.vchar_run buf.now }
+    ensures in_bounds { result ≤ length buf.now }
+{
+    let mut pos = 0;
+    while pos + 16 <= buf.len() {
+        let lanes = u8x16::from_slice(&buf[pos..]);
+        let bad = lanes.simd_lt(u8x16::splat(33)) | lanes.simd_eq(u8x16::splat(127));
+        match bad.first_set() {
+            Some(k) => return pos + k,
+            None => pos += 16,
+        }
+    }
+    pos + vchar_count(&buf[pos..])
+}
+
 /// What the start of a buffer says about a field value and its CRLF.
 #[derive(Copy, Clone, Drop)]
 pub enum Value {
@@ -101,10 +139,11 @@ pub fn parse_value(buf: &[u8]) -> Value
     ensures { result ≡ specs.parse_value buf.now }
     ensures in_bounds { (v e : ℕ) → result ≡ types.Value.Complete v e → (v + 2 ≤ e) × (e ≤ length buf.now) }
 {
-    let mut i = 0;
-    let mut last = 0;
+    let skip = vchar_run(buf);
+    let mut i = skip;
+    let mut last = skip;
     let mut cr = false;
-    for &b in buf {
+    for &b in &buf[skip..] {
         if cr {
             if b == b'\n' {
                 return Value::Complete(last, i + 1);

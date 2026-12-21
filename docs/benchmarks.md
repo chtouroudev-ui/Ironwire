@@ -72,6 +72,27 @@ is the honest number for now. The Rattle parser reads each byte one at a
 time, with no SIMD; httparse uses SIMD (SSE4.2/AVX2) to skip over header
 values. Phase 6 of the roadmap is where SIMD comes in.
 
+### After SIMD (phase 6)
+
+Same corpus, machine and command (`scripts/bench.sh 20000 head`), after
+`parse_value` learned to skip field-vchars 16 bytes at a time
+(`crates/headers`, `vchar_run`, proven to give the same answer as the byte
+loop). Raw data: [`benchmarks/2026-12-21-heads-simd/`](benchmarks/2026-12-21-heads-simd/).
+
+| Parser | Median per input | p99 per input | Throughput (median) |
+|---|---|---|---|
+| Rattle `parse_head` (proven, SIMD) | 74.2 ns | 82.9 ns | 5,677 MB/s |
+| httparse 1.10.1 | 157.8 ns | 173.3 ns | 2,671 MB/s |
+
+**The proven parser is now about twice as fast as httparse on whole
+heads**, from 166 ns to 74 ns. The gain comes from long values: most of a
+head's bytes are in its values, and a group of 16 needs two comparisons and
+one bit mask. The request line and the field names are still read one byte
+at a time. The caveats below still hold; in particular this run, like the
+first, did not compare the two parsers' answers input by input (the Rattle
+answers are the proven ones, and `crates/request/src/corpus.rt` checks them
+on the same 120 heads).
+
 ### Caveats
 
 - **Still not exactly the same rules.** httparse accepts some inputs that

@@ -193,3 +193,46 @@ fn limits_the_size_of_a_block() {
     check(block_partial(&long_field(16382, b"\r")));
     check(block_error(&long_field(16382, b"\rX"), BlockError::BadField));
 }
+
+/// `count` copies of `b`, then `tail`.
+fn run_of(count: usize, b: u8, tail: &[u8]) -> Vec<u8> {
+    let mut buf = Vec::new();
+    let mut i = 0;
+    while i < count {
+        buf.push(b);
+        i += 1;
+    }
+    buf.extend_from_slice(tail);
+    buf
+}
+
+#[test]
+fn skips_field_vchars_sixteen_at_a_time() {
+    check(vchar_run(b"") == 0);
+    check(vchar_run(b"abc") == 3);
+    check(vchar_run(&run_of(15, b'x', b"")) == 15);
+    check(vchar_run(&run_of(16, b'x', b"")) == 16);
+    check(vchar_run(&run_of(17, b'x', b"")) == 17);
+    check(vchar_run(&run_of(40, b'x', b"\r\n")) == 40);
+    // Each byte that is not a field-vchar stops the run, in either half.
+    check(vchar_run(&run_of(3, b'x', b" yyyyyyyyyyyyyyyyyyyy")) == 3);
+    check(vchar_run(&run_of(16, b'x', b"\tyyyyyyyyyyyyyyyyyyy")) == 16);
+    check(vchar_run(&run_of(20, b'x', b"\x7fyyyyyyyyyyyyyyyyyyy")) == 20);
+    check(vchar_run(&run_of(31, b'x', b"\x00yyyyyyyyyyyyyyyyyyy")) == 31);
+    // 33, 126 and the bytes from 128 are field-vchars; 32 and 127 are not.
+    check(vchar_run(&run_of(17, b'!', b"")) == 17);
+    check(vchar_run(&run_of(17, b'~', b"")) == 17);
+    check(vchar_run(&run_of(17, 0x80, b"")) == 17);
+    check(vchar_run(&run_of(17, 0xFF, b"")) == 17);
+    check(vchar_run(&run_of(17, b' ', b"")) == 0);
+    check(vchar_run(&run_of(17, 0x7F, b"")) == 0);
+    check(vchar_count(&run_of(20, b'x', b"\x7f")) == 20);
+}
+
+#[test]
+fn reads_long_values_after_the_fast_path() {
+    check(field(&run_of(0, b'x', b"A: abcdefghijklmnopqrstuvwxyz  \r\n"), b"A", b"abcdefghijklmnopqrstuvwxyz", 33));
+    check(field(b"A: abcdefghijklmnop qrstuvwxyz\r\n", b"A", b"abcdefghijklmnop qrstuvwxyz", 32));
+    check(bad_value(b"A: abcdefghijklmnopqrs\x7ftuvwxyz\r\n"));
+    check(bad_value(b"A: abcdefghijklmnopqrs\ntuvwxyz\r\n"));
+}
