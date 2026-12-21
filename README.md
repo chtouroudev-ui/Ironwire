@@ -1,0 +1,85 @@
+# Ironwire
+
+Formally verified building blocks for backends, written in
+[Rattle](https://github.com/anthropics/rattle).
+
+> **Research project. Not for production.** Ironwire is an experiment. It is
+> built on Rattle, Anthropic's research-preview language, which is not
+> maintained, not security audited and has known holes. Ironwire is an
+> independent project and is **not affiliated with or endorsed by Anthropic**.
+
+## Why
+
+Parsers are where backends meet hostile bytes. Ironwire explores whether
+those parts can come with machine-checked proofs (no out-of-bounds access,
+no undefined behaviour, no panic, and exact agreement with a written
+specification) while staying close to the speed of hand-tuned Rust.
+
+The goal is correctness first. Benchmarks exist to measure what the
+guarantees cost, not to win a race.
+
+### Research questions
+
+1. Is the proven version as fast as an equivalent Rust implementation, and
+   if not, what does the proof cost?
+2. Do the proofs catch bugs that tests and fuzzing miss?
+3. Can these blocks serve as the base of a future backend engine?
+
+## What is proven
+
+**Nothing yet.** The repository currently contains only the project
+skeleton and documentation. No Rattle code has been written or checked.
+
+This table is the heart of the project. It is updated with every module,
+and a row only says "proven" once `bazel build` has checked the proof.
+
+| Module | Status | Proven | Only tested | Assumed |
+|---|---|---|---|---|
+| `request_line` | planned | nothing yet | nothing yet | Rattle front end, x86-64 Linux model |
+
+Target guarantees for `request_line` (milestone 1): memory safety,
+termination, no panic, and agreement with the specification. They are goals,
+not claims, until the table above says otherwise.
+
+A proof only covers what its specification says. If the specification is
+wrong, the proven code is wrong too. Read the spec in
+`crates/<module>/specs/` before relying on a guarantee. The full boundary
+between proven, tested and assumed is in [docs/trust.md](docs/trust.md).
+
+## Status
+
+Phase 0: tooling and repository setup. Milestone 1 will be an in-memory
+HTTP/1.1 request-line parser. There is no networking, and there will be
+none before phase 5. See [ROADMAP.md](ROADMAP.md).
+
+## Repository layout
+
+See [docs/architecture.md](docs/architecture.md). In short: proven Rattle
+crates live in `crates/`, unproven comparison code lives in `bench/`, and the
+two never mix.
+
+## Build
+
+Not buildable yet. Once the first crate lands, building will require
+x86-64 Linux with AVX2, 16 GiB RAM, Bazelisk installed as `bazel`, and a
+built Rattle toolchain (see [docs/setup.md](docs/setup.md)). The intended
+commands are:
+
+    bazel build //crates/request_line         # compile AND check every proof
+    bazel test  //crates/request_line:tests
+
+## Benchmarks
+
+None yet. Results will be compared with Rust's
+[httparse](https://github.com/seanmonstar/httparse) on the same inputs and
+the same machine, with method and raw numbers in
+[docs/benchmarks.md](docs/benchmarks.md).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+Apache-2.0, see [LICENSE](LICENSE). Uses Rattle (Apache-2.0, Copyright 2026
+Anthropic PBC), see [NOTICE](NOTICE).

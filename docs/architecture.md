@@ -1,0 +1,90 @@
+# Architecture
+
+This document describes how the repository is organised and why. It
+describes the intended layout; most directories are still empty.
+
+## Principles
+
+- **Proven code and unproven code never mix.** Proven Rattle crates live in
+  `crates/`. Comparison implementations (Rust, later maybe Go or Java) live in
+  `bench/`. Nothing in `crates/` depends on `bench/`.
+- **One crate per building block.** Each crate has the same layout: code,
+  specification, proofs, tests.
+- **Specifications are the contract.** A crate's guarantees are exactly what
+  its `specs/` say, no more. They are kept short and readable.
+- **No foreign code in proven crates.** Rattle's no-undefined-behaviour
+  guarantee only holds without FFI, so proven crates do not use it.
+- **In-memory first.** Every crate up to phase 4 works on byte buffers. Network
+  I/O arrives in phase 5, in a separate, clearly marked unproven layer.
+
+## Layout
+
+```
+ironwire/
+├── README.md
+├── ROADMAP.md
+├── CONTRIBUTING.md
+├── LICENSE                  # Apache-2.0
+├── NOTICE                   # Rattle attribution (Anthropic)
+├── MODULE.bazel             # (phase 0) depends on @rattle, pinned commit
+├── .bazelversion            # (phase 0)
+├── crates/
+│   └── request_line/        # milestone 1 (not created yet)
+│       ├── BUILD.bazel      # rattle_library + tests
+│       ├── src/lib.rt       # the parser
+│       ├── specs/Lib.antt   # what a valid request line is
+│       ├── proofs/
+│       │   ├── Invariants.antt   # loop invariants
+│       │   └── Lib.antt          # proofs the default tactic cannot close
+│       └── tests/           # valid, invalid and edge cases
+├── corpus/                  # inputs shared by tests and benchmarks
+│   ├── valid/
+│   └── invalid/
+├── bench/
+│   ├── rattle/              # Rattle measurement binary
+│   └── rust/                # same measurement with httparse
+├── docs/
+│   ├── architecture.md      # this file
+│   ├── setup.md             # install and build Rattle
+│   ├── spec-request-line.md # the spec explained in plain English
+│   ├── trust.md             # what is proven, tested, assumed
+│   └── benchmarks.md        # method and raw results
+├── scripts/
+│   ├── bench.sh
+│   └── check-all.sh         # build + proofs + tests
+└── .github/workflows/       # CI (see "Continuous integration")
+```
+
+Directories for later phases (`router/`, `json/`, `validation/`, ...) are
+created only when their phase starts.
+
+## Anatomy of a crate
+
+A Rattle crate is a Bazel target declared with `rattle_library`. Building it
+compiles the code **and** checks every proof; a crate whose proofs fail does
+not build.
+
+| Path | Role | Executed? |
+|---|---|---|
+| `src/lib.rt` | Rattle code, with `requires` / `ensures` contracts on public functions | Yes |
+| `specs/*.antt` | Mathematical definitions in AnTT that contracts refer to | No |
+| `proofs/Invariants.antt` | Loop invariants and termination measures | No |
+| `proofs/Lib.antt` | Proof goals the default tactic does not close on its own | No |
+| `tests/` | Ordinary tests over `corpus/` | Yes |
+
+For syntax, always start from Rattle's official guide and the examples in the
+Rattle repository. Do not guess syntax or APIs.
+
+## Dependencies
+
+- **Rattle** is pulled as an external Bazel module and pinned to a precise
+  commit in `MODULE.bazel`. Upgrades are deliberate, in their own pull request.
+- **Target platform**: x86-64 Linux only (AVX2, no glibc), as required by
+  Rattle.
+
+## Continuous integration
+
+Building the Rattle compiler needs 32 GiB of RAM and several hours, which free
+GitHub Actions runners do not offer. The options are to build the toolchain
+once and cache it in a Docker image, or to run CI on a self-hosted runner.
+The choice is made in phase 0; until then there is no CI.

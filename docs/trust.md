@@ -1,0 +1,48 @@
+# Trust boundary
+
+This document states exactly what Ironwire guarantees, what is only tested,
+and what is assumed. It is updated with every module. If this file and the
+README disagree, treat the weaker claim as true and open an issue.
+
+## Current state
+
+No module exists yet, so **nothing is proven and nothing is tested**.
+
+## Per-module status
+
+| Module | Proven | Only tested | Assumed |
+|---|---|---|---|
+| `request_line` | nothing yet | nothing yet | see below |
+
+## What a Rattle proof gives (when it exists)
+
+According to Rattle's documentation, a verified Rattle program without
+foreign code (FFI) has no undefined behaviour, and the proven backend carries
+the proof down to the x86-64 binary. Contracts (`requires` / `ensures`) are
+checked against specifications written in AnTT.
+
+## What is assumed, always
+
+These hold for every module and are outside what any Ironwire proof covers:
+
+- **The Rattle front end** (source to MIR) is trusted, not proven.
+- **Rattle itself** is a research preview: not maintained, not security
+  audited, with known holes.
+- **The x86-64 Linux model** used by Rattle is assumed to match the real
+  machine and kernel.
+- **The specification is right.** A proof shows the code matches the spec;
+  it does not show the spec matches the RFC or your intent.
+
+## What is not covered, always
+
+- Stack or heap exhaustion is not ruled out.
+- Timing: there is no constant-time guarantee.
+- Performance is measured, never proven.
+- Anything in `bench/`, and any future network layer, is unproven code.
+
+## Rules for this file
+
+- A property moves to "Proven" only when `bazel build` checks it with no
+  admitted proof and no added axiom.
+- Every "Assumed" entry names what would have to fail for the guarantee to
+  break.
