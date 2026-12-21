@@ -105,3 +105,91 @@ fn rejects_bad_values() {
     check(bad_value(b"A: \x01\r\n"));
     check(bad_value(b"A: b\n"));
 }
+
+fn block(buf: &[u8], n: usize, e: usize) -> bool {
+    match parse_block(buf) {
+        Block::Complete(n2, e2) => n2 == n && e2 == e,
+        _ => false,
+    }
+}
+
+fn block_partial(buf: &[u8]) -> bool {
+    matches!(parse_block(buf), Block::Partial)
+}
+
+fn block_error(buf: &[u8], error: BlockError) -> bool {
+    match (parse_block(buf), error) {
+        (Block::Invalid(BlockError::BadField), BlockError::BadField) => true,
+        (Block::Invalid(BlockError::TooMany), BlockError::TooMany) => true,
+        (Block::Invalid(BlockError::TooLong), BlockError::TooLong) => true,
+        _ => false,
+    }
+}
+
+#[test]
+fn reads_blocks() {
+    check(block(b"\r\n", 0, 2));
+    check(block(b"Host: a\r\n\r\n", 1, 11));
+    check(block(b"Host: a\r\nAccept: */*\r\n\r\nbody", 2, 24));
+    check(block(b"A:\r\nB:\r\nC:\r\n\r\n", 3, 14));
+}
+
+#[test]
+fn waits_for_the_end_of_a_block() {
+    check(block_partial(b""));
+    check(block_partial(b"\r"));
+    check(block_partial(b"Host: a\r\n"));
+    check(block_partial(b"Host: a\r\n\r"));
+    check(block_partial(b"Host: a\r\nAcc"));
+}
+
+#[test]
+fn rejects_bad_blocks() {
+    check(block_error(b"\r\r\n", BlockError::BadField));
+    check(block_error(b"\n", BlockError::BadField));
+    check(block_error(b"Host: a\r\n b\r\n\r\n", BlockError::BadField));
+    check(block_error(b"Host: a\r\n\n", BlockError::BadField));
+    check(block_error(b"Host : a\r\n\r\n", BlockError::BadField));
+}
+
+/// `count` lines "A:\r\n" (4 bytes each), then the given end.
+fn many(count: usize, end: &[u8]) -> Vec<u8> {
+    let mut buf = Vec::new();
+    let mut i = 0;
+    while i < count {
+        buf.extend_from_slice(b"A:\r\n");
+        i += 1;
+    }
+    buf.extend_from_slice(end);
+    buf
+}
+
+#[test]
+fn limits_the_number_of_fields() {
+    check(block(&many(100, b"\r\n"), 100, 402));
+    check(block_error(&many(101, b"\r\n"), BlockError::TooMany));
+    check(block_error(&many(100, b"B"), BlockError::TooMany));
+    check(block_partial(&many(100, b"\r")));
+}
+
+/// One field "A: xxx…" whose line, CRLF included, is `size` bytes long.
+fn long_field(size: usize, end: &[u8]) -> Vec<u8> {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(b"A: ");
+    let mut i = 5;
+    while i < size {
+        buf.push(b'x');
+        i += 1;
+    }
+    buf.extend_from_slice(b"\r\n");
+    buf.extend_from_slice(end);
+    buf
+}
+
+#[test]
+fn limits_the_size_of_a_block() {
+    check(block(&long_field(16382, b"\r\n"), 1, 16384));
+    check(block_error(&long_field(16383, b"\r\n"), BlockError::TooLong));
+    check(block_partial(&long_field(16382, b"\r")));
+    check(block_error(&long_field(16382, b"\rX"), BlockError::BadField));
+}

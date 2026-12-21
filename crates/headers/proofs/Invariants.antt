@@ -1,9 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.headers.crate.given use parse_name-given, ows_len-given, parse_value-given
+from Rattle.headers.crate.given use parse_name-given, ows_len-given, parse_value-given, parse_block_unlimited-given
 use Rattle.headers.specs as specs
-from RattleGenerated.Prelude use length, true, ℕ, ◌+◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use drop, length, true, ℕ, ◌+◌, ◌≡◌, ◌≤◌
 
 -- Every byte read so far was a tchar, so reading the rest from `n` gives the
 -- same answer as reading the whole buffer from the start.
@@ -31,4 +31,15 @@ parse_value = record {
     × (now.i + length now.b-iterator ≡ length now.buf.now)
     × (now.last ≤ now.i)
     × (now.cr ≡ true → now.last + 1 ≤ now.i);
+}
+
+-- `left` more fields are allowed; the `n` fields read so far take the first
+-- `pos` bytes, and the spec goes on from there with the same state.
+abbrev pub parse_block_unlimited {𝓁} : parse_block_unlimited-given {𝓁, _}
+parse_block_unlimited = record {
+  loop-left = λ now.
+    (specs.block now.left now.n now.pos (drop now.pos now.buf.now) ≡ specs.parse_block_unlimited now.buf.now)
+    × (now.left + now.n ≡ 100)
+    × (now.pos ≤ length now.buf.now);
+  loop-left-measure = λ now. now.left;
 }

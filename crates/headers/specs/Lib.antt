@@ -4,7 +4,7 @@
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, [], cond, drop, eqb, false, leb, length, ltb, take, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌+◌
-from Rattle.headers.types use Name, Value, Field, FieldError
+from Rattle.headers.types use Name, Value, Field, FieldError, End, Block, BlockError
 
 -- tchar (RFC 9110, section 5.6.2), as in the request line.
 abbrev pub is_tchar : ℕ → Bool
@@ -69,3 +69,47 @@ parse_field buf = elim (parse_name buf) [
         | Value.Invalid ↦ Field.Invalid FieldError.BadValue ]
   | Name.Partial ↦ Field.Partial
   | Name.Invalid ↦ Field.Invalid FieldError.BadName ]
+
+-- Whether a buffer starts with CRLF, the empty line that ends the block.
+abbrev pub crlf_start : List ℕ → End
+crlf_start [] = End.NeedMore
+crlf_start (c ∷ rest) = cond (eqb c 13)
+  (elim rest [
+    | [] ↦ End.NeedMore
+    | d ∷ _ ↦ cond (eqb d 10) End.Found End.Other ])
+  End.Other
+
+-- The header block: field lines, then an empty line (RFC 9112, section 2.1).
+-- `left` is how many more fields are allowed, `n` how many were read, and
+-- `pos` how many bytes they took. Once no field is left, only the empty line
+-- is accepted.
+abbrev pub block : ℕ → ℕ → ℕ → List ℕ → Block
+block zero n pos buf = elim (crlf_start buf) [
+  | End.Found ↦ Block.Complete n (pos + 2)
+  | End.NeedMore ↦ Block.Partial
+  | End.Other ↦ Block.Invalid BlockError.TooMany ]
+block (suc left) n pos buf = elim (crlf_start buf) [
+  | End.Found ↦ Block.Complete n (pos + 2)
+  | End.NeedMore ↦ Block.Partial
+  | End.Other ↦ elim (parse_field buf) [
+      | Field.Complete _ _ _ e ↦ block left (suc n) (pos + e) (drop e buf)
+      | Field.Partial ↦ Block.Partial
+      | Field.Invalid _ ↦ Block.Invalid BlockError.BadField ] ]
+
+-- At most 100 fields.
+abbrev pub max_fields : ℕ
+max_fields = 100
+
+abbrev pub parse_block_unlimited : List ℕ → Block
+parse_block_unlimited buf = block max_fields 0 0 buf
+
+-- At most 16 KiB for the whole block, empty line included. As for the
+-- request line, only that many bytes are read.
+abbrev pub max_block : ℕ
+max_block = 16384
+
+abbrev pub parse_block : List ℕ → Block
+parse_block buf = elim (parse_block_unlimited (take max_block buf)) [
+  | Block.Partial ↦ cond (leb max_block (length buf)) (Block.Invalid BlockError.TooLong) Block.Partial
+  | Block.Complete n e ↦ Block.Complete n e
+  | Block.Invalid r ↦ Block.Invalid r ]

@@ -61,8 +61,58 @@ It is built from three proven pieces:
 | `A: b\nc\r\n` | `Invalid(BadValue)` |
 | `A: b\x00\r\n` | `Invalid(BadValue)` |
 
+## The header block (done)
+
+    header-block = *( field-line ) CRLF
+
+`parse_block` returns `Complete(n, e)`: `n` field lines, then the empty line,
+and the block is `buf[..e]`. To get the fields, call `parse_field` at the
+start, then at the end of each line. It is proven total and equal to
+`specs.parse_block`, with `n ≤ 100` and `e ≤ length buf`.
+
+The spec reads at most `max_fields` lines with a counter that goes down
+(`specs.block left n pos buf`), so it is plainly finite. The code does the
+same with a `while left > 0` loop; `proofs/Block.antt` proves that one turn
+of the loop is one step of the spec.
+
+### Limits
+
+- **At most 100 fields** (`MAX_FIELDS`). After 100 lines, anything but the
+  empty line is `Invalid(TooMany)`. httparse has no fixed limit: the caller
+  gives it an array, often of 64 or 100 headers.
+- **At most 16 KiB** for the whole block, empty line included (`MAX_BLOCK`).
+  As for the request line, only the first 16 KiB are read; if they do not
+  finish the block and there are that many bytes, it is `Invalid(TooLong)`.
+  The same caveat applies: a block a little under 16 KiB can be `Partial`
+  even though it can only end as too long.
+
+### Choices
+
+- **The block may be empty**: a lone CRLF is a block of 0 fields.
+- **The empty line must be CRLF.** A bare LF, or CR followed by another byte,
+  is not an empty line; it is then read as a field line, and fails as
+  `Invalid(BadField)`.
+- **Line folding is rejected** (`Invalid(BadField)`): a line that starts with
+  a space is not a field line.
+- **Bytes after the block are not read.** `Complete(n, e)` only looks at
+  `buf[..e]`; the body, if any, starts at `e`.
+
+### Examples (from `src/tests.rt`)
+
+| Input | Result |
+|---|---|
+| `\r\n` | 0 fields, 2 bytes |
+| `Host: a\r\n\r\n` | 1 field, 11 bytes |
+| `Host: a\r\nAccept: */*\r\n\r\nbody` | 2 fields, 24 bytes |
+| `Host: a\r\n` | `Partial` |
+| `Host: a\r\n b\r\n\r\n` (folding) | `Invalid(BadField)` |
+| 100 fields, then CRLF | 100 fields |
+| 101 fields | `Invalid(TooMany)` |
+| one 16,382-byte field, then CRLF | 16,384 bytes, accepted |
+| one 16,383-byte field, then CRLF | `Invalid(TooLong)` |
+
 ## Still to come
 
-- The header block: field lines until the empty line, with proven limits on
-  the number of fields and on the total size.
+- A decided block stays decided when more bytes arrive (as contract 3 of
+  milestone 1).
 - A full request: the request line, then the header block.

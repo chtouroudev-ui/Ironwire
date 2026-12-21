@@ -1,0 +1,19 @@
+-- One turn of the block loop, as the spec says it.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, drop, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, refl
+from Rattle.headers.specs use block, crlf_start, parse_field
+from Rattle.headers.types use End, Field
+
+-- With a field left to read, a field line that is not the empty line is
+-- read, and the spec goes on after it with one field less.
+pub block-step : (left n pos : ℕ) (buf : List ℕ) (m s v e : ℕ)
+  → 0 < left
+  → crlf_start buf ≡ End.Other
+  → parse_field buf ≡ Field.Complete m s v e
+  → block (left - 1) (n + 1) (pos + e) (drop e buf) ≡ block left n pos buf
+block-step zero n pos buf m s v e h ho hf = absurd (omega h)
+block-step (suc l) n pos buf m s v e h ho hf =
+  let a : suc l - 1 ≡ l = omega in
+  let b : n + 1 ≡ suc n = omega in
+  rw (a, b, ho, hf) refl
