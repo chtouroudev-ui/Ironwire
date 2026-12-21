@@ -61,6 +61,7 @@ and a row only says "proven" once `bazel build` has checked the proof.
 | `request` | whole requests parsed, head and body | `parse_head`: total, equal to the spec, positions in bounds, a decided answer never changes; `parse_request`: total, equal to the spec, in bounds, `Transfer-Encoding` refused in HTTP/1.0 | 22 tests: 35 hand-written inputs, 120 corpus heads, 31,941 prefixes | Rattle front end, x86-64 Linux model, the specs |
 | `body` | framing decided, chunked bodies read (the gate of phase 3) | `parse_length`: total, equal to the spec, at most 10^18 - 1, no overflow; `framing`: total, equal to the spec, and `Sized`/`Chunked` only with exactly one framing field (no smuggling by CL.TE, TE.CL, CL.CL or TE.TE); `chunk_size` and `parse_chunked`: total, equal to the spec, in bounds, no overflow | 9 tests (98 inputs) | Rattle front end, x86-64 Linux model, the spec |
 | `router` | route table with parameters, checked parameters (milestone 4) | `match_route`, `param` and `dispatch`: total, equal to the spec, parameters and patterns inside their buffers, 405 told apart from 404; `parse_number` and `check_value`: no overflow, bad escapes, NUL and `%2F` in a segment refused; `query_value`: total, equal to the spec, in bounds | 8 tests (92 inputs) | Rattle front end, x86-64 Linux model, the spec |
+| `server/` (not a crate) | experimental server (milestone 5) | **nothing**: the socket loop, threads and handlers are unproven; they call the proven crates above | `scripts/load.sh`: 51 million requests checked, abusive clients | Rattle's `std::net` and threads, Linux |
 
 Target guarantees for `request_line` (milestone 1): memory safety,
 termination, no panic, and agreement with the specification. They are goals,
@@ -73,16 +74,16 @@ between proven, tested and assumed is in [docs/trust.md](docs/trust.md).
 
 ## Status
 
-Milestone 4 (`v0.4.0`) is done: requests are routed by proven code. A
-route table picks the handler from the method and the path, with path
-parameters, 404 told apart from 405, checked numbers and percent-encoding
-(`%2F` can never add a segment), and query values. Milestone 3 (`v0.3.0`)
-was the request body, with no ambiguous request ever accepted; milestone 2
-(`v0.2.0`) the request head; milestone 1 (`v0.1.0`) the request line.
-Next is phase 5: an experimental server on a real socket, with the
-unproven I/O loop kept apart (Rattle's sockets are enough:
-[docs/rattle-networking.md](docs/rattle-networking.md)). See
-[ROADMAP.md](ROADMAP.md).
+Milestone 5 (`v0.5.0`) is done: an experimental HTTP/1.1 server
+(`server/`) runs the proven crates behind a real socket. Its I/O loop is
+not proven and is kept apart; what it does to the bytes (parsing, framing,
+routing, parameter checks) is. Under local load it answered 51 million
+requests with no wrong answer, and kept answering after abusive clients
+(see [docs/benchmarks.md](docs/benchmarks.md)). Earlier milestones: the
+router (`v0.4.0`), the request body with no ambiguous request accepted
+(`v0.3.0`), the request head (`v0.2.0`) and the request line (`v0.1.0`).
+Next is phase 6: an event loop, SIMD in the parsers, and the write-up of
+the three research questions. See [ROADMAP.md](ROADMAP.md).
 
 ## Repository layout
 
@@ -114,7 +115,9 @@ says little. Method, raw numbers and every caveat:
 decoder takes about 42 ns per body and a loop over httparse's
 `parse_chunk_size` about 40 ns (6% slower). The proven router is about 15
 times slower than matchit (0.35 µs against 0.024 µs per request on 25
-routes), as it reads its table line by line. Run
+routes), as it reads its table line by line. The experimental server answers
+about 700,000 to 1,000,000 small requests per second on loopback, with the
+load generator on the same machine. Run
 `scripts/bench.sh ROUNDS MODE` with `head`, `chunked` or `route` to
 reproduce.
 

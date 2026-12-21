@@ -171,3 +171,39 @@ to a network round trip.
 - matchit also returns the parameters, which costs a little; `dispatch`
   returns where the pattern is, and the caller calls `param` for each one.
 - Shared machine, no CPU pinning, one run published as it came out.
+
+## 2026-12-21, the server under load
+
+`scripts/load.sh CONNECTIONS REQUESTS` starts the experimental server
+(`server/`, unproven I/O around the proven crates) and drives it with
+`bench/rust/src/bin/load.rs` on the same machine: keep-alive clients that
+check every status code (a mix of `GET /`, `GET /users/N`, `POST /echo`
+with a fixed body and with a chunked one, `GET /search?q=…`, and a 404),
+then abusive clients (random bytes, CL.TE smuggling, chunk extensions,
+70 KB heads, requests cut in the middle), then the keep-alive clients
+again, with `/health` checked after each run. Raw output:
+[`benchmarks/2026-12-21-load/`](benchmarks/2026-12-21-load/).
+
+| Run | Requests | Wrong answers | Requests/s | p50 | p99 |
+|---|---|---|---|---|---|
+| 64 connections | 1,280,000 | 0 | 992,456 | 52 µs | 145 µs |
+| 64 connections, after abuse | 1,280,000 | 0 | 1,022,973 | 53 µs | 121 µs |
+| 512 connections | 25,600,000 | 0 | 722,858 | 651 µs | 1,186 µs |
+| 512 connections, after abuse | 25,600,000 | 0 | 693,425 | 669 µs | 1,233 µs |
+
+Under abuse, every request that was invalid got 400 (81,760 with 512
+clients), every request cut in the middle got no answer once the client
+hung up, and nothing else happened; `/health` answered 200 after every
+run. The server's resident memory stayed between 280 kB and 1 MB.
+
+**This meets the gate of phase 5** (the server is stable under local
+load), with these caveats:
+
+- The load generator runs on the same 12-thread machine and takes much of
+  the CPU (load average above 400 at the end of the 512-connection runs),
+  so these numbers say how the pair behaves, not how fast the server alone
+  is. The worst latency, 0.39 s, comes from that crowding.
+- The requests are small and the handlers trivial: this measures parsing,
+  routing and the socket loop, not an application.
+- One run of each, published as it came out; no comparison with another
+  server yet.
