@@ -1,0 +1,246 @@
+//! The experimental HTTP/1.1 server of phase 5. UNPROVEN: this file is the
+//! I/O layer, outside every proof. It reads bytes from a socket, hands them
+//! to the proven crates, and writes the answer. One thread per connection,
+//! keep-alive, pipelining, read and write time limits.
+//!
+//! Usage: server [ADDRESS]   (default 127.0.0.1:8080)
+
+use body::{chunk_size, Size};
+use request::{parse_head, parse_request, Head, Kind, Request};
+use request_line::{path_len, Version};
+use router::{check_value, dispatch, param, parse_number, query_value, Decoded, Digits, Dispatch, Param, Query};
+use std::env;
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::thread;
+use std::time::Duration;
+
+/// The routes, in the format of `router::dispatch`.
+const ROUTES: &[u8] = b"GET /\nGET /health\nGET /users/:id\nPOST /echo\nGET /search";
+
+/// The most bytes one request (head and body) may take.
+const CAPACITY: usize = 65536;
+
+fn push(out: &mut Vec<u8>, bytes: &[u8]) {
+    for &b in bytes {
+        out.push(b);
+    }
+}
+
+fn push_number(out: &mut Vec<u8>, n: usize) {
+    let mut digits = [0u8; 20];
+    let mut count = 0;
+    let mut rest = n;
+    loop {
+        digits[count] = b'0' + (rest % 10) as u8;
+        count += 1;
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    while count > 0 {
+        count -= 1;
+        out.push(digits[count]);
+    }
+}
+
+/// Writes a whole response with a body.
+fn respond(out: &mut Vec<u8>, status: &[u8], kind: &[u8], body: &[u8], close: bool) {
+    push(out, b"HTTP/1.1 ");
+    push(out, status);
+    push(out, b"\r\nContent-Type: ");
+    push(out, kind);
+    push(out, b"\r\nContent-Length: ");
+    push_number(out, body.len());
+    if close {
+        push(out, b"\r\nConnection: close");
+    }
+    push(out, b"\r\n\r\n");
+    push(out, body);
+}
+
+/// The data of a chunked body that starts at `buf[start..]` and was
+/// checked by `parse_request`.
+fn unchunk(out: &mut Vec<u8>, buf: &[u8], start: usize) {
+    let mut pos = start;
+    loop {
+        match chunk_size(&buf[pos..]) {
+            Size::Complete(n, h) => {
+                if n == 0 {
+                    return;
+                }
+                push(out, &buf[pos + h..pos + h + n]);
+                pos += h + n + 2;
+            }
+            _ => return,
+        }
+    }
+}
+
+/// Answers one complete request, `buf[..end]`, whose head is `buf[..e]`.
+fn handle(out: &mut Vec<u8>, buf: &[u8], e: usize, kind: Kind, close: bool) {
+    let (m, t) = match parse_head(buf) {
+        Head::Complete(m, t, _, _, _) => (m, t),
+        _ => {
+            respond(out, b"400 Bad Request", b"text/plain", b"bad request\n", true);
+            return;
+        }
+    };
+    let method = &buf[..m];
+    let target = &buf[m + 1..m + 1 + t];
+    let p = path_len(target);
+    let path = &target[..p];
+    match dispatch(ROUTES, method, path) {
+        Dispatch::Found(0, _, _) => {
+            respond(out, b"200 OK", b"text/plain", b"Ironwire: HTTP parsing and routing proven in Rattle.\n", close)
+        }
+        Dispatch::Found(1, _, _) => respond(out, b"200 OK", b"text/plain", b"ok\n", close),
+        Dispatch::Found(2, s, v) => {
+            let pattern = &ROUTES[s..s + v];
+            match param(pattern, path, 0) {
+                Param::At(a, l) => {
+                    let id = &path[a..a + l];
+                    match parse_number(id) {
+                        Digits::Valid(n) => {
+                            let mut json = Vec::new();
+                            push(&mut json, b"{\"id\":");
+                            push_number(&mut json, n);
+                            push(&mut json, b"}\n");
+                            respond(out, b"200 OK", b"application/json", &json, close);
+                        }
+                        Digits::Invalid => {
+                            respond(out, b"400 Bad Request", b"text/plain", b"the id is not a number\n", close)
+                        }
+                    }
+                }
+                Param::Missing => respond(out, b"404 Not Found", b"text/plain", b"not found\n", close),
+            }
+        }
+        Dispatch::Found(3, _, _) => {
+            let mut data = Vec::new();
+            match kind {
+                Kind::Empty => {}
+                Kind::Fixed(n) => push(&mut data, &buf[e..e + n]),
+                Kind::Chunks(_) => unchunk(&mut data, buf, e),
+            }
+            respond(out, b"200 OK", b"application/octet-stream", &data, close);
+        }
+        Dispatch::Found(_, _, _) => {
+            let query: &[u8] = if p < t { &target[p + 1..] } else { b"" };
+            match query_value(query, b"q") {
+                Query::At(a, l) => match check_value(&query[a..a + l], true) {
+                    Decoded::Valid(n) => {
+                        let mut text = Vec::new();
+                        push(&mut text, b"q decodes to ");
+                        push_number(&mut text, n);
+                        push(&mut text, b" bytes\n");
+                        respond(out, b"200 OK", b"text/plain", &text, close);
+                    }
+                    Decoded::Invalid => {
+                        respond(out, b"400 Bad Request", b"text/plain", b"bad percent-encoding in q\n", close)
+                    }
+                },
+                Query::Missing => respond(out, b"400 Bad Request", b"text/plain", b"missing q\n", close),
+            }
+        }
+        Dispatch::MethodNotAllowed => {
+            respond(out, b"405 Method Not Allowed", b"text/plain", b"method not allowed\n", close)
+        }
+        Dispatch::NotFound => respond(out, b"404 Not Found", b"text/plain", b"not found\n", close),
+    }
+}
+
+/// Whether the request asks to close: HTTP/1.0. (A `Connection` field is
+/// not read yet.)
+fn closes(buf: &[u8]) -> bool {
+    match parse_head(buf) {
+        Head::Complete(_, _, Version::Http10, _, _) => true,
+        _ => false,
+    }
+}
+
+/// Sends `out`, then closes the connection without dropping what the
+/// client may still be sending, so that it reads the answer before the
+/// close (a reset could discard it).
+#[unconfined]
+fn finish(stream: &mut TcpStream, out: &[u8]) {
+    let _ = stream.write_all(out);
+    let _ = stream.shutdown(Shutdown::Write);
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
+    let mut sink = [0u8; 4096];
+    let mut rounds = 0;
+    while rounds < 64 {
+        match stream.read(&mut sink) {
+            Ok(0) => return,
+            Ok(_) => rounds += 1,
+            Err(_) => return,
+        }
+    }
+}
+
+/// Serves one connection until the client closes it, an error, or a bad
+/// request.
+#[unconfined]
+fn serve(mut stream: TcpStream) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
+    let _ = stream.set_nodelay(true);
+    let mut buf = [0u8; CAPACITY];
+    let mut filled = 0;
+    let mut out: Vec<u8> = Vec::new();
+    loop {
+        match parse_request(&buf[..filled]) {
+            Request::Complete(e, kind, end) => {
+                let close = closes(&buf[..end]);
+                out.clear();
+                handle(&mut out, &buf[..end], e, kind, close);
+                if close {
+                    finish(&mut stream, &out);
+                    return;
+                }
+                if stream.write_all(&out).is_err() {
+                    return;
+                }
+                let mut i = 0;
+                while end + i < filled {
+                    buf[i] = buf[end + i];
+                    i += 1;
+                }
+                filled -= end;
+            }
+            Request::Partial => {
+                if filled == CAPACITY {
+                    out.clear();
+                    respond(&mut out, b"413 Content Too Large", b"text/plain", b"request too large\n", true);
+                    finish(&mut stream, &out);
+                    return;
+                }
+                match stream.read(&mut buf[filled..]) {
+                    Ok(0) => return,
+                    Ok(n) => filled += n,
+                    Err(_) => return,
+                }
+            }
+            Request::Invalid(_) => {
+                out.clear();
+                respond(&mut out, b"400 Bad Request", b"text/plain", b"bad request\n", true);
+                finish(&mut stream, &out);
+                return;
+            }
+        }
+    }
+}
+
+#[unconfined]
+fn main() {
+    let address = env::args().skip(1).next().unwrap_or(String::from("127.0.0.1:8080"));
+    let listener = TcpListener::bind(address.as_str()).unwrap();
+    println!("listening on {}", listener.local_addr().unwrap());
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => thread::spawn_detached(move || serve(stream)),
+            Err(_) => {}
+        }
+    }
+}

@@ -1,0 +1,18 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Phase 5: the experimental HTTP server. UNPROVEN: the socket loop and the
+# handlers here are not covered by any proof; everything they call on the
+# bytes (parse_request, dispatch, param, check_value, ...) is. See
+# server/README.md.
+rattle_binary(
+    name = "server",
+    o3 = True,
+    proved = False,
+    deps = [
+        "//crates/body",
+        "//crates/request",
+        "//crates/request_line",
+        "//crates/router",
+        "@rattle//library/std",
+    ],
+)

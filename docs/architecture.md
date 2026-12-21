@@ -14,8 +14,9 @@ describes the intended layout; most directories are still empty.
   its `specs/` say, no more. They are kept short and readable.
 - **No foreign code in proven crates.** Rattle's no-undefined-behaviour
   guarantee only holds without FFI, so proven crates do not use it.
-- **In-memory first.** Every crate up to phase 4 works on byte buffers. Network
-  I/O arrives in phase 5, in a separate, clearly marked unproven layer.
+- **In-memory first.** Every crate works on byte buffers. Network I/O lives
+  in `server/`, a separate, clearly marked unproven layer that only calls
+  the crates.
 
 ## Layout
 
@@ -45,6 +46,7 @@ ironwire/
 ├── corpus/                  # inputs shared by tests and benchmarks
 │   ├── valid/
 │   └── invalid/
+├── server/                  # phase 5: experimental server, UNPROVEN I/O layer
 ├── bench/
 │   ├── rattle/              # Rattle measurement binary
 │   └── rust/                # same measurement with httparse

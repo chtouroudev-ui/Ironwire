@@ -15,7 +15,7 @@ networking library. Everything before that works on in-memory buffers.
 | 2 | HTTP headers | Header names and values, proven size and count limits, incremental parsing (resume where the buffer ended). | A full GET request (line + headers) is proven |
 | 3 | Request body and buffers | `Content-Length` and chunked encoding, rejection of ambiguous requests (request smuggling), bounded buffer pool (moved to phase 5). | No ambiguous request is accepted, proven (met, `v0.3.0`) |
 | 4 | Router and validation | Route table with parameters, proven data validation, a small JSON module if the need is confirmed. | Rattle's network system calls studied and judged sufficient (met: `docs/rattle-networking.md`) |
-| 5 | Experimental HTTP server | Accept, read, write loop on a socket, with the unproven part isolated and documented. Public demo. Go or Java added to comparisons only if useful. | Server stable under local load |
+| 5 | Experimental HTTP server | Accept, read, write loop on a socket, with the unproven part isolated and documented. Public demo. Go or Java added to comparisons only if useful. | Server stable under local load (met, `v0.5.0`) |
 | 6 | Optimisation and concurrency | Multiple threads, SIMD in the parsers, latency measurements. Public write-up of the three research questions. | n/a |
 
 ## Milestone 1: HTTP request-line parser (done, `v0.1.0`)
@@ -155,3 +155,24 @@ and the query, all on in-memory buffers.
    tree; a proven tree is work for phase 6.)
 
 A JSON module is left out until a handler needs one.
+
+## Milestone 5: experimental server (done, `v0.5.0`)
+
+Done on 2026-12-21: the gate of phase 5 is met.
+
+1. A server in `server/`, outside `crates/` and marked unproven: one thread
+   per connection, keep-alive, pipelining, time limits, 400 / 404 / 405 /
+   413, on top of `parse_request`, `dispatch` and the parameter checks.
+   (Done; `server/README.md` lists what is and is not proven.)
+2. A load test, `scripts/load.sh`: checked answers under keep-alive load,
+   abusive clients, `/health` after each run. (Done: 51 million requests
+   with 0 wrong answers, see `docs/benchmarks.md`.)
+3. A demo: the routes in `server/README.md`, run locally. Putting it on a
+   public address is left to the owner of the repository.
+4. The buffer pool moved from phase 3: not needed. Each connection uses one
+   fixed 64 KiB buffer on its thread's stack, and no allocation holds a
+   request.
+
+Not done, for phase 6: an event loop on `epoll` instead of a thread per
+connection, a cap on connections, reading the `Connection` field, and a
+comparison with another server.
