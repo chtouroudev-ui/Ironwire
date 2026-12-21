@@ -209,3 +209,36 @@ fn finds_a_stop_byte_sixteen_at_a_time() {
     check(until(b"abcdefghijklmnopqrstuvwxyzabcdef\nx", b'\n') == 32);
     check(until_bytes(b"abcdefghijklmnopq\n", b'\n') == 17);
 }
+
+/// `dispatch_indexed` gives the same answer as `dispatch`.
+fn indexed_agrees(table: &[u8], method: &[u8], path: &[u8]) -> bool {
+    let index = compile(table);
+    match (dispatch(table, method, path), dispatch_indexed(table, index.as_slice(), method, path)) {
+        (Dispatch::Found(a, b, c), Dispatch::Found(x, y, z)) => a == x && b == y && c == z,
+        (Dispatch::MethodNotAllowed, Dispatch::MethodNotAllowed) => true,
+        (Dispatch::NotFound, Dispatch::NotFound) => true,
+        _ => false,
+    }
+}
+
+#[test]
+fn builds_an_index_and_routes_with_it() {
+    check(compile(b"").len() == 0);
+    let index = compile(b"GET /a/b\nPOST /\nnoroute\n");
+    check(index.len() == 12);
+    check(index[0] == 9 && index[1] == 8 && index[2] == 3 && index[3] == 2);
+    check(index[4] == 7 && index[5] == 6 && index[6] == 4 && index[7] == 1);
+    check(index[8] == 8 && index[9] == 7 && index[10] == 7 && index[11] == 0);
+    let methods: [&[u8]; 4] = [b"GET", b"POST", b"PUT", b"DELETE"];
+    let paths: [&[u8]; 9] = [b"/", b"/users", b"/users/42", b"/users/42/posts/7", b"/files/a", b"/nothing", b"/users/", b"", b"//"];
+    let mut i = 0;
+    while i < 4 {
+        let mut j = 0;
+        while j < 9 {
+            check(indexed_agrees(TABLE, methods[i], paths[j]));
+            check(indexed_agrees(b"GET\n\nGET /a\n", methods[i], paths[j]));
+            j += 1;
+        }
+        i += 1;
+    }
+}

@@ -88,7 +88,7 @@ router (`v0.4.0`), the request body with no ambiguous request accepted
 Phase 6 is under way: the server has an `epoll` mode, the header parser
 skips values with SIMD, the router finds line ends with SIMD, and the three
 research questions are written up in [docs/findings.md](docs/findings.md).
-Next is a proven route tree or index. See [ROADMAP.md](ROADMAP.md).
+The route index is done too (65 ns per request). See [ROADMAP.md](ROADMAP.md).
 
 ## Repository layout
 
@@ -120,10 +120,9 @@ parser is faster, but httparse does more work there, so that comparison
 says little. Method, raw numbers and every caveat:
 [docs/benchmarks.md](docs/benchmarks.md). On chunked bodies, the proven
 decoder takes about 42 ns per body and a loop over httparse's
-`parse_chunk_size` about 40 ns (6% slower). The proven router is about 11
-times slower than matchit (0.27 µs against 0.025 µs per request on 25
-routes), as it reads its table line by line; it finds line ends 16 bytes at
-a time (SIMD, proven), which took it from 0.35 µs. The experimental server answers
+`parse_chunk_size` about 40 ns (6% slower). The proven router, with
+an index of its table built once, takes about 65 ns per request on 25
+routes, against 24 ns for matchit (2.8 times slower; it started at 349 ns). The experimental server answers
 about 700,000 to 1,000,000 small requests per second on loopback, with the
 load generator on the same machine. Run
 `scripts/bench.sh ROUNDS MODE` with `head`, `chunked` or `route` to

@@ -266,6 +266,101 @@ pub fn dispatch(table: &[u8], method: &[u8], path: &[u8]) -> Dispatch
     Dispatch::NotFound
 }
 
+/// The number of `/` in `buf`.
+#[total]
+pub fn slashes(buf: &[u8]) -> usize
+    ensures { result ≡ specs.slashes buf.now }
+    ensures in_bounds { result ≤ length buf.now }
+{
+    let mut n = 0;
+    for &b in buf {
+        if b == b'/' {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// Builds the index of a route table, once: four numbers per line (the
+/// bytes to the next line, the line's length, the method's length, the
+/// number of `/` in the pattern). Pass it to `dispatch_indexed`.
+pub fn compile(table: &[u8]) -> Vec<usize>
+    ensures { result ≡ specs.compile table.now }
+{
+    let mut out: Vec<usize> = Vec::new();
+    let mut left = table.len() + 1;
+    let mut pos = 0;
+    while left > 0 {
+        let rest = &table[pos..];
+        if rest.len() == 0 {
+            return out;
+        }
+        let l = until(rest, b'\n');
+        let line = &rest[..l];
+        let m = until(line, b' ');
+        let s = if m < l { slashes(&line[m + 1..]) } else { 0 };
+        let n = next(rest);
+        out.push(n);
+        out.push(l);
+        out.push(m);
+        out.push(s);
+        pos += n;
+        left -= 1;
+    }
+    out
+}
+
+/// The same answer as `dispatch`, with the table's index from `compile`:
+/// it does not search for line ends, and it skips, without matching, a
+/// route whose number of `/` differs from the path's.
+#[total]
+pub fn dispatch_indexed(table: &[u8], index: &[usize], method: &[u8], path: &[u8]) -> Dispatch
+    requires { index.now ≡ specs.compile table.now }
+    ensures { result ≡ specs.dispatch table.now method.now path.now }
+    ensures in_bounds { (i s v : ℕ) → result ≡ types.Dispatch.Found i s v → s + v ≤ length table.now }
+{
+    let want = slashes(path);
+    let mut left = table.len() + 1;
+    let mut idx = 0;
+    let mut seen = false;
+    let mut pos = 0;
+    let mut k = 0;
+    while left > 0 {
+        let rest = &table[pos..];
+        if rest.len() == 0 {
+            if seen {
+                return Dispatch::MethodNotAllowed;
+            }
+            return Dispatch::NotFound;
+        }
+        let e = &index[k..];
+        let n = e[0];
+        let l = e[1];
+        let m = e[2];
+        let s = e[3];
+        if m < l && s == want {
+            let line = &rest[..l];
+            match match_route(&line[m + 1..], path) {
+                Route::Match(_) => {
+                    if same(&line[..m], method) {
+                        return Dispatch::Found(idx, pos + m + 1, l - m - 1);
+                    }
+                    seen = true;
+                }
+                Route::NoMatch => {}
+            }
+        }
+        idx += 1;
+        pos += n;
+        k += 4;
+        left -= 1;
+    }
+    if seen {
+        return Dispatch::MethodNotAllowed;
+    }
+    Dispatch::NotFound
+}
+
 /// What an unsigned decimal number says.
 #[derive(Copy, Clone, Drop)]
 pub enum Digits {

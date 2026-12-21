@@ -190,7 +190,10 @@ comparison with another server.
    16>` with proven lane contracts; whole heads went from 166 ns to 74 ns,
    about twice as fast as httparse.)
 3. A proven route tree, or a table compiled once, so that routing does not
-   read every line. (First step done: line ends are found 16 bytes at a
-   time, proven; 349 ns to 271 ns per request, matchit 25 ns.)
+   read every line. (Done: line ends found 16 bytes at a time, then an
+   index built once by `compile`, with which `dispatch_indexed` skips the
+   routes whose number of `/` differs from the path's; proven to give
+   exactly `dispatch`'s answer. 349 ns, then 271 ns, then 65 ns per
+   request; matchit 24 ns.)
 4. The public write-up of the three research questions. (Done:
    `docs/findings.md`.)

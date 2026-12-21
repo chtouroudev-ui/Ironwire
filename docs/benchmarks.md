@@ -188,6 +188,19 @@ command: Rattle `dispatch` 270.9 ns (p99 304.4 ns), matchit 25.3 ns (p99
 time goes into reading every line, which only an index built once can
 avoid. Raw data: [`benchmarks/2026-12-21-route-simd/`](benchmarks/2026-12-21-route-simd/).
 
+**With an index (phase 6).** `compile` builds, once, four numbers per line
+of the table (bytes to the next line, line length, method length, number of
+`/` in the pattern). `dispatch_indexed` reads those instead of searching
+each line, and skips without matching a route whose number of `/` differs
+from the path's: `crates/router/proofs/Index.antt` proves that such a route
+cannot match, so the answer is exactly `dispatch`'s. Before timing, the
+driver checks that both give the same answer on all 200 requests. Same
+command: Rattle 65.3 ns (p99 99.3 ns), matchit 23.6 ns (p99 25.3 ns), so
+**2.8 times slower, from 14.7 times** at the start. Raw data:
+[`benchmarks/2026-12-21-route-index/`](benchmarks/2026-12-21-route-index/).
+The remaining gap is a tree: matchit goes straight to the candidate routes,
+while the index still visits every line, if only for a few comparisons.
+
 ### Caveats
 
 - **Not the same rule for methods**, and the two answered one request in

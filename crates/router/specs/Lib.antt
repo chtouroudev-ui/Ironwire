@@ -107,6 +107,26 @@ lookup (suc l) idx seen pos t method path = cond (eqb (length t) 0)
 abbrev pub dispatch : List ℕ → List ℕ → List ℕ → Dispatch
 dispatch table method path = lookup (suc (length table)) 0 false 0 table method path
 
+-- The number of `/` in a buffer. Each turn of `walk` reads one `/` of the
+-- pattern and one of the path, so a pattern can only match a path with as
+-- many (proofs/Index.antt).
+abbrev pub slashes : List ℕ → ℕ
+slashes [] = 0
+slashes (c ∷ rest) = cond (eqb c 47) (suc (slashes rest)) (slashes rest)
+
+-- The index of a route table: four numbers per line, in order. The bytes
+-- to the next line, the line's length, the method's length, and the number
+-- of `/` in the pattern (0 for a line with no space). Built once, it saves
+-- `dispatch_indexed` from searching each line, and lets it skip a route
+-- whose number of `/` differs from the path's.
+abbrev pub index : ℕ → List ℕ → List ℕ
+index zero _ = []
+index (suc l) t = cond (eqb (length t) 0) []
+  (next t ∷ until t 10 ∷ mlen t ∷ slashes (drop (mlen t + 1) (line t)) ∷ index l (drop (next t) t))
+
+abbrev pub compile : List ℕ → List ℕ
+compile table = index (suc (length table)) table
+
 -- An unsigned decimal number: one or more digits, at most 10^18 - 1.
 -- `acc` is the value of the digits read so far, `seen` says whether there
 -- was one.

@@ -4,10 +4,12 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from native.List use drop-drop, drop_of_length-le, take_of_length-le
+from Rattle.router.crate.proofs.Index use skip-route, index-unfold, push4, until-le, done-empty, done-fuel, app-nil, index-nil, index-fuel, index-step, index-empty, idx-advance, idx-room
 from Rattle.router.crate.proofs.Fast use group-some, group-none
 from Rattle.router.crate.proofs.Walk use qlook-unfold, decode-unfold, find-unfold, lookup-unfold, walk-unfold
 
 pub mod Walk
 pub mod Fast
+pub mod Index
 
-pub ruleset default_tactic = (auto, drop_next, drop_of_length-le, take_of_length-le, drop-drop, walk-unfold, find-unfold, lookup-unfold, decode-unfold, qlook-unfold, group-some, group-none)
+pub ruleset default_tactic = (auto, drop_next, drop_of_length-le, take_of_length-le, drop-drop, walk-unfold, find-unfold, lookup-unfold, decode-unfold, qlook-unfold, group-some, group-none, skip-route, index-unfold, push4, until-le, done-empty, done-fuel, app-nil, index-nil, index-fuel, index-step, index-empty, idx-advance, idx-room)

@@ -17,7 +17,7 @@ same inputs, Rattle at O3 against Rust release builds
 | Whole request heads (line, fields, empty line), 120 inputs | 74.2 ns | httparse 157.8 ns | Rattle about 2.1× faster |
 | The same, before SIMD | 165.8 ns | httparse 158.8 ns | Rattle 4% slower |
 | Chunked bodies, 51 inputs | 42.0 ns | httparse `parse_chunk_size` loop 39.6 ns | Rattle 6% slower |
-| Routing, 25 routes, 200 requests | 270.9 ns | matchit 25.3 ns | Rattle about 11× slower |
+| Routing, 25 routes, 200 requests | 65.3 ns | matchit 23.6 ns | Rattle about 2.8× slower |
 
 **What the proof costs at run time: close to nothing.** A proven function
 compiles to ordinary machine code; the contracts, invariants and lemmas
@@ -28,10 +28,11 @@ algorithms, not from the proofs:
   httparse does without SIMD. Once it skipped header values 16 bytes at a
   time (`crates/headers`, `vchar_run`), it became twice as fast, and that
   step is proven too (`crates/headers/proofs/Fast.antt`).
-- The router is slow because of its design: it reads a text table line by
-  line for every request, while matchit walks a radix tree built once. The
-  proven SIMD search for line ends took it from 349 ns to 271 ns; a proven
-  tree or index is what would close the rest of the gap.
+- The router was slow because of its design: it read a text table line by
+  line for every request, while matchit walks a radix tree built once. A
+  proven SIMD search for line ends took it from 349 ns to 271 ns, and a
+  proven index built once (which skips routes with the wrong number of
+  `/`) to 65 ns; a proven tree is what would close the rest of the gap.
 
 **What the proof costs in design: real, and visible in the code.**
 
@@ -112,8 +113,8 @@ What a real engine still needs, roughly in order:
    raw `epoll`, all with `io` contracts), so this can move into proven code
    step by step, starting with "a response is only written for a complete
    request".
-2. **A faster router.** A route tree or an index compiled once, proven
-   equal to the current spec, so that routing does not grow with the table.
+2. **A faster router.** The proven index made routing 4 times faster; a
+   proven tree would make it independent of the table's size.
 3. **The rest of HTTP/1.1.** The `Connection` field, `Expect: 100-continue`,
    responses (headers and chunked encoding on the way out), and limits that
    a deployment can set.
