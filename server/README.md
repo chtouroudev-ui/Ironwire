@@ -17,7 +17,7 @@ is not.
 | Chunked data | `body::chunk_size` | yes |
 | Keep the connection open? (`Connection: close`, `keep-alive`, HTTP/1.0) | `connection::persistent` | yes |
 | Status line, header fields, `Content-Length`, numbers in bodies | `response::push_status`, `push_field`, `push_content_length`, `push_decimal` | yes: no CR or LF can get into a field, and lengths read back as written |
-| The handlers, and which response they choose | `server/src/main.rt` | no |
+| The handlers, and which response they choose | `server/src/app.rt`, written against `crates/ironwire` | no |
 
 ## Behaviour
 
@@ -38,6 +38,23 @@ is not.
   answer (with `Connection: close`); HTTP/1.1 stays open otherwise;
   HTTP/1.0 stays open only with `keep-alive`, and is then answered with
   `Connection: keep-alive`.
+
+## Writing an application
+
+The application is `src/app.rt`, and it uses nothing but the handler API
+of `crates/ironwire`:
+
+- `ROUTES`: one route per line, such as `GET /users/:id`.
+- `handle(req: &Request) -> Response`: `req.route` is the line that
+  matched; `req.param(k)`, `req.param_number(k)`, `req.query(key)`,
+  `req.query_decoded_len(key)` and `req.body` give the rest.
+- `Response::text`, `json`, `bytes`, `bad_request`, `new(code, reason,
+  type, body)`, and `header(name, value)`, which refuses a name or value
+  that could inject a field.
+
+Unknown paths get 404 and known paths with another method 405 before the
+application is called. To write another application, change `app.rt`
+and nothing else.
 
 ## Demo routes
 

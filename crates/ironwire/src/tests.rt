@@ -1,0 +1,66 @@
+use super::*;
+
+fn check(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+fn same(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    for (x, y) in a.iter().zip(b.iter()) {
+        if x != y {
+            return false;
+        }
+    }
+    true
+}
+
+#[test]
+fn reads_parameters_and_queries() {
+    let r = Request {
+        route: 2,
+        pattern: b"/users/:id/posts/:post",
+        method: b"GET",
+        path: b"/users/42/posts/abc",
+        query: b"q=a%20b&x=1",
+        body: b"",
+    };
+    match r.param(0) {
+        Some(p) => check(same(p, b"42")),
+        None => abort(),
+    }
+    match r.param_number(0) {
+        Some(n) => check(n == 42),
+        None => abort(),
+    }
+    check(r.param_number(1).is_none());
+    check(r.param(2).is_none());
+    match r.query(b"x") {
+        Some(v) => check(same(v, b"1")),
+        None => abort(),
+    }
+    match r.query_decoded_len(b"q") {
+        Some(n) => check(n == 3),
+        None => abort(),
+    }
+    check(r.query(b"y").is_none());
+}
+
+#[test]
+fn writes_responses() {
+    let mut out: Vec<u8> = Vec::new();
+    let mut r = Response::text(b"hi");
+    check(r.header(b"X-Id", b"7"));
+    check(!r.header(b"X-Bad", b"a\r\nSet-Cookie: x=1"));
+    write(&mut out, &r, false, false);
+    check(same(&out, b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nX-Id: 7\r\n\r\nhi"));
+    out.clear();
+    write(&mut out, &Response::not_found(), true, false);
+    check(same(&out, b"HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 10\r\nConnection: close\r\n\r\nnot found\n"));
+    out.clear();
+    write(&mut out, &Response::new(200, b"OK", b"text/plain\r\nX: y", b"z"), false, true);
+    check(same(&out, b"HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n"));
+}

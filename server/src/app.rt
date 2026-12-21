@@ -1,0 +1,50 @@
+//! The demo application. It is written only against the handler API of
+//! `crates/ironwire` (`Request`, `Response`): to write another application,
+//! change this file and nothing else in the server.
+
+use ironwire::{Request, Response};
+use response::push_decimal;
+
+/// The routes, one per line, in the format of `router::dispatch`. A
+/// handler sees the line number of the route that matched as
+/// `req.route`.
+pub const ROUTES: &[u8] = b"GET /\nGET /health\nGET /users/:id\nPOST /echo\nGET /search";
+
+fn push(out: &mut Vec<u8>, bytes: &[u8]) {
+    for &b in bytes {
+        out.push(b);
+    }
+}
+
+/// Answers a request whose route matched. Unknown paths (404) and known
+/// paths with another method (405) never reach it.
+pub fn handle(req: &Request) -> Response {
+    match req.route {
+        0 => Response::text(b"Ironwire: HTTP parsing and routing proven in Rattle.\n"),
+        1 => Response::text(b"ok\n"),
+        2 => match req.param_number(0) {
+            Some(n) => {
+                let mut json = Vec::new();
+                push(&mut json, b"{\"id\":");
+                push_decimal(&mut json, n);
+                push(&mut json, b"}\n");
+                Response::json(&json)
+            }
+            None => Response::bad_request(b"the id is not a number\n"),
+        },
+        3 => Response::bytes(req.body),
+        _ => match req.query(b"q") {
+            Some(_) => match req.query_decoded_len(b"q") {
+                Some(n) => {
+                    let mut text = Vec::new();
+                    push(&mut text, b"q decodes to ");
+                    push_decimal(&mut text, n);
+                    push(&mut text, b" bytes\n");
+                    Response::text(&text)
+                }
+                None => Response::bad_request(b"bad percent-encoding in q\n"),
+            },
+            None => Response::bad_request(b"missing q\n"),
+        },
+    }
+}
