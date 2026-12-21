@@ -5,6 +5,8 @@
 #[cfg(test)]
 mod tests;
 
+use core::simd::prelude::*;
+
 /// Whether `buf` starts with the byte `b`.
 #[total]
 pub fn starts_with(buf: &[u8], b: u8) -> bool
@@ -157,9 +159,10 @@ pub fn param(pattern: &[u8], path: &[u8], k: usize) -> Param
     Param::Missing
 }
 
-/// The number of bytes before the first `stop` in `buf`, or all of them.
+/// The number of bytes before the first `stop` in `buf`, or all of them,
+/// one byte at a time.
 #[total]
-pub fn until(buf: &[u8], stop: u8) -> usize
+pub fn until_bytes(buf: &[u8], stop: u8) -> usize
     ensures { result ≡ specs.until buf.now stop }
     ensures in_bounds { result ≤ length buf.now }
 {
@@ -171,6 +174,24 @@ pub fn until(buf: &[u8], stop: u8) -> usize
         i += 1;
     }
     i
+}
+
+/// The number of bytes before the first `stop` in `buf`, or all of them:
+/// 16 bytes at a time while 16 are left, then one at a time.
+#[total]
+pub fn until(buf: &[u8], stop: u8) -> usize
+    ensures { result ≡ specs.until buf.now stop }
+    ensures in_bounds { result ≤ length buf.now }
+{
+    let mut pos = 0;
+    while pos + 16 <= buf.len() {
+        let lanes = u8x16::from_slice(&buf[pos..]);
+        match lanes.simd_eq(u8x16::splat(stop)).first_set() {
+            Some(k) => return pos + k,
+            None => pos += 16,
+        }
+    }
+    pos + until_bytes(&buf[pos..], stop)
 }
 
 /// How many bytes the first line of `buf` takes, with its LF if it has one.

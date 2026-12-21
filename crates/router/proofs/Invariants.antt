@@ -1,9 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.router.crate.given use seg_len-given, same-given, match_route-given, param-given, until-given, dispatch-given, parse_number-given, check_value-given, query_value-given
+from Rattle.router.crate.given use seg_len-given, same-given, match_route-given, param-given, until_bytes-given, until-given, dispatch-given, parse_number-given, check_value-given, query_value-given
 use Rattle.router.specs as specs
-from RattleGenerated.Prelude use drop, length, ℕ, ◌+◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use drop, length, ℕ, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
 
 -- `i` bytes of the segment were read, none of them `/`.
 abbrev pub seg_len {𝓁} : seg_len-given {𝓁, _}
@@ -48,11 +48,20 @@ param = record {
 }
 
 -- `i` bytes were read, none of them `stop`.
-abbrev pub until {𝓁} : until-given {𝓁, _}
-until = record {
+abbrev pub until_bytes {𝓁} : until_bytes-given {𝓁, _}
+until_bytes = record {
   loop-b = λ now.
     (now.i + specs.until now.b-iterator now.stop ≡ specs.until now.buf.now now.stop)
     × (now.i + length now.b-iterator ≡ length now.buf.now);
+}
+
+-- The 16-byte groups before `pos` hold no `stop`.
+abbrev pub until {𝓁} : until-given {𝓁, _}
+until = record {
+  loop-pos = λ now.
+    (now.pos + specs.until (drop now.pos now.buf.now) now.stop ≡ specs.until now.buf.now now.stop)
+    × (now.pos ≤ length now.buf.now);
+  loop-pos-measure = λ now. length now.buf - now.pos;
 }
 
 -- The spec goes on from line `idx`, at byte `pos` of the table.
