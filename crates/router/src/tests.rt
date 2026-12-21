@@ -197,3 +197,15 @@ fn finds_query_values() {
     check(value(b"a=1&", b"a", b"1"));
     check(matches!(query_value(b"x=1&a=22", b"a"), Query::At(6, 2)));
 }
+
+#[test]
+fn finds_a_stop_byte_sixteen_at_a_time() {
+    check(until(b"", b'\n') == 0);
+    check(until(b"abcdefghijklmno\n", b'\n') == 15);
+    check(until(b"abcdefghijklmnop\n", b'\n') == 16);
+    check(until(b"abcdefghijklmnopq\n", b'\n') == 17);
+    check(until(b"abcdefghijklmnopqrstuvwxyzabcdefghijklmn", b'\n') == 40);
+    check(until(b"ab\ncdefghijklmnopqrstuvwxyz", b'\n') == 2);
+    check(until(b"abcdefghijklmnopqrstuvwxyzabcdef\nx", b'\n') == 32);
+    check(until_bytes(b"abcdefghijklmnopq\n", b'\n') == 17);
+}

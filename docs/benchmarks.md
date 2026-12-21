@@ -180,6 +180,14 @@ only. A proven tree (or a table compiled once into an index) is work for
 phase 6; for a table of 25 routes, 0.35 µs per request is still small next
 to a network round trip.
 
+**After SIMD (phase 6).** `until`, which finds the end of each line, now
+compares 16 bytes at a time (`Simd<u8, 16>`, proven in
+`crates/router/proofs/Fast.antt` to give exactly `specs.until`). Same
+command: Rattle `dispatch` 270.9 ns (p99 304.4 ns), matchit 25.3 ns (p99
+26.6 ns). That is 22% faster, still about 11 times slower than matchit: the
+time goes into reading every line, which only an index built once can
+avoid. Raw data: [`benchmarks/2026-12-21-route-simd/`](benchmarks/2026-12-21-route-simd/).
+
 ### Caveats
 
 - **Not the same rule for methods**, and the two answered one request in

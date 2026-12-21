@@ -1,0 +1,65 @@
+-- The laws behind the 16-byte search of `until`: the lanes of the mask find
+-- exactly where the first `stop` is.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Some, [], cond, drop, eqb, false, length, take, true, ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌∷◌, ◌≡◌, refl
+from native.List use replicate
+from std.List use zip_with
+from Rattle.core.specs.Numbers.Simd use any, leading_unset
+from Rattle.router.specs use until
+
+-- The lanes of the mask, for the first `k` bytes.
+abbrev lanes : ℕ → List ℕ → ℕ → List Bool
+lanes k ys stop = zip_with eqb (take k ys) (replicate k stop)
+
+lanes-zero : (ys : List ℕ) (stop : ℕ) → lanes zero ys stop ≡ []
+unfolding replicate zip_with
+lanes-zero ys stop = refl
+
+lanes-suc : (k y : ℕ) (ys : List ℕ) (stop : ℕ) → lanes (suc k) (y ∷ ys) stop ≡ eqb y stop ∷ lanes k ys stop
+unfolding replicate zip_with
+lanes-suc k y ys stop = refl
+
+some-at : (k : ℕ) (ys : List ℕ) (stop : ℕ) → k ≤ length ys → any (lanes k ys stop) ≡ true
+  → leading_unset (lanes k ys stop) ≡ until ys stop
+some-at zero ys stop h a = absurd (cc (rw (lanes-zero ys stop) at a))
+some-at (suc k) [] stop h a = absurd (omega h)
+some-at (suc k) (y ∷ ys) stop h a = step (eqb y stop) refl (some-at k ys stop (omega h))
+  where
+    step : (b : Bool) → eqb y stop ≡ b
+      → (any (lanes k ys stop) ≡ true → leading_unset (lanes k ys stop) ≡ until ys stop)
+      → leading_unset (lanes (suc k) (y ∷ ys) stop) ≡ until (y ∷ ys) stop
+    step true e ih = rw (lanes-suc k y ys stop, e) refl
+    step false e ih = rw (lanes-suc k y ys stop, e, ih (rw (lanes-suc k y ys stop, e) at a)) refl
+
+none-at : (k : ℕ) (ys : List ℕ) (stop : ℕ) → k ≤ length ys → any (lanes k ys stop) ≡ false
+  → until ys stop ≡ k + until (drop k ys) stop
+none-at zero ys stop h a = omega
+none-at (suc k) [] stop h a = absurd (omega h)
+none-at (suc k) (y ∷ ys) stop h a = step (eqb y stop) refl (none-at k ys stop (omega h))
+  where
+    step : (b : Bool) → eqb y stop ≡ b
+      → (any (lanes k ys stop) ≡ false → until ys stop ≡ k + until (drop k ys) stop)
+      → until (y ∷ ys) stop ≡ suc k + until (drop (suc k) (y ∷ ys)) stop
+    step true e ih = absurd (cc (rw (lanes-suc k y ys stop, e) at a))
+    step false e ih = rw e (omega (ih (rw (lanes-suc k y ys stop, e) at a)))
+
+-- What `first_set` says about a group of 16 bytes.
+pub group-some : (ys : List ℕ) (stop k : ℕ) → 16 ≤ length ys
+  → cond (any (lanes 16 ys stop)) (Some (leading_unset (lanes 16 ys stop))) None ≡ Some k
+  → k ≡ until ys stop
+group-some ys stop k h e = step (any (lanes 16 ys stop)) refl
+  where
+    step : (b : Bool) → any (lanes 16 ys stop) ≡ b → k ≡ until ys stop
+    step true a = grind (some-at 16 ys stop h a, rw a at e)
+    step false a = absurd (cc (rw a at e))
+
+pub group-none : (ys : List ℕ) (stop : ℕ) → 16 ≤ length ys
+  → cond (any (lanes 16 ys stop)) (Some (leading_unset (lanes 16 ys stop))) None ≡ None
+  → until ys stop ≡ 16 + until (drop 16 ys) stop
+group-none ys stop h e = step (any (lanes 16 ys stop)) refl
+  where
+    step : (b : Bool) → any (lanes 16 ys stop) ≡ b → until ys stop ≡ 16 + until (drop 16 ys) stop
+    step true a = absurd (cc (rw a at e))
+    step false a = none-at 16 ys stop h a

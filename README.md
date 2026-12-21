@@ -116,9 +116,10 @@ parser is faster, but httparse does more work there, so that comparison
 says little. Method, raw numbers and every caveat:
 [docs/benchmarks.md](docs/benchmarks.md). On chunked bodies, the proven
 decoder takes about 42 ns per body and a loop over httparse's
-`parse_chunk_size` about 40 ns (6% slower). The proven router is about 15
-times slower than matchit (0.35 µs against 0.024 µs per request on 25
-routes), as it reads its table line by line. The experimental server answers
+`parse_chunk_size` about 40 ns (6% slower). The proven router is about 11
+times slower than matchit (0.27 µs against 0.025 µs per request on 25
+routes), as it reads its table line by line; it finds line ends 16 bytes at
+a time (SIMD, proven), which took it from 0.35 µs. The experimental server answers
 about 700,000 to 1,000,000 small requests per second on loopback, with the
 load generator on the same machine. Run
 `scripts/bench.sh ROUNDS MODE` with `head`, `chunked` or `route` to
