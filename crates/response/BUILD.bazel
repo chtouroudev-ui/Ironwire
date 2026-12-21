@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# Phase 7: writing HTTP/1.1 responses.
+rattle_library(
+    name = "response",
+    deps = [
+        "//crates/headers",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "tests",
+    size = "small",
+    crate = ":response",
+)

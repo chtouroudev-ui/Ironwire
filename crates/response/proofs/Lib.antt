@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.response.crate.proofs.Push use app-nil, field-bytes, snoc-app
+
+pub mod Push
+pub mod Roundtrip
+
+pub ruleset default_tactic = (auto, drop_next, app-nil, snoc-app, field-bytes)

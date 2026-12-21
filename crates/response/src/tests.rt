@@ -1,0 +1,59 @@
+use super::*;
+
+fn check(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+fn same(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[test]
+fn writes_fields() {
+    let mut out: Vec<u8> = Vec::new();
+    check(push_field(&mut out, b"Content-Type", b"text/plain"));
+    check(push_field(&mut out, b"X-Empty", b""));
+    check(push_field(&mut out, b"X-Inner", b"a b\tc"));
+    check(same(&out, b"Content-Type: text/plain\r\nX-Empty: \r\nX-Inner: a b\tc\r\n"));
+}
+
+#[test]
+fn refuses_fields_that_would_not_read_back() {
+    let mut out: Vec<u8> = Vec::new();
+    check(!push_field(&mut out, b"", b"x"));
+    check(!push_field(&mut out, b"Bad Name", b"x"));
+    check(!push_field(&mut out, b"Bad:Name", b"x"));
+    check(!push_field(&mut out, b"X", b"a\r\nSet-Cookie: evil=1"));
+    check(!push_field(&mut out, b"X", b"a\nb"));
+    check(!push_field(&mut out, b"X", b"a\x00b"));
+    check(!push_field(&mut out, b"X", b"a\x7fb"));
+    check(!push_field(&mut out, b"X", b" leading"));
+    check(!push_field(&mut out, b"X", b"trailing\t"));
+    check(out.len() == 0);
+}
+
+#[test]
+fn reads_back_what_it_writes() {
+    let mut out: Vec<u8> = Vec::new();
+    check(push_field(&mut out, b"Server", b"ironwire 0.7"));
+    match headers::parse_field(&out) {
+        headers::Field::Complete(m, s, v, e) => {
+            check(same(&out[..m], b"Server"));
+            check(same(&out[s..s + v], b"ironwire 0.7"));
+            check(e == out.len());
+        }
+        _ => abort(),
+    }
+}

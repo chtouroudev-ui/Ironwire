@@ -1,0 +1,29 @@
+-- How the bytes pushed one by one add up to the field line of the spec.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, [], ℕ, ◌++◌, ◌∷◌, ◌≡◌, refl
+
+pub app-nil : (o : List ℕ) → o ++ [] ≡ o
+app-nil [] = refl
+app-nil (x ∷ xs) = rw (app-nil xs) refl
+
+-- Pushing one byte, then the rest.
+pub snoc-app : (o : List ℕ) (b : ℕ) (rest : List ℕ) → (o ++ (b ∷ [])) ++ rest ≡ o ++ (b ∷ rest)
+snoc-app [] b rest = refl
+snoc-app (x ∷ xs) b rest = rw (snoc-app xs b rest) refl
+
+fb-v : (v : List ℕ) → (v ++ (13 ∷ [])) ++ (10 ∷ []) ≡ v ++ (13 ∷ 10 ∷ [])
+fb-v [] = refl
+fb-v (x ∷ xs) = rw (fb-v xs) refl
+
+fb-n : (n v : List ℕ)
+  → ((((n ++ (58 ∷ [])) ++ (32 ∷ [])) ++ v) ++ (13 ∷ [])) ++ (10 ∷ []) ≡ n ++ (58 ∷ 32 ∷ (v ++ (13 ∷ 10 ∷ [])))
+fb-n [] v = rw (fb-v v) refl
+fb-n (x ∷ xs) v = rw (fb-n xs v) refl
+
+-- The six pushes of `push_field` write the field line.
+pub field-bytes : (o n v : List ℕ)
+  → (((((o ++ n) ++ (58 ∷ [])) ++ (32 ∷ [])) ++ v) ++ (13 ∷ [])) ++ (10 ∷ [])
+    ≡ o ++ (n ++ (58 ∷ 32 ∷ (v ++ (13 ∷ 10 ∷ []))))
+field-bytes [] n v = fb-n n v
+field-bytes (x ∷ xs) n v = rw (field-bytes xs n v) refl

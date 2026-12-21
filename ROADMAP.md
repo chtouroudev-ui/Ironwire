@@ -216,7 +216,9 @@ up to date as each phase lands.
 
 ### Phase 7: responses and the handler API
 
-- **Response encoding, proven:** status line, header fields (names and
+- **Response encoding, proven:** started: header fields are done
+  (`crates/response`, with the round-trip theorem against our own header
+  parser). Still to do: status line, header fields (names and
   values checked as for requests, so no header injection through CR or LF),
   `Content-Length`, and chunked encoding on the way out. Proven: the bytes
   written parse back, with our own request-side parsers' rules, to exactly
