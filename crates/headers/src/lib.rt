@@ -323,6 +323,6 @@ pub fn parse_block(buf: &[u8]) -> Block
                 Block::Partial
             }
         }
-        other => other,
+        other => other, // catch-all: every other answer passes through
     }
 }
