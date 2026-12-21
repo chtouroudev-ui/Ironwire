@@ -6,6 +6,9 @@
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod corpus;
+
 use headers::{parse_block, Block, BlockError};
 use request_line::{parse_request_line, Line, Reason, Version};
 

@@ -15,3 +15,7 @@ against every file and checks that every strict prefix of each valid line
 Python reading of `docs/spec-request-line.md`, in the same script.
 
 Lines of 8 KiB and more are tested in `crates/request_line/src/tests.rt`.
+
+`heads/` holds whole request heads (request line, header block, empty
+line) in the same layout: 62 valid, 58 invalid, and `heads/expected.tsv`.
+`scripts/gen_heads.py` writes them and `crates/request/src/corpus.rt`.

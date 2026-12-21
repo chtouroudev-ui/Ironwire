@@ -1,0 +1,7 @@
+PATCH /users/7 HTTP/1.1
+Host: a
+X-Empty:
+X-Spaces:    
+X-Tab:	value	
+X-Inner: a  b	c
+

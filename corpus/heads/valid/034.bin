@@ -1,0 +1,5 @@
+HEAD /status HTTP/1.0
+Host: a
+Cookie: session=1234; theme=dark; lang=fr
+Cache-Control: no-cache
+

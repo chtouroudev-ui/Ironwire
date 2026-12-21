@@ -1,0 +1,6 @@
+CONNECT example.com:443 HTTP/1.1
+Host: api.example.com
+Content-Type: application/json
+Content-Length: 27
+Authorization: Bearer abc.def.ghi
+

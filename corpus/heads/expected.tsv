@@ -1,0 +1,121 @@
+# file	expected answer of parse_head
+valid/000.bin	complete 3 1 0 18
+valid/001.bin	complete 3 1 3 74
+valid/002.bin	complete 3 1 10 395
+valid/003.bin	complete 3 1 4 128
+valid/004.bin	complete 3 1 3 54
+valid/005.bin	complete 3 1 100 908
+valid/006.bin	complete 3 11 0 28
+valid/007.bin	complete 3 11 1 47
+valid/008.bin	complete 3 11 10 405
+valid/009.bin	complete 3 11 5 94
+valid/010.bin	complete 3 11 3 105
+valid/011.bin	complete 3 11 2 4047
+valid/012.bin	complete 4 13 0 31
+valid/013.bin	complete 4 13 3 87
+valid/014.bin	complete 4 13 10 408
+valid/015.bin	complete 4 13 4 141
+valid/016.bin	complete 4 13 3 67
+valid/017.bin	complete 4 13 100 921
+valid/018.bin	complete 3 17 0 34
+valid/019.bin	complete 3 17 1 53
+valid/020.bin	complete 3 17 10 411
+valid/021.bin	complete 3 17 5 100
+valid/022.bin	complete 3 17 3 111
+valid/023.bin	complete 3 17 2 4053
+valid/024.bin	complete 6 9 0 29
+valid/025.bin	complete 6 9 3 85
+valid/026.bin	complete 6 9 10 406
+valid/027.bin	complete 6 9 4 139
+valid/028.bin	complete 6 9 3 65
+valid/029.bin	complete 6 9 100 919
+valid/030.bin	complete 4 7 0 25
+valid/031.bin	complete 4 7 1 44
+valid/032.bin	complete 4 7 10 402
+valid/033.bin	complete 4 7 5 91
+valid/034.bin	complete 4 7 3 102
+valid/035.bin	complete 4 7 2 4044
+valid/036.bin	complete 7 1 0 22
+valid/037.bin	complete 7 1 3 78
+valid/038.bin	complete 7 1 10 399
+valid/039.bin	complete 7 1 4 132
+valid/040.bin	complete 7 1 3 58
+valid/041.bin	complete 7 1 100 912
+valid/042.bin	complete 3 23 0 40
+valid/043.bin	complete 3 23 1 59
+valid/044.bin	complete 3 23 10 417
+valid/045.bin	complete 3 23 5 106
+valid/046.bin	complete 3 23 3 117
+valid/047.bin	complete 3 23 2 4059
+valid/048.bin	complete 7 15 0 36
+valid/049.bin	complete 7 15 3 92
+valid/050.bin	complete 7 15 10 413
+valid/051.bin	complete 7 15 4 146
+valid/052.bin	complete 7 15 3 72
+valid/053.bin	complete 7 15 100 926
+valid/054.bin	complete 5 8 0 27
+valid/055.bin	complete 5 8 1 46
+valid/056.bin	complete 5 8 10 404
+valid/057.bin	complete 5 8 5 93
+valid/058.bin	complete 5 8 3 104
+valid/059.bin	complete 5 8 2 4046
+valid/060.bin	complete 4 2 1 39
+valid/061.bin	complete 3 1 1 27
+invalid/000.bin	BadHeaders
+invalid/001.bin	BadHeaders
+invalid/002.bin	BadHeaders
+invalid/003.bin	BadHeaders
+invalid/004.bin	BadHeaders
+invalid/005.bin	BadHeaders
+invalid/006.bin	BadHeaders
+invalid/007.bin	BadHeaders
+invalid/008.bin	BadHeaders
+invalid/009.bin	BadHeaders
+invalid/010.bin	BadHeaders
+invalid/011.bin	BadHeaders
+invalid/012.bin	BadHeaders
+invalid/013.bin	BadHeaders
+invalid/014.bin	BadHeaders
+invalid/015.bin	BadHeaders
+invalid/016.bin	BadHeaders
+invalid/017.bin	BadHeaders
+invalid/018.bin	BadHeaders
+invalid/019.bin	BadHeaders
+invalid/020.bin	BadHeaders
+invalid/021.bin	BadHeaders
+invalid/022.bin	BadHeaders
+invalid/023.bin	BadHeaders
+invalid/024.bin	BadHeaders
+invalid/025.bin	BadHeaders
+invalid/026.bin	BadHeaders
+invalid/027.bin	BadHeaders
+invalid/028.bin	BadHeaders
+invalid/029.bin	BadHeaders
+invalid/030.bin	BadHeaders
+invalid/031.bin	BadHeaders
+invalid/032.bin	BadHeaders
+invalid/033.bin	BadHeaders
+invalid/034.bin	BadHeaders
+invalid/035.bin	BadHeaders
+invalid/036.bin	BadHeaders
+invalid/037.bin	BadHeaders
+invalid/038.bin	BadHeaders
+invalid/039.bin	BadHeaders
+invalid/040.bin	BadHeaders
+invalid/041.bin	BadHeaders
+invalid/042.bin	BadHeaders
+invalid/043.bin	BadHeaders
+invalid/044.bin	BadHeaders
+invalid/045.bin	BadHeaders
+invalid/046.bin	BadHeaders
+invalid/047.bin	BadHeaders
+invalid/048.bin	BadHeaders
+invalid/049.bin	BadHeaders
+invalid/050.bin	BadHeaders
+invalid/051.bin	BadHeaders
+invalid/052.bin	BadHeaders
+invalid/053.bin	BadLine
+invalid/054.bin	BadLine
+invalid/055.bin	BadLine
+invalid/056.bin	BadLine
+invalid/057.bin	BadLine
