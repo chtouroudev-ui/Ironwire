@@ -14,7 +14,7 @@ added axiom.
 
 | Module | Proven | Only tested | Assumed |
 |---|---|---|---|
-| `request_line` | every public function, `parse_request_line` included, is total (always terminates, never panics) and returns exactly the matching function of `specs`; a `Complete(m, t, v)` line is proven to fit in the buffer (`m + t + 12 ≤ length buf`); an answer other than `Partial` is proven to stay the same whatever bytes are appended (`proofs/Stable.antt`) | 72 example inputs, including lines of 8191, 8192 and 8193 bytes, in `src/tests.rt` | the spec matches RFC 9112 sections 2.2, 2.3 and 3, and RFC 9110 section 5.6.2 (see `docs/spec-request-line.md`) |
+| `request_line` | every public function, `parse_request_line` included, is total (always terminates, never panics) and returns exactly the matching function of `specs`; a `Complete(m, t, v)` line is proven to fit in the buffer (`m + t + 12 ≤ length buf`); an answer other than `Partial` is proven to stay the same whatever bytes are appended (`proofs/Stable.antt`) | 72 example inputs in `src/tests.rt` (including lines of 8191, 8192 and 8193 bytes), and the 205 files of `corpus/` with every strict prefix of the valid ones, in `src/corpus.rt` | the spec matches RFC 9112 sections 2.2, 2.3 and 3, and RFC 9110 section 5.6.2 (see `docs/spec-request-line.md`) |
 
 For `request_line`, roadmap contract 4 is proven only without the length
 limit (`proofs/Partial.antt`): a `Partial` buffer is the start of a line

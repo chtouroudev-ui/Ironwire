@@ -8,6 +8,9 @@
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod corpus;
+
 /// Whether `b` is a `tchar`, a byte allowed in a method token.
 #[total]
 pub fn is_tchar(b: u8) -> bool
