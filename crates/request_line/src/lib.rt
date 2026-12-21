@@ -1,4 +1,49 @@
 // The HTTP/1.1 request-line parser (milestone 1).
 //
-// Empty for now: this crate only checks that the Bazel setup can build and
-// verify a Rattle library. See docs/spec-request-line.md for what it will do.
+// This first piece reads the method: one or more `tchar` (RFC 9110,
+// section 5.6.2) followed by a single space (RFC 9112, section 3).
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+/// Whether `b` is a `tchar`, a byte allowed in a method token.
+#[total]
+pub fn is_tchar(b: u8) -> bool
+    ensures { result ≡ specs.is_tchar b }
+{
+    (b >= b'0' && b <= b'9')
+        || (b >= b'A' && b <= b'Z')
+        || (b >= b'a' && b <= b'z')
+        || matches!(b, b'!' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*' | b'+' | b'-' | b'.' | b'^' | b'_' | b'`' | b'|' | b'~')
+}
+
+/// What the start of a buffer says about the method.
+#[derive(Copy, Clone, Drop)]
+pub enum Method {
+    /// The method is `buf[..n]`, and `buf[n]` is the space after it.
+    Complete(usize),
+    /// Every byte so far is a `tchar`: more bytes are needed.
+    Partial,
+    /// No more bytes can make this a valid method.
+    Invalid,
+}
+
+/// Reads the method at the start of `buf`.
+#[total]
+pub fn parse_method(buf: &[u8]) -> Method
+    ensures { result ≡ specs.parse_method buf.now }
+{
+    let mut n = 0;
+    for &b in buf {
+        if is_tchar(b) {
+            n += 1;
+        } else if b == b' ' && n > 0 {
+            return Method::Complete(n);
+        } else {
+            return Method::Invalid;
+        }
+    }
+    Method::Partial
+}

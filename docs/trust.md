@@ -6,13 +6,19 @@ README disagree, treat the weaker claim as true and open an issue.
 
 ## Current state
 
-No module exists yet, so **nothing is proven and nothing is tested**.
+Only the method part of `request_line` exists. `bazel build
+//crates/request_line` checks its proofs with no admitted proof and no
+added axiom.
 
 ## Per-module status
 
 | Module | Proven | Only tested | Assumed |
 |---|---|---|---|
-| `request_line` | nothing yet | nothing yet | see below |
+| `request_line` | `is_tchar` and `parse_method` are total (always terminate, never panic) and return exactly `specs.is_tchar` and `specs.parse_method` | 15 example inputs in `src/tests.rt` | the spec matches RFC 9112 section 3 and RFC 9110 section 5.6.2 (see `docs/spec-request-line.md`) |
+
+Not proven yet for `request_line`: that an `Invalid` method stays invalid
+whatever bytes follow, and anything about the target, version, line ending
+or length limit.
 
 ## What a Rattle proof gives (when it exists)
 

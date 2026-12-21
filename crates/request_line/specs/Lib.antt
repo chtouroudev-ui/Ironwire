@@ -1,0 +1,30 @@
+-- The specification of the HTTP/1.1 request line (RFC 9112, section 3).
+-- docs/spec-request-line.md explains it in plain English.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, eqb, false, leb, ltb, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌
+from Rattle.request_line.types use Method, Complete, Invalid, Partial
+
+-- tchar (RFC 9110, section 5.6.2):
+--   "!" / "#" / "$" / "%" / "&" / "'" / "*" / "+" / "-" / "." /
+--   "^" / "_" / "`" / "|" / "~" / DIGIT / ALPHA
+abbrev pub is_tchar : ℕ → Bool
+is_tchar c =
+  (leb 48 c && leb c 57)          -- 0-9
+  || (leb 65 c && leb c 90)       -- A-Z
+  || (leb 97 c && leb c 122)      -- a-z
+  || eqb c 33 || eqb c 35 || eqb c 36 || eqb c 37 || eqb c 38   -- ! # $ % &
+  || eqb c 39 || eqb c 42 || eqb c 43 || eqb c 45 || eqb c 46   -- ' * + - .
+  || eqb c 94 || eqb c 95 || eqb c 96 || eqb c 124 || eqb c 126 -- ^ _ ` | ~
+
+-- method = token = 1*tchar, then SP (RFC 9112, section 3).
+-- `n` counts the tchar bytes already read.
+abbrev pub method_from : ℕ → List ℕ → Method
+method_from _ [] = Partial
+method_from n (c ∷ rest) =
+  cond (is_tchar c) (method_from (suc n) rest)
+    (cond (eqb c 32 && ltb 0 n) (Complete n) Invalid)
+
+abbrev pub parse_method : List ℕ → Method
+parse_method buf = method_from 0 buf
