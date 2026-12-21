@@ -53,7 +53,44 @@ at the segments after that parameter, so it is meant to be called once
 | `/users/:id` | `/users/` | `NoMatch` |
 | `/users/:id` | `/users/42/posts` | `NoMatch` |
 
+## A route table (done)
+
+A table is text, one route per line: the method, one space, the pattern.
+
+    GET /
+    GET /users
+    POST /users
+    GET /users/:id
+    DELETE /users/:id
+    GET /users/:id/posts/:post
+
+`dispatch(table, method, path)` reads the lines in order and returns:
+
+- `Found(i, s, v)` for the first route whose pattern matches the path and
+  whose method is the request's: route number `i` (from 0), with its
+  pattern at `table[s..s + v]`, ready for `param`;
+- `MethodNotAllowed` when no route matched with this method but at least
+  one matched the path (a server answers 405);
+- `NotFound` when no route matched the path (404).
+
+It is proven total, equal to the spec (`specs.dispatch`), and in bounds
+(`s + v ≤ length table`).
+
+### Choices
+
+- **Text, not a list of records.** A table written as text in the program
+  (`b"GET /\nGET /users\n..."`) needs no allocation and no new type, and
+  the proof reads it the way it reads a request. The route number says
+  which handler to call.
+- **First match wins.** Order the table from the most specific route to
+  the least: put `GET /users/me` before `GET /users/:id`.
+- **Methods are compared byte for byte**, as RFC 9110 says they are case
+  sensitive: `get` is not `GET`.
+- A line with no space, an empty line, and anything after a second space
+  are not special: the first two are never a route, and the pattern is all
+  that follows the first space.
+- Lines end with LF; the last one may end the text without it.
+
 ## Still to come
 
-- A route table: the first route whose method and pattern match.
 - Validation of parameters (numbers, percent-decoding) and the query string.

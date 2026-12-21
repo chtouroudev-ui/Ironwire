@@ -156,3 +156,91 @@ pub fn param(pattern: &[u8], path: &[u8], k: usize) -> Param
     }
     Param::Missing
 }
+
+/// The number of bytes before the first `stop` in `buf`, or all of them.
+#[total]
+pub fn until(buf: &[u8], stop: u8) -> usize
+    ensures { result ≡ specs.until buf.now stop }
+    ensures in_bounds { result ≤ length buf.now }
+{
+    let mut i = 0;
+    for &b in buf {
+        if b == stop {
+            return i;
+        }
+        i += 1;
+    }
+    i
+}
+
+/// How many bytes the first line of `buf` takes, with its LF if it has one.
+#[total]
+pub fn next(buf: &[u8]) -> usize
+    ensures { result ≡ specs.next buf.now }
+    ensures in_bounds { result ≤ length buf.now }
+    ensures moves { 1 ≤ length buf.now → 1 ≤ result }
+{
+    let l = until(buf, b'\n');
+    if l < buf.len() {
+        l + 1
+    } else {
+        l
+    }
+}
+
+/// Which route of a table a request goes to.
+#[derive(Copy, Clone, Drop)]
+pub enum Dispatch {
+    /// `Found(i, s, v)`: route number `i` (from 0), whose pattern is
+    /// `table[s..s + v]`, to pass to `param`.
+    Found(usize, usize, usize),
+    /// Some route matches the path, but none with this method (405).
+    MethodNotAllowed,
+    /// No route matches the path (404).
+    NotFound,
+}
+
+/// Picks the route of `method` and `path` in `table`. The table is text,
+/// one route per line: the method, one space, the pattern, such as
+/// `GET /users/:id`. Lines end with LF (the last may not). The first route
+/// whose pattern matches the path and whose method is the request's wins.
+#[total]
+pub fn dispatch(table: &[u8], method: &[u8], path: &[u8]) -> Dispatch
+    ensures { result ≡ specs.dispatch table.now method.now path.now }
+    ensures in_bounds { (i s v : ℕ) → result ≡ types.Dispatch.Found i s v → s + v ≤ length table.now }
+{
+    let mut left = table.len() + 1;
+    let mut idx = 0;
+    let mut seen = false;
+    let mut pos = 0;
+    while left > 0 {
+        let rest = &table[pos..];
+        if rest.len() == 0 {
+            if seen {
+                return Dispatch::MethodNotAllowed;
+            }
+            return Dispatch::NotFound;
+        }
+        let l = until(rest, b'\n');
+        let line = &rest[..l];
+        let m = until(line, b' ');
+        if m < l {
+            match match_route(&line[m + 1..], path) {
+                Route::Match(_) => {
+                    if same(&line[..m], method) {
+                        return Dispatch::Found(idx, pos + m + 1, l - m - 1);
+                    }
+                    seen = true;
+                }
+                Route::NoMatch => {}
+            }
+        }
+        idx += 1;
+        pos += next(rest);
+        left -= 1;
+    }
+    if seen {
+        return Dispatch::MethodNotAllowed;
+    }
+    Dispatch::NotFound
+}
