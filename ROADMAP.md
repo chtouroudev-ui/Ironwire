@@ -258,11 +258,12 @@ up to date as each phase lands.
   (read, answer, close), with the rule "an answer is written only for a
   complete request, in order" and the limits (size, count, time).
 - **Configuration file:** done (`crates/config`, `server --config`):
-  address, mode and workers so far; limits and timeouts to come.
+  address, mode, workers, access log, idle time limit.
 - **Configuration:** a simple file format with a proven parser (address,
   workers, limits, timeouts, routes' files), checked at start.
 - **Access log:** done (`crates/accesslog`, `access_log = on`): escaped
-  fields, proven free of LF, CR and quotes; request IDs. Error logs to come.
+  fields, proven free of LF, CR and quotes; request IDs; refused requests
+  (400, 413) logged too.
 - **Logs:** an access log line per request and error logs, with values
   escaped (no log injection); request IDs.
 - **Graceful stop:** done (SIGTERM, SIGINT; `GET /ready` answers 503

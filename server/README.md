@@ -29,7 +29,8 @@ refuses to start (exit status 2) if a line is not of the format, if `mode`
 is not `threads` or `epoll`, or if `workers` is not a number. Keys:
 `address` (default `127.0.0.1:8080`), `mode` (default `threads`),
 `workers` (default 4, for `epoll`), `access_log` (`on` or `off`, default
-`off`). The arguments `server [ADDRESS]
+`off`), `idle_seconds` (1 to 3600, default 10: a connection without a
+byte for this long is closed). The arguments `server [ADDRESS]
 [threads | epoll WORKERS]` still work.
 
 ## Access log
@@ -43,8 +44,12 @@ The request ID (`w1-17-3`: worker 1, its 17th connection, its 4th request;
 `t` instead of `w` in `threads` mode), the method and the path, escaped
 by `crates/accesslog` (any byte that is not printable ASCII, and `"` and
 `\`, are written `\xHH`: proven to leave no LF, CR or quote), the status
-and the bytes of the answer. Lines are written once per batch of
-answers, not per request.
+and the bytes of the answer. A request refused before it could be read
+(400, 413) is logged too, with `-` for its method and path:
+
+    t0-2-0 - "-" 400 105
+
+Lines are written once per batch of answers, not per request.
 
 ## Stopping
 
