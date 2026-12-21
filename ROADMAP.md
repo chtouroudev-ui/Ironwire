@@ -76,3 +76,22 @@ the spec.
 with no admitted proof and no added axiom; all tests pass; measurements are
 published as they are, even if Rattle is slower. An honest "20% slower but
 proven" is a success for this project.
+
+## Milestone 2: HTTP headers (in progress)
+
+**Scope.** A new crate, `crates/headers`, reads the header section of an
+HTTP/1.1 request from an in-memory buffer (RFC 9112, section 5). The body is
+milestone 3.
+
+**Steps**, each deliverable and checkable on its own:
+
+1. One field line: name, `:`, value without the spaces around it, CRLF.
+   Proven total and equal to the spec. (Done.)
+2. The header block: field lines until the empty line, with a proven limit on
+   the number of fields and on the total size. A decided answer never changes
+   when more bytes arrive, as in milestone 1.
+3. A full request head: the request line from `request_line`, then the header
+   block. This is the gate of phase 2.
+4. Tests and corpus for headers, benchmark against httparse on whole request
+   heads (a fair comparison, unlike milestone 1).
+

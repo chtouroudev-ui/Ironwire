@@ -1,0 +1,171 @@
+// HTTP/1.1 header fields (milestone 2).
+//
+// field-line = field-name ":" OWS field-value OWS, then CRLF
+// (RFC 9112, section 5).
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+/// Whether `b` is a `tchar`, a byte allowed in a field name.
+#[total]
+pub fn is_tchar(b: u8) -> bool
+    ensures { result ≡ specs.is_tchar b }
+{
+    (b >= b'0' && b <= b'9')
+        || (b >= b'A' && b <= b'Z')
+        || (b >= b'a' && b <= b'z')
+        || matches!(b, b'!' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*' | b'+' | b'-' | b'.' | b'^' | b'_' | b'`' | b'|' | b'~')
+}
+
+/// What the start of a buffer says about a field name.
+#[derive(Copy, Clone, Drop)]
+pub enum Name {
+    /// The name is `buf[..n]`, and `buf[n]` is the `:` after it.
+    Complete(usize),
+    /// Every byte so far is a `tchar`: more bytes are needed.
+    Partial,
+    /// No more bytes can make this a valid name.
+    Invalid,
+}
+
+/// Reads the field name at the start of `buf`, up to its `:`.
+#[total]
+pub fn parse_name(buf: &[u8]) -> Name
+    ensures { result ≡ specs.parse_name buf.now }
+    ensures in_bounds { (n : ℕ) → result ≡ types.Name.Complete n → n < length buf.now }
+{
+    let mut n = 0;
+    for &b in buf {
+        if is_tchar(b) {
+            n += 1;
+        } else if b == b':' && n > 0 {
+            return Name::Complete(n);
+        } else {
+            return Name::Invalid;
+        }
+    }
+    Name::Partial
+}
+
+/// Whether `b` is optional whitespace: a space or a horizontal tab.
+#[total]
+pub fn is_ows(b: u8) -> bool
+    ensures { result ≡ specs.is_ows b }
+{
+    b == b' ' || b == b'\t'
+}
+
+/// The number of spaces and tabs at the start of `buf`.
+#[total]
+pub fn ows_len(buf: &[u8]) -> usize
+    ensures { result ≡ specs.ows_len buf.now }
+    ensures in_bounds { result ≤ length buf.now }
+{
+    let mut n = 0;
+    for &b in buf {
+        if !is_ows(b) {
+            return n;
+        }
+        n += 1;
+    }
+    n
+}
+
+/// Whether `b` may appear inside a field value: a visible ASCII character
+/// or any byte from 0x80 (obs-text).
+#[total]
+pub fn is_field_vchar(b: u8) -> bool
+    ensures { result ≡ specs.is_field_vchar b }
+{
+    (b >= 0x21 && b <= 0x7E) || b >= 0x80
+}
+
+/// What the start of a buffer says about a field value and its CRLF.
+#[derive(Copy, Clone, Drop)]
+pub enum Value {
+    /// `Complete(v, e)`: the value is `buf[..v]`, without trailing spaces
+    /// or tabs, and the CRLF ends at `buf[e - 1]`.
+    Complete(usize, usize),
+    /// More bytes are needed.
+    Partial,
+    /// A byte that no value may hold, or a CR not followed by LF.
+    Invalid,
+}
+
+/// Reads a field value and its CRLF at the start of `buf`, which is the
+/// first byte after the spaces that follow the `:`.
+#[total]
+pub fn parse_value(buf: &[u8]) -> Value
+    ensures { result ≡ specs.parse_value buf.now }
+    ensures in_bounds { (v e : ℕ) → result ≡ types.Value.Complete v e → (v + 2 ≤ e) × (e ≤ length buf.now) }
+{
+    let mut i = 0;
+    let mut last = 0;
+    let mut cr = false;
+    for &b in buf {
+        if cr {
+            if b == b'\n' {
+                return Value::Complete(last, i + 1);
+            }
+            return Value::Invalid;
+        }
+        if is_field_vchar(b) {
+            last = i + 1;
+        } else if is_ows(b) {
+        } else if b == b'\r' {
+            cr = true;
+        } else {
+            return Value::Invalid;
+        }
+        i += 1;
+    }
+    Value::Partial
+}
+
+/// Why a field line is invalid.
+#[derive(Copy, Clone, Drop)]
+pub enum FieldError {
+    /// The name is empty, holds a byte that is not a `tchar`, or is followed
+    /// by a space before the `:`.
+    BadName,
+    /// The value holds a control character, or a CR is not followed by LF.
+    BadValue,
+}
+
+/// What the start of a buffer says about one field line.
+#[derive(Copy, Clone, Drop)]
+pub enum Field {
+    /// `Complete(m, s, v, e)`: the name is `buf[..m]`, the value is
+    /// `buf[s..s + v]`, and the line, CRLF included, is `buf[..e]`.
+    Complete(usize, usize, usize, usize),
+    /// More bytes are needed.
+    Partial,
+    /// No more bytes can make this a valid field line.
+    Invalid(FieldError),
+}
+
+/// Reads one field line at the start of `buf`.
+#[total]
+pub fn parse_field(buf: &[u8]) -> Field
+    ensures { result ≡ specs.parse_field buf.now }
+    ensures in_bounds {
+        (m s v e : ℕ) → result ≡ types.Field.Complete m s v e
+        → (m < s) × (s + v + 2 ≤ e) × (e ≤ length buf.now)
+    }
+{
+    let m = match parse_name(buf) {
+        Name::Complete(m) => m,
+        Name::Partial => return Field::Partial,
+        Name::Invalid => return Field::Invalid(FieldError::BadName),
+    };
+    let after_colon = &buf[m + 1..];
+    let k = ows_len(after_colon);
+    let value = &after_colon[k..];
+    match parse_value(value) {
+        Value::Complete(v, e) => Field::Complete(m, m + 1 + k, v, m + 1 + k + e),
+        Value::Partial => Field::Partial,
+        Value::Invalid => Field::Invalid(FieldError::BadValue),
+    }
+}

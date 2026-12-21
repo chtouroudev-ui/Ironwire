@@ -1,0 +1,71 @@
+-- The specification of HTTP/1.1 header fields (RFC 9112, section 5).
+-- docs/spec-headers.md explains it in plain English.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, drop, eqb, false, leb, length, ltb, take, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌+◌
+from Rattle.headers.types use Name, Value, Field, FieldError
+
+-- tchar (RFC 9110, section 5.6.2), as in the request line.
+abbrev pub is_tchar : ℕ → Bool
+is_tchar c =
+  (leb 48 c && leb c 57)          -- 0-9
+  || (leb 65 c && leb c 90)       -- A-Z
+  || (leb 97 c && leb c 122)      -- a-z
+  || eqb c 33 || eqb c 35 || eqb c 36 || eqb c 37 || eqb c 38   -- ! # $ % &
+  || eqb c 39 || eqb c 42 || eqb c 43 || eqb c 45 || eqb c 46   -- ' * + - .
+  || eqb c 94 || eqb c 95 || eqb c 96 || eqb c 124 || eqb c 126 -- ^ _ ` | ~
+
+-- field-name = token, then ":" with no space before it (RFC 9112, section
+-- 5.1). `n` counts the bytes already read.
+abbrev pub until_colon : ℕ → List ℕ → Name
+until_colon _ [] = Name.Partial
+until_colon n (c ∷ rest) =
+  cond (is_tchar c) (until_colon (suc n) rest)
+    (cond (eqb c 58 && ltb 0 n) (Name.Complete n) Name.Invalid)
+
+abbrev pub parse_name : List ℕ → Name
+parse_name buf = until_colon 0 buf
+
+-- OWS = *( SP / HTAB ) (RFC 9110, section 5.6.3).
+abbrev pub is_ows : ℕ → Bool
+is_ows c = eqb c 32 || eqb c 9
+
+-- The number of OWS bytes at the start of a buffer.
+abbrev pub ows_len : List ℕ → ℕ
+ows_len [] = 0
+ows_len (c ∷ rest) = cond (is_ows c) (suc (ows_len rest)) 0
+
+-- field-vchar = VCHAR / obs-text (RFC 9110, section 5.5): 33-126 and
+-- 128-255. Bytes are at most 255, so 128 and above is obs-text.
+abbrev pub is_field_vchar : ℕ → Bool
+is_field_vchar c = (leb 33 c && leb c 126) || leb 128 c
+
+-- The value, after the OWS that follows ":", up to and including CRLF.
+-- `i` counts the bytes read, `last` is the end of the last field-vchar (so
+-- trailing OWS is not part of the value), and `cr` says that the byte before
+-- was CR. Any other byte, a bare CR or a bare LF is invalid.
+abbrev pub scan_value : ℕ → ℕ → Bool → List ℕ → Value
+scan_value _ _ _ [] = Value.Partial
+scan_value i last cr (c ∷ rest) =
+  cond cr (cond (eqb c 10) (Value.Complete last (suc i)) Value.Invalid)
+    (cond (is_field_vchar c) (scan_value (suc i) (suc i) false rest)
+      (cond (is_ows c) (scan_value (suc i) last false rest)
+        (cond (eqb c 13) (scan_value (suc i) last true rest) Value.Invalid)))
+
+abbrev pub parse_value : List ℕ → Value
+parse_value buf = scan_value 0 0 false buf
+
+-- field-line = field-name ":" OWS field-value OWS, then CRLF (RFC 9112,
+-- section 5). Complete(m, s, v, e): the name is buf[..m], the value is
+-- buf[s..s + v], and the line, CRLF included, is buf[..e].
+abbrev pub parse_field : List ℕ → Field
+parse_field buf = elim (parse_name buf) [
+  | Name.Complete m ↦
+      elim (parse_value (drop (ows_len (drop (suc m) buf)) (drop (suc m) buf))) [
+        | Value.Complete v e ↦
+            Field.Complete m (suc m + ows_len (drop (suc m) buf)) v (suc m + ows_len (drop (suc m) buf) + e)
+        | Value.Partial ↦ Field.Partial
+        | Value.Invalid ↦ Field.Invalid FieldError.BadValue ]
+  | Name.Partial ↦ Field.Partial
+  | Name.Invalid ↦ Field.Invalid FieldError.BadName ]
