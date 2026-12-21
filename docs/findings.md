@@ -1,0 +1,132 @@
+# Findings: the three research questions
+
+Ironwire set out to answer three questions (see the README). This page
+answers them with what the project measured and proved, up to `v0.6.0`
+(2026-12-21). Every number links to its raw data; every claim about a proof
+points to the file that holds it. Where the evidence is thin, this page
+says so.
+
+## 1. Is the proven version as fast as an equivalent Rust implementation?
+
+**Mostly yes, and on the hot path, faster.** Same machine (Intel i5-12400F),
+same inputs, Rattle at O3 against Rust release builds
+([docs/benchmarks.md](benchmarks.md)):
+
+| Work | Proven Rattle | Rust | Ratio |
+|---|---|---|---|
+| Whole request heads (line, fields, empty line), 120 inputs | 74.2 ns | httparse 157.8 ns | Rattle about 2.1× faster |
+| The same, before SIMD | 165.8 ns | httparse 158.8 ns | Rattle 4% slower |
+| Chunked bodies, 51 inputs | 42.0 ns | httparse `parse_chunk_size` loop 39.6 ns | Rattle 6% slower |
+| Routing, 25 routes, 200 requests | 270.9 ns | matchit 25.3 ns | Rattle about 11× slower |
+
+**What the proof costs at run time: close to nothing.** A proven function
+compiles to ordinary machine code; the contracts, invariants and lemmas
+leave no trace in the binary. The differences in the table come from the
+algorithms, not from the proofs:
+
+- The header parser was 4% slower while it read one byte at a time, as
+  httparse does without SIMD. Once it skipped header values 16 bytes at a
+  time (`crates/headers`, `vchar_run`), it became twice as fast, and that
+  step is proven too (`crates/headers/proofs/Fast.antt`).
+- The router is slow because of its design: it reads a text table line by
+  line for every request, while matchit walks a radix tree built once. The
+  proven SIMD search for line ends took it from 349 ns to 271 ns; a proven
+  tree or index is what would close the rest of the gap.
+
+**What the proof costs in design: real, and visible in the code.**
+
+- *Loops carry fuel.* A proven `while` loop needs a measure that decreases.
+  The parsers count down a `left` budget (`let mut left = len + 1`), and
+  their specs take the same budget, so that code and spec unfold together.
+- *Steps go in small proven helpers.* A loop whose body chose its step with
+  an `if` was hard to prove; moving the step into a function with its own
+  contract (`next`, `skip`) made the loop invariant easy.
+- *Limits are explicit.* Numbers are bounded (`Content-Length` and decimal
+  parameters below 10^18, chunk sizes below 2^64), because overflow has to
+  be ruled out, not assumed away.
+
+**What the proof costs in effort.** Across the five proven crates there are
+about 1,130 lines of code, 750 lines of specification, 930 lines of proof
+and 1,560 lines of tests (counting non-blank, non-comment lines). So roughly
+1.5 lines of spec and proof per line of code. Most of the proof lines are
+loop invariants and small lemmas about lists; most were found by the
+checker's automation once the invariant was right.
+
+**Caveats.** One machine, one compiler version, median of 20,000 rounds;
+httparse and Rattle do not apply exactly the same rules, and the runs did
+not compare their answers input by input. The numbers say "comparable" and
+"twice as fast on this corpus", not more.
+
+## 2. Do the proofs catch bugs that tests and fuzzing miss?
+
+**They catch every deliberate bug we planted; whether tests would have, we
+did not measure.** The evidence:
+
+- **Mutation checks.** After each proven step, one or more deliberate bugs
+  were planted in the code and the checker was run again. Every one was
+  rejected, with the exact contract or invariant that broke. Among them:
+  stepping 15 bytes instead of 16 in a SIMD loop; comparing with 126 instead
+  of 127 (letting DEL into a header value); accepting `Transfer-Encoding` in
+  HTTP/1.0; skipping one byte too many after a chunk; accepting an empty
+  route parameter; returning a parameter offset one too far; dropping the
+  NUL check in percent-decoding; claiming a header was counted twice when it
+  was once. About 15 in all.
+- **Wrong tests, caught by the proven code.** Twice, a hand-written test
+  expected the wrong answer (an offset of 22 instead of 21, and 40/45
+  instead of 39/44). The proven code was right, and the test was fixed. A
+  test is only as good as the expectation written in it; a proof checks the
+  code against the spec on every input.
+- **Properties that tests cannot cover.** Some theorems are about all
+  inputs at once: no request can be framed both by `Content-Length` and by
+  chunked encoding (`crates/body/proofs/NoSmuggling.antt`, the classic
+  request-smuggling bug), and a complete or invalid head stays so whatever
+  bytes arrive after it (`specs/Stable.antt`). Tests can sample these;
+  only the proof covers every buffer.
+
+**What this does not show.** We did not run a fuzzer, and we did not run
+the test suites against the planted bugs, so this project cannot say how
+many of those bugs tests or fuzzing would also have caught. And a proof is
+only as good as its spec: if the spec misreads the RFC, the code faithfully
+does the wrong thing. That is why each spec has a plain-English twin
+(`docs/spec-*.md`) and is listed as trusted in [docs/trust.md](trust.md).
+Answering the question fully needs the same mutants run against tests and
+a fuzzer, which is a good next experiment.
+
+## 3. Can these blocks serve as the base of a future backend engine?
+
+**Yes for the parsing core; not yet for the rest.** The experimental server
+(`server/`, unproven) wires the proven crates into a working HTTP/1.1
+server with keep-alive and pipelining, in two modes (a thread per
+connection, or `epoll` event loops). Under local load it answered about
+700,000 to 1,000,000 small requests per second, gave **0 wrong answers in
+more than 50 million requests**, answered abusive input with 400 or a
+clean close, and stayed up after every run (`docs/benchmarks.md`, load
+section). The proven code did not need to change to be used this way: the
+server calls `parse_request`, `framing`, `parse_chunked`, `dispatch` and
+`param` exactly as their contracts say.
+
+What a real engine still needs, roughly in order:
+
+1. **Proof at the edges.** The socket loop, timeouts and buffer handling
+   in `server/` are unproven. Rattle has the system calls (`std::net`,
+   raw `epoll`, all with `io` contracts), so this can move into proven code
+   step by step, starting with "a response is only written for a complete
+   request".
+2. **A faster router.** A route tree or an index compiled once, proven
+   equal to the current spec, so that routing does not grow with the table.
+3. **The rest of HTTP/1.1.** The `Connection` field, `Expect: 100-continue`,
+   responses (headers and chunked encoding on the way out), and limits that
+   a deployment can set.
+4. **Beyond HTTP/1.1.** TLS and HTTP/2 are out of scope for this project;
+   an engine would use a proven or trusted library for them.
+
+## In one paragraph
+
+Proven HTTP parsing in Rattle can be as fast as the best Rust library, and
+faster once it uses SIMD, which can be proven too; the proof shapes the
+code but costs nothing at run time. The checker rejected every bug we
+planted and caught two wrong tests, and it proves properties, such as "no
+request smuggling", that tests can only sample; how it compares with
+fuzzing is still to be measured. The proven blocks already run a working
+server without errors under load; the next steps toward an engine are
+proving the server loop and replacing the line-by-line router.

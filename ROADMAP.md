@@ -192,4 +192,5 @@ comparison with another server.
 3. A proven route tree, or a table compiled once, so that routing does not
    read every line. (First step done: line ends are found 16 bytes at a
    time, proven; 349 ns to 271 ns per request, matchit 25 ns.)
-4. The public write-up of the three research questions.
+4. The public write-up of the three research questions. (Done:
+   `docs/findings.md`.)
