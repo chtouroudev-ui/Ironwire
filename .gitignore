@@ -1,0 +1,24 @@
+# Bazel
+/bazel-*
+.bazelrc.user
+MODULE.bazel.lock.tmp
+
+# Rust comparison benchmarks
+/bench/rust/target/
+**/*.rs.bk
+
+# Benchmark output (raw results that are published go in docs/)
+/bench/results/
+*.perf
+perf.data*
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+
+# Environment
+.env
+.env.*

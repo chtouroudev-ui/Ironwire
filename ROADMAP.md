@@ -1,0 +1,74 @@
+# Roadmap
+
+Seven phases. Each one ends with a gate: the next phase starts only when the
+gate's criterion is met. There are no fixed dates, because the time proofs
+take is the big unknown. Dates may be added after milestone 1, once we know
+how long a proof really takes.
+
+Networking only arrives in phase 5, because Rattle does not yet have a full
+networking library. Everything before that works on in-memory buffers.
+
+| Phase | Name | Content | Gate |
+|---|---|---|---|
+| 0 | Tooling | Build the Rattle toolchain; prove a small sample crate from an external Bazel module. Create this repository (README, license, NOTICE, empty crate). | `bazel build` passes outside the Rattle repository |
+| 1 | HTTP request line (milestone 1) | RFC 9112 spec, contracts (total, agrees with spec), at least 200 test cases, benchmark against httparse. | All proofs pass, numbers published, tag `v0.1.0` |
+| 2 | HTTP headers | Header names and values, proven size and count limits, incremental parsing (resume where the buffer ended). | A full GET request (line + headers) is proven |
+| 3 | Request body and buffers | `Content-Length` and chunked encoding, rejection of ambiguous requests (request smuggling), bounded buffer pool. | No ambiguous request is accepted, proven |
+| 4 | Router and validation | Route table with parameters, proven data validation, a small JSON module if the need is confirmed. | Rattle's network system calls studied and judged sufficient |
+| 5 | Experimental HTTP server | Accept, read, write loop on a socket, with the unproven part isolated and documented. Public demo. Go or Java added to comparisons only if useful. | Server stable under local load |
+| 6 | Optimisation and concurrency | Multiple threads, SIMD in the parsers, latency measurements. Public write-up of the three research questions. | n/a |
+
+## Milestone 1: HTTP request-line parser
+
+Milestone 1 delivers a Rattle function that reads the first line of an
+HTTP/1.1 request from an in-memory buffer, with three proven properties: no
+out-of-bounds access, no panic, and a result identical to the specification.
+
+**Scope.** The input is a byte slice (`&[u8]`), for example
+`GET /users?id=42 HTTP/1.1\r\n`. The output is one of three cases:
+
+- `Complete`: method, path, query string and version, given as positions in
+  the buffer (no copy), plus the number of bytes consumed;
+- `Partial`: the line is not finished yet, more bytes are needed;
+- `Invalid`: the line is malformed, with a reason (invalid method, invalid
+  target, unknown version, line too long, ...).
+
+Headers, body and networking are out of scope. Headers are milestone 2.
+
+**Specification.** `specs/Lib.antt` describes in AnTT what a valid line is
+according to [RFC 9112, section 3](https://www.rfc-editor.org/rfc/rfc9112#section-3):
+method = one or more `tchar`, a space, a target with no space or control
+character, a space, `HTTP/1.0` or `HTTP/1.1`, then `\r\n`. It is written as a
+simple, slow reference parser. The length limit (8 KiB by default) is part of
+the spec.
+
+**Contracts to prove** on `parse_request_line`:
+
+1. `#[total]`: always terminates and never panics, whatever the input.
+2. If the result is `Complete`, every returned position is inside the buffer,
+   and the reference parser gives the same result.
+3. If the result is `Invalid`, no extension of the buffer can become valid
+   (no early rejection).
+4. If the result is `Partial`, the buffer is a possible prefix of a valid
+   line and does not contain `\r\n` yet.
+
+**Steps**, each deliverable and checkable on its own:
+
+1. Build Rattle and prove a sample crate outside the Rattle repository.
+   Criterion: `bazel build` passes.
+2. Add `MODULE.bazel` (pinned Rattle commit) and an empty crate that compiles.
+3. Write the spec and review it against the RFC with about twenty examples;
+   document every choice in `docs/spec-request-line.md`.
+4. Prove the method alone first (the smallest piece), then the target, then
+   the version, then the assembly.
+5. Tests: at least 200 cases in `corpus/` (valid, invalid, cut at every byte,
+   null bytes, lines of 8 KiB and 8 KiB + 1).
+6. Benchmark against httparse on the same corpus and machine: throughput in
+   MB/s, median and 99th percentile, driven by `scripts/bench.sh`.
+7. Publish: "What is proven" table filled in, `docs/trust.md` up to date,
+   tag `v0.1.0`.
+
+**Success criteria.** `bazel build //crates/request_line` checks every proof
+with no admitted proof and no added axiom; all tests pass; measurements are
+published as they are, even if Rattle is slower. An honest "20% slower but
+proven" is a success for this project.
