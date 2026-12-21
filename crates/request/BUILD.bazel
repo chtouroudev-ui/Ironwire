@@ -1,9 +1,10 @@
 load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 
-# Milestone 2: a whole request head, the request line then the header block.
+# A whole request: the request line, the header block, then the body.
 rattle_library(
     name = "request",
     deps = [
+        "//crates/body",
         "//crates/headers",
         "//crates/request_line",
         "@rattle//library/std",

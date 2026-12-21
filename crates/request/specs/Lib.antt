@@ -1,12 +1,14 @@
 -- The specification of an HTTP/1.1 request head: the request line, then the
 -- header block (RFC 9112, section 2.1). docs/spec-headers.md explains it.
 
-from RattleGenerated.Prelude use List, drop, ℕ, ◌+◌
+from RattleGenerated.Prelude use List, cond, drop, leb, length, ℕ, ◌+◌, ◌-◌
 from Rattle.request_line.specs use parse_request_line
 from Rattle.headers.specs use parse_block
-from Rattle.request_line.types use Line
+from Rattle.request_line.types use Line, Version
+from Rattle.body.specs use framing, parse_chunked
+from Rattle.body.types use Framing, Body
 from Rattle.headers.types use Block
-from Rattle.request.types use Head, HeadError
+from Rattle.request.types use Head, HeadError, Request, RequestError, Kind
 
 -- Complete(m, t, v, n, e): the request line is read as
 -- `Line.Complete m t v` and takes the first m + t + 12 bytes; the header
@@ -19,3 +21,22 @@ parse_head buf = elim (parse_request_line buf) [
       | Block.Invalid r ↦ Head.Invalid (HeadError.BadHeaders r) ]
   | Line.Partial ↦ Head.Partial
   | Line.Invalid r ↦ Head.Invalid (HeadError.BadLine r) ]
+
+-- A whole request: the head, then the body as its framing says (RFC 9112,
+-- section 6.3). Complete(e, k, end): the head is buf[..e], the body is
+-- buf[e..end], read as `k`.
+abbrev pub parse_request : List ℕ → Request
+parse_request buf = elim (parse_head buf) [
+  | Head.Complete m t v n e ↦ elim (framing (drop (m + t + 12) buf) n) [
+      | Framing.NoBody ↦ Request.Complete e Kind.Empty e
+      | Framing.Sized k ↦ cond (leb k (length buf - e)) (Request.Complete e (Kind.Fixed k) (e + k)) Request.Partial
+      | Framing.Chunked ↦ elim v [
+          -- Transfer-Encoding in an HTTP/1.0 request is faulty (section 6.1).
+          | Version.Http10 ↦ Request.Invalid RequestError.BadFraming
+          | Version.Http11 ↦ elim (parse_chunked (drop e buf)) [
+              | Body.Complete total b ↦ Request.Complete e (Kind.Chunks total) (e + b)
+              | Body.Partial ↦ Request.Partial
+              | Body.Invalid ↦ Request.Invalid RequestError.BadBody ] ]
+      | Framing.Invalid ↦ Request.Invalid RequestError.BadFraming ]
+  | Head.Partial ↦ Request.Partial
+  | Head.Invalid r ↦ Request.Invalid (RequestError.BadHead r) ]

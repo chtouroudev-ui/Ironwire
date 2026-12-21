@@ -114,6 +114,8 @@ no ambiguous request is accepted, proven.
 3. A chunked body decoder, incremental like the head parsers, with proven
    limits on chunk sizes and on the total. (Done: sizes below 2^64, no
    extensions; the total is left to the server's own limit.)
-4. A bounded buffer pool, if the server design of phase 5 confirms the need.
-5. Tests, corpus and benchmark against httparse's chunked decoder.
+4. A whole request, head then body, with `Transfer-Encoding` refused in
+   HTTP/1.0. (Done: `request::parse_request`.)
+5. A bounded buffer pool, if the server design of phase 5 confirms the need.
+6. Tests, corpus and benchmark against httparse's chunked decoder.
 
