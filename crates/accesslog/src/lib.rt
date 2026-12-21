@@ -1,0 +1,60 @@
+// Access log lines (phase 9): every byte that comes from the client is
+// escaped, so that a log line holds only printable ASCII and cannot be
+// split or forged (`proofs/Safe.antt`).
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+use response::push_decimal;
+
+/// Whether `c` is written as it is.
+#[total]
+pub fn plain(c: u8) -> bool
+    ensures { result ≡ specs.plain c }
+{
+    c >= 32 && c <= 126 && c != b'"' && c != b'\\'
+}
+
+/// The lowercase hex digit of `n` (below 16).
+#[total]
+pub fn hex(n: u8) -> u8
+    requires { n < 16 }
+    ensures { result ≡ specs.hex n }
+{
+    if n < 10 { b'0' + n } else { 87 + n }
+}
+
+/// Appends `bytes` to `out`, escaped.
+pub fn push_escaped(out: &mut Vec<u8>, bytes: &[u8])
+    ensures { out.new ≡ out.old ++ specs.escape bytes.now }
+{
+    for &c in bytes {
+        if plain(c) {
+            out.push(c);
+        } else {
+            out.push(b'\\');
+            out.push(b'x');
+            out.push(hex(c / 16 % 16));
+            out.push(hex(c % 16));
+        }
+    }
+}
+
+/// Appends one access log line:
+/// `ID METHOD "PATH" STATUS BYTES` and LF, method and path escaped.
+pub fn push_line(out: &mut Vec<u8>, id: &[u8], method: &[u8], path: &[u8], status: u16, bytes: usize) {
+    push_escaped(out, id);
+    out.push(b' ');
+    push_escaped(out, method);
+    out.push(b' ');
+    out.push(b'"');
+    push_escaped(out, path);
+    out.push(b'"');
+    out.push(b' ');
+    push_decimal(out, status as usize);
+    out.push(b' ');
+    push_decimal(out, bytes);
+    out.push(b'\n');
+}

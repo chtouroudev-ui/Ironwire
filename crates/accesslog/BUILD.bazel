@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# Phase 9: access log lines, with every byte from the request escaped.
+rattle_library(
+    name = "accesslog",
+    deps = [
+        "//crates/response",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "tests",
+    size = "small",
+    crate = ":accesslog",
+)

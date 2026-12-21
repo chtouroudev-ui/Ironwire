@@ -18,6 +18,7 @@ use request_line::{path_len, Version};
 use ironwire::{write, Response};
 use lifecycle::{action, next, served, Action, Event, Phase, MAX_REQUESTS};
 use router::{compile, dispatch_indexed, Dispatch};
+use accesslog::push_line;
 use config::{check, get, Setting};
 use std::env;
 use std::fs;
@@ -156,13 +157,73 @@ pub fn step(phase: &mut Phase, n: &mut usize, e: Event) -> Action {
     a
 }
 
+/// The access log of one connection: off, or one line per answer
+/// (`crates/accesslog`), written to standard error. A request ID is the
+/// connection's name and the request's number on it.
+#[derive(Drop)]
+pub struct Logger {
+    on: bool,
+    name: Vec<u8>,
+    count: usize,
+    lines: Vec<u8>,
+}
+
+impl Logger {
+    pub fn new(on: bool, kind: u8, worker: usize, connection: usize) -> Logger {
+        let mut name = Vec::new();
+        if on {
+            name.push(kind);
+            response::push_decimal(&mut name, worker);
+            name.push(b'-');
+            response::push_decimal(&mut name, connection);
+        }
+        Logger { on, name, count: 0, lines: Vec::new() }
+    }
+
+    /// Logs the answer `out[start..]` to the request `buf` (its head).
+    fn note(&mut self, buf: &[u8], out: &[u8], start: usize) {
+        if !self.on {
+            return;
+        }
+        let (method, path): (&[u8], &[u8]) = match parse_head(buf) {
+            Head::Complete(m, t, _, _, _) => {
+                let target = &buf[m + 1..m + 1 + t];
+                (&buf[..m], &target[..path_len(target)])
+            }
+            _ => (b"-", b"-"),
+        };
+        let mut status: u16 = 0;
+        let mut i = start + 9;
+        while i < start + 12 && i < out.len() {
+            status = status * 10 + (out[i] - b'0') as u16;
+            i += 1;
+        }
+        let mut id = self.name.clone();
+        id.push(b'-');
+        response::push_decimal(&mut id, self.count);
+        self.count += 1;
+        push_line(&mut self.lines, &id, method, path, status, out.len() - start);
+    }
+
+    /// Writes the lines logged so far.
+    #[unconfined]
+    pub fn flush(&mut self) {
+        if self.lines.len() > 0 {
+            let _ = std::io::stderr().write_all(&self.lines);
+            self.lines.clear();
+        }
+    }
+}
+
 /// Answers the complete request at the start of `buf`, closing after it
 /// if `close`, and moves the rest of the buffer to its start. Returns the
 /// new fill.
-pub fn answer_one(out: &mut Vec<u8>, index: &[usize], buf: &mut [u8], filled: usize, close: bool, keep: bool) -> usize {
+pub fn answer_one(out: &mut Vec<u8>, index: &[usize], buf: &mut [u8], filled: usize, close: bool, keep: bool, log: &mut Logger) -> usize {
     match parse_request(&buf[..filled]) {
         Request::Complete(e, kind, end) => {
+            let start = out.len();
             handle(out, index, &buf[..end], e, kind, close, keep && !close);
+            log.note(&buf[..e], out, start);
             let mut i = 0;
             while end + i < filled {
                 buf[i] = buf[end + i];
@@ -177,7 +238,7 @@ pub fn answer_one(out: &mut Vec<u8>, index: &[usize], buf: &mut [u8], filled: us
 /// Serves one connection. What it does next is decided by the proven
 /// machine of `crates/lifecycle`; this loop only does the I/O.
 #[unconfined]
-fn serve(mut stream: TcpStream) {
+fn serve(mut stream: TcpStream, mut log: Logger) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
     let _ = stream.set_nodelay(true);
@@ -192,7 +253,8 @@ fn serve(mut stream: TcpStream) {
         match step(&mut phase, &mut n, seen) {
             Action::Answer(close) => {
                 out.clear();
-                filled = answer_one(&mut out, &index, &mut buf, filled, close, keep);
+                filled = answer_one(&mut out, &index, &mut buf, filled, close, keep, &mut log);
+                log.flush();
                 if close {
                     finish(&mut stream, &out);
                     return;
@@ -250,7 +312,7 @@ fn setting(file: &[u8], key: &[u8]) -> Option<String> {
 /// Address, mode and workers: from `--config FILE`, read by the proven
 /// parser of `crates/config`, or from the arguments.
 #[unconfined]
-fn settings() -> (String, String, usize) {
+fn settings() -> (String, String, usize, bool) {
     let arguments: Vec<String> = env::args().skip(1).collect();
     if arguments.len() == 2 && arguments[0] == "--config" {
         let file = match fs::read(arguments[1].as_str()) {
@@ -276,30 +338,48 @@ fn settings() -> (String, String, usize) {
             },
             None => 4,
         };
+        let logging = match setting(&file, b"access_log") {
+            Some(v) => {
+                if v == "on" {
+                    true
+                } else if v == "off" {
+                    false
+                } else {
+                    eprintln!("access_log: on or off");
+                    std::process::exit(2);
+                }
+            }
+            None => false,
+        };
         if mode != "threads" && mode != "epoll" {
             eprintln!("mode: threads or epoll");
             std::process::exit(2);
         }
-        return (address, mode, workers);
+        return (address, mode, workers, logging);
     }
     let address = arguments.get(0).cloned().unwrap_or(String::from("127.0.0.1:8080"));
     let mode = arguments.get(1).cloned().unwrap_or(String::from("threads"));
     let workers = arguments.get(2).and_then(|w| w.parse().ok()).unwrap_or(4);
-    (address, mode, workers)
+    (address, mode, workers, false)
 }
 
 #[unconfined]
 fn main() {
-    let (address, mode, workers) = settings();
+    let (address, mode, workers, logging) = settings();
     let listener = TcpListener::bind(address.as_str()).unwrap();
     println!("listening on {} ({})", listener.local_addr().unwrap(), mode);
     if mode == "epoll" {
-        events::run(listener, workers);
+        events::run(listener, workers, logging);
         return;
     }
+    let mut connections = 0;
     loop {
         match listener.accept() {
-            Ok((stream, _)) => thread::spawn_detached(move || serve(stream)),
+            Ok((stream, _)) => {
+                let log = Logger::new(logging, b't', 0, connections);
+                connections += 1;
+                thread::spawn_detached(move || serve(stream, log));
+            }
             Err(_) => {}
         }
     }

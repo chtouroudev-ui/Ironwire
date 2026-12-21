@@ -1,0 +1,37 @@
+use super::*;
+
+fn check(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x == y)
+}
+
+fn escaped(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    push_escaped(&mut out, bytes);
+    out
+}
+
+#[test]
+fn escapes() {
+    check(same(&escaped(b"/users/7?q=a"), b"/users/7?q=a"));
+    check(same(&escaped(b"a\nb"), b"a\\x0ab"));
+    check(same(&escaped(b"\r\n\t\x00"), b"\\x0d\\x0a\\x09\\x00"));
+    check(same(&escaped(b"say \"hi\""), b"say \\x22hi\\x22"));
+    check(same(&escaped(b"a\\b"), b"a\\x5cb"));
+    check(same(&escaped(b"\x7f\xff\xc3\xa9"), b"\\x7f\\xff\\xc3\\xa9"));
+}
+
+#[test]
+fn writes_lines() {
+    let mut out = Vec::new();
+    push_line(&mut out, b"c1-2", b"GET", b"/a\nGET /forged", 200, 3);
+    check(same(&out, b"c1-2 GET \"/a\\x0aGET /forged\" 200 3\n"));
+    out.clear();
+    push_line(&mut out, b"c0-0", b"POST", b"/", 404, 0);
+    check(same(&out, b"c0-0 POST \"/\" 404 0\n"));
+}

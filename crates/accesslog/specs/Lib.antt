@@ -1,0 +1,27 @@
+-- Access log lines (phase 9). Bytes that come from the client (method,
+-- path) are written escaped: a byte from 0x20 to 0x7E other than `"` and
+-- `\` is written as it is, every other byte as `\x` and two lowercase hex
+-- digits. So an escaped field holds only printable ASCII: no LF, no CR,
+-- no control byte, no quote that would end the field (no log injection),
+-- and it reads back to the bytes that were sent.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, leb, ltb, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌++◌, ◌+◌, ◌/◌, ◌%◌
+
+abbrev pub plain : ℕ → Bool
+plain c = leb 32 c && leb c 126 && cond (eqb c 34 || eqb c 92) false true
+
+abbrev pub hex : ℕ → ℕ
+hex n = cond (ltb n 10) (48 + n) (87 + n)
+
+abbrev pub esc : ℕ → List ℕ
+esc c = cond (plain c) (c ∷ []) (92 ∷ 120 ∷ hex (c / 16 % 16) ∷ hex (c % 16) ∷ [])
+
+abbrev pub escape : List ℕ → List ℕ
+escape [] = []
+escape (c ∷ cs) = esc c ++ escape cs
+
+-- Every byte is printable ASCII and not a quote.
+abbrev pub printable : List ℕ → Bool
+printable [] = true
+printable (c ∷ cs) = leb 32 c && leb c 126 && cond (eqb c 34) false true && printable cs
