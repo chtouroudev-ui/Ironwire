@@ -1,0 +1,68 @@
+-- The specification of route matching. docs/spec-router.md explains it in
+-- plain English.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, drop, eqb, false, length, take, true, ℕ, ◌&&◌, ◌∷◌, ◌+◌
+from Rattle.router.types use Route, Param
+
+-- Whether `buf` starts with the byte `b`.
+abbrev pub starts_with : List ℕ → ℕ → Bool
+starts_with [] _ = false
+starts_with (c ∷ _) b = eqb c b
+
+-- The length of the segment at the start of `buf`: the bytes before the
+-- first `/`, or all of them.
+abbrev pub seg_len : List ℕ → ℕ
+seg_len [] = 0
+seg_len (c ∷ rest) = cond (eqb c 47) 0 (suc (seg_len rest))
+
+-- Whether `buf` starts with `pat`.
+abbrev pub prefix : List ℕ → List ℕ → Bool
+prefix [] _ = true
+prefix (_ ∷ _) [] = false
+prefix (p ∷ ps) (c ∷ cs) = eqb c p && prefix ps cs
+
+abbrev pub same : List ℕ → List ℕ → Bool
+same a b = eqb (length a) (length b) && prefix a b
+
+-- A pattern against a path, one `/segment` at a time. `n` counts the
+-- parameters matched so far. A pattern segment that starts with `:` is a
+-- parameter, and matches any segment of the path that is not empty; any
+-- other segment has to be equal, byte for byte. Each turn reads at least
+-- the `/` of the pattern, so `length pattern + 1` turns are enough.
+abbrev pub walk : ℕ → ℕ → List ℕ → List ℕ → Route
+walk zero _ _ _ = Route.NoMatch
+walk (suc l) n p q = cond (eqb (length p) 0) (cond (eqb (length q) 0) (Route.Match n) Route.NoMatch)
+  (cond (starts_with p 47 && starts_with q 47)
+    (cond (starts_with (drop 1 p) 58)
+      (cond (eqb (seg_len (drop 1 q)) 0) Route.NoMatch
+        (walk l (suc n) (drop (1 + seg_len (drop 1 p)) p) (drop (1 + seg_len (drop 1 q)) q)))
+      (cond (same (take (seg_len (drop 1 p)) (drop 1 p)) (take (seg_len (drop 1 q)) (drop 1 q)))
+        (walk l n (drop (1 + seg_len (drop 1 p)) p) (drop (1 + seg_len (drop 1 q)) q))
+        Route.NoMatch))
+    Route.NoMatch)
+
+abbrev pub match_route : List ℕ → List ℕ → Route
+match_route pattern path = walk (suc (length pattern)) 0 pattern path
+
+-- The same walk, looking for parameter number `k` (from 0). `pos` is where
+-- `q` starts in the path. At(s, v): the parameter is path[s..s+v]. It does
+-- not look at the segments after it: call it once `match_route` matched.
+abbrev pub find : ℕ → ℕ → ℕ → ℕ → List ℕ → List ℕ → Param
+find zero _ _ _ _ _ = Param.Missing
+find (suc l) k n pos p q = cond (eqb (length p) 0) Param.Missing
+  (cond (starts_with p 47 && starts_with q 47)
+    (cond (starts_with (drop 1 p) 58)
+      (cond (eqb (seg_len (drop 1 q)) 0) Param.Missing
+        (cond (eqb n k) (Param.At (pos + 1) (seg_len (drop 1 q)))
+          (find l k (suc n) (pos + (1 + seg_len (drop 1 q)))
+            (drop (1 + seg_len (drop 1 p)) p) (drop (1 + seg_len (drop 1 q)) q))))
+      (cond (same (take (seg_len (drop 1 p)) (drop 1 p)) (take (seg_len (drop 1 q)) (drop 1 q)))
+        (find l k n (pos + (1 + seg_len (drop 1 q)))
+          (drop (1 + seg_len (drop 1 p)) p) (drop (1 + seg_len (drop 1 q)) q))
+        Param.Missing))
+    Param.Missing)
+
+abbrev pub param : List ℕ → List ℕ → ℕ → Param
+param pattern path k = find (suc (length pattern)) k 0 0 pattern path

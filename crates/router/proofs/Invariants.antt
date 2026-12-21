@@ -1,0 +1,48 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.router.crate.given use seg_len-given, same-given, match_route-given, param-given
+use Rattle.router.specs as specs
+from RattleGenerated.Prelude use drop, length, ℕ, ◌+◌, ◌≡◌, ◌≤◌
+
+-- `i` bytes of the segment were read, none of them `/`.
+abbrev pub seg_len {𝓁} : seg_len-given {𝓁, _}
+seg_len = record {
+  loop-b = λ now.
+    (now.i + specs.seg_len now.b-iterator ≡ specs.seg_len now.buf.now)
+    × (now.i + length now.b-iterator ≡ length now.buf.now);
+}
+
+-- The bytes compared so far were equal.
+abbrev pub same {𝓁} : same-given {𝓁, _}
+same = record {
+  loop-p = λ now.
+    (specs.prefix now.p-iterator (drop now.i now.b.now) ≡ specs.prefix now.a.now now.b.now)
+    × (now.i + length now.p-iterator ≡ length now.a.now)
+    × (length now.a.now ≡ length now.b.now);
+}
+
+-- The spec goes on from `i` in the pattern and `j` in the path, with `left`
+-- turns allowed and `n` parameters matched.
+abbrev pub match_route {𝓁} : match_route-given {𝓁, _}
+match_route = record {
+  loop-left = λ now.
+    (specs.walk now.left now.n (drop now.i now.pattern.now) (drop now.j now.path.now)
+      ≡ specs.match_route now.pattern.now now.path.now)
+    × (now.i ≤ length now.pattern.now)
+    × (now.j ≤ length now.path.now)
+    × (now.n ≤ now.i);
+  loop-left-measure = λ now. now.left;
+}
+
+-- The same, with `j` where the rest of the path starts.
+abbrev pub param {𝓁} : param-given {𝓁, _}
+param = record {
+  loop-left = λ now.
+    (specs.find now.left now.k now.n now.j (drop now.i now.pattern.now) (drop now.j now.path.now)
+      ≡ specs.param now.pattern.now now.path.now now.k)
+    × (now.i ≤ length now.pattern.now)
+    × (now.j ≤ length now.path.now)
+    × (now.n ≤ now.i);
+  loop-left-measure = λ now. now.left;
+}
