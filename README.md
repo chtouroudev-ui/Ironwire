@@ -52,7 +52,7 @@ and a row only says "proven" once `bazel build` has checked the proof.
 | `request_line` | line parsed, 4 contracts (the 4th without the limit) | `parse_request_line`: total, equal to the spec, positions in bounds, a decided answer never changes, a partial line can be finished; `path_len` equal to the spec | 38 tests: 72 hand-written inputs, 205 corpus files, 4,240 prefixes | Rattle front end, x86-64 Linux model, the spec |
 | `headers` | field lines and the block parsed (milestone 2 in progress) | `parse_field` and `parse_block`: total, equal to the spec (limits included), positions in bounds, a decided answer never changes | 12 tests (58 inputs) | Rattle front end, x86-64 Linux model, the spec |
 | `request` | whole request head parsed (the gate of phase 2) | `parse_head`: total, equal to the spec, positions in bounds, a decided answer never changes | 19 tests: 15 hand-written inputs, 120 corpus heads, 31,941 prefixes | Rattle front end, x86-64 Linux model, the specs |
-| `body` | framing decided (phase 3 in progress) | `parse_length`: total, equal to the spec, at most 10^18 - 1, no overflow; `framing`: total, equal to the spec, which rejects every request with two framing fields | 5 tests (51 inputs) | Rattle front end, x86-64 Linux model, the spec |
+| `body` | framing decided (phase 3 in progress) | `parse_length`: total, equal to the spec, at most 10^18 - 1, no overflow; `framing`: total, equal to the spec, which rejects every request with two framing fields | 5 tests (52 inputs) | Rattle front end, x86-64 Linux model, the spec |
 
 Target guarantees for `request_line` (milestone 1): memory safety,
 termination, no panic, and agreement with the specification. They are goals,
