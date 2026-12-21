@@ -1,0 +1,29 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.response.crate.given use all_tchar-given, all_value-given, ends_vchar-given, push_all-given
+use Rattle.response.specs as specs
+from RattleGenerated.Prelude use true, ℕ, ◌++◌, ◌≡◌
+
+-- Every byte read so far was a tchar.
+abbrev pub all_tchar {𝓁} : all_tchar-given {𝓁, _}
+all_tchar = record {
+  loop-b = λ now. specs.all_tchar now.b-iterator ≡ specs.all_tchar now.buf.now;
+}
+
+abbrev pub all_value {𝓁} : all_value-given {𝓁, _}
+all_value = record {
+  loop-b = λ now. specs.all_value now.b-iterator ≡ specs.all_value now.buf.now;
+}
+
+-- `ok` says whether the last byte read was a field-vchar.
+abbrev pub ends_vchar {𝓁} : ends_vchar-given {𝓁, _}
+ends_vchar = record {
+  loop-b = λ now. specs.ends_from now.ok now.b-iterator ≡ specs.ends_vchar now.buf.now;
+}
+
+-- What is pushed so far, then what is left, is everything.
+abbrev pub push_all {𝓁} : push_all-given {𝓁, _}
+push_all = record {
+  loop-b = λ now. now.out.old ++ now.b-iterator ≡ now.args.out.old ++ now.bytes.now;
+}

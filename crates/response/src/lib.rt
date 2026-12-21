@@ -1,0 +1,93 @@
+// Writing HTTP/1.1 responses (phase 7).
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+use headers::{is_field_vchar, is_ows, is_tchar};
+
+/// Whether every byte of `buf` is a tchar.
+#[total]
+pub fn all_tchar(buf: &[u8]) -> bool
+    ensures { result ≡ specs.all_tchar buf.now }
+{
+    for &b in buf {
+        if !is_tchar(b) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether every byte of `buf` may be in a field value.
+#[total]
+pub fn all_value(buf: &[u8]) -> bool
+    ensures { result ≡ specs.all_value buf.now }
+{
+    for &b in buf {
+        if !(is_field_vchar(b) || is_ows(b)) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether the first byte of `buf`, if any, is a field-vchar.
+#[total]
+pub fn starts_vchar(buf: &[u8]) -> bool
+    ensures { result ≡ specs.starts_vchar buf.now }
+{
+    if buf.len() == 0 {
+        return true;
+    }
+    is_field_vchar(buf[0])
+}
+
+/// Whether the last byte of `buf`, if any, is a field-vchar.
+#[total]
+pub fn ends_vchar(buf: &[u8]) -> bool
+    ensures { result ≡ specs.ends_vchar buf.now }
+{
+    let mut ok = true;
+    for &b in buf {
+        ok = is_field_vchar(b);
+    }
+    ok
+}
+
+/// Whether the field `name: value` may be written.
+#[total]
+pub fn field_ok(name: &[u8], value: &[u8]) -> bool
+    ensures { result ≡ specs.field_ok name.now value.now }
+{
+    name.len() > 0 && all_tchar(name) && all_value(value) && starts_vchar(value) && ends_vchar(value)
+}
+
+/// Appends `bytes` to `out`.
+pub fn push_all(out: &mut Vec<u8>, bytes: &[u8])
+    ensures { out.new ≡ out.old ++ bytes.now }
+{
+    for &b in bytes {
+        out.push(b);
+    }
+}
+
+/// Appends the field line `name: value` and its CRLF to `out`, if
+/// `field_ok` allows it; otherwise leaves `out` as it was and returns
+/// false.
+pub fn push_field(out: &mut Vec<u8>, name: &[u8], value: &[u8]) -> bool
+    ensures { result ≡ specs.field_ok name.now value.now }
+    ensures written { out.new ≡ cond result (out.old ++ specs.encode_field name.now value.now) out.old }
+{
+    if !field_ok(name, value) {
+        return false;
+    }
+    push_all(out, name);
+    out.push(b':');
+    out.push(b' ');
+    push_all(out, value);
+    out.push(b'\r');
+    out.push(b'\n');
+    true
+}

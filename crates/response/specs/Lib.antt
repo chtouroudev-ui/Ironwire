@@ -1,0 +1,41 @@
+-- The specification of writing a response's header fields. A field is
+-- written only if our own parser would read it back as the same name and
+-- value (proofs/Roundtrip.antt), so no CR or LF can get into a response
+-- through a name or a value.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, List, [], cond, length, ltb, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌++◌
+from Rattle.headers.specs use is_field_vchar, is_ows, is_tchar
+
+-- Every byte is a tchar.
+abbrev pub all_tchar : List ℕ → Bool
+all_tchar [] = true
+all_tchar (c ∷ rest) = is_tchar c && all_tchar rest
+
+-- Every byte may be in a value: a field-vchar, a space or a tab.
+abbrev pub all_value : List ℕ → Bool
+all_value [] = true
+all_value (c ∷ rest) = (is_field_vchar c || is_ows c) && all_value rest
+
+-- The first byte, if any, is a field-vchar.
+abbrev pub starts_vchar : List ℕ → Bool
+starts_vchar [] = true
+starts_vchar (c ∷ _) = is_field_vchar c
+
+-- The last byte, if any, is a field-vchar. `ok` is the answer so far.
+abbrev pub ends_from : Bool → List ℕ → Bool
+ends_from ok [] = ok
+ends_from ok (c ∷ rest) = ends_from (is_field_vchar c) rest
+
+abbrev pub ends_vchar : List ℕ → Bool
+ends_vchar value = ends_from true value
+
+-- A field that may be written: a name of one or more tchars, and a value
+-- of allowed bytes that neither starts nor ends with a space or a tab.
+abbrev pub field_ok : List ℕ → List ℕ → Bool
+field_ok name value =
+  ltb 0 (length name) && all_tchar name && all_value value && starts_vchar value && ends_vchar value
+
+-- The bytes of a field line: name, ": ", value, CRLF.
+abbrev pub encode_field : List ℕ → List ℕ → List ℕ
+encode_field name value = name ++ (58 ∷ 32 ∷ (value ++ (13 ∷ 10 ∷ [])))

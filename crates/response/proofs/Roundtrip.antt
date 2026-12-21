@@ -1,0 +1,118 @@
+-- The round trip: a field that `push_field` accepts and writes is read
+-- back by our own header parser (`headers::parse_field`) as exactly that
+-- name and value, followed by whatever comes next. So no name or value
+-- can make the parser see another field, a different value, or the end
+-- of the header block.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, List, [], cond, drop, false, length, ltb, true, ℕ, ◌&&◌, ◌||◌, ◌++◌, ◌+◌, ◌∷◌, ◌≡◌, refl
+from Rattle.headers.specs use is_field_vchar, is_ows, is_tchar, ows_len, parse_field, parse_name, parse_value, scan_value, until_colon
+from Rattle.headers.types use Field, Name, Value
+from Rattle.response.specs use all_tchar, all_value, encode_field, ends_from, ends_vchar, field_ok, starts_vchar
+
+and-left : (a b : Bool) → (a && b) ≡ true → a ≡ true
+and-left true b h = refl
+and-left false b h = absurd (cc h)
+
+and-right : (a b : Bool) → (a && b) ≡ true → b ≡ true
+and-right true b h = h
+and-right false b h = absurd (cc h)
+
+-- The name: tchars, then the colon.
+name-run : (k : ℕ) (n r : List ℕ) → all_tchar n ≡ true
+  → until_colon k (n ++ (58 ∷ r)) ≡ until_colon (k + length n) (58 ∷ r)
+name-run k [] r h = let a : k + 0 ≡ k = omega in rw a refl
+name-run k (c ∷ cs) r h =
+  let hc = and-left (is_tchar c) (all_tchar cs) h in
+  let hs = and-right (is_tchar c) (all_tchar cs) h in
+  let a : suc k + length cs ≡ k + suc (length cs) = omega in
+  rw (hc, name-run (suc k) cs r hs, a) refl
+
+name-ok : (n r : List ℕ) → (ltb 0 (length n)) ≡ true → all_tchar n ≡ true
+  → parse_name (n ++ (58 ∷ r)) ≡ Name.Complete (length n)
+name-ok [] r p h = absurd (cc p)
+name-ok (c ∷ cs) r p h =
+  let a : 0 + suc (length cs) ≡ suc (length cs) = omega in
+  rw (name-run 0 (c ∷ cs) r h, a, p) refl
+
+drop-after : (n r : List ℕ) → drop (suc (length n)) (n ++ (58 ∷ r)) ≡ r
+drop-after [] r = refl
+drop-after (c ∷ cs) r = rw (drop-after cs r) refl
+
+vchar-not-ows : (c : ℕ) → is_field_vchar c ≡ true → is_ows c ≡ false
+vchar-not-ows c h = grind h
+
+-- The space after the colon is the only white space before the value.
+ows-one : (v rest : List ℕ) → starts_vchar v ≡ true
+  → ows_len (32 ∷ (v ++ (13 ∷ 10 ∷ rest))) ≡ 1
+ows-one [] rest h = refl
+ows-one (c ∷ cs) rest h = rw (vchar-not-ows c h) refl
+
+skip-ows : (v rest : List ℕ) → starts_vchar v ≡ true
+  → drop (ows_len (32 ∷ (v ++ (13 ∷ 10 ∷ rest)))) (32 ∷ (v ++ (13 ∷ 10 ∷ rest))) ≡ v ++ (13 ∷ 10 ∷ rest)
+skip-ows [] rest h = refl
+skip-ows (c ∷ cs) rest h = rw (vchar-not-ows c h) refl
+
+-- Where the value ends, as `scan_value` counts it.
+abbrev fin : ℕ → ℕ → List ℕ → ℕ
+fin i last [] = last
+fin i last (c ∷ cs) = fin (suc i) (cond (is_field_vchar c) (suc i) last) cs
+
+scan-run : (v rest : List ℕ) (i last : ℕ) → all_value v ≡ true
+  → scan_value i last false (v ++ (13 ∷ 10 ∷ rest)) ≡ Value.Complete (fin i last v) (suc (suc (i + length v)))
+scan-run [] rest i last h = let a : i + 0 ≡ i = omega in rw a refl
+scan-run (c ∷ cs) rest i last h =
+  step (is_field_vchar c) refl (λ i2 l2. scan-run cs rest i2 l2 (and-right (is_field_vchar c || is_ows c) (all_value cs) h))
+  where
+    step : (b : Bool) → is_field_vchar c ≡ b
+      → ((i2 l2 : ℕ) → scan_value i2 l2 false (cs ++ (13 ∷ 10 ∷ rest)) ≡ Value.Complete (fin i2 l2 cs) (suc (suc (i2 + length cs))))
+      → scan_value i last false ((c ∷ cs) ++ (13 ∷ 10 ∷ rest)) ≡ Value.Complete (fin i last (c ∷ cs)) (suc (suc (i + length (c ∷ cs))))
+    step true e ih =
+      let a : suc i + length cs ≡ i + suc (length cs) = omega in
+      rw (e, ih (suc i) (suc i), a) refl
+    step false e ih =
+      let o : is_ows c ≡ true = rw e at (and-left (is_field_vchar c || is_ows c) (all_value cs) h) in
+      let a : suc i + length cs ≡ i + suc (length cs) = omega in
+      rw (e, o, ih (suc i) last, a) refl
+
+-- A value that ends with a field-vchar ends at its last byte.
+fin-end : (v : List ℕ) (i last : ℕ) (ok : Bool) → ends_from ok v ≡ true → (ok ≡ true → last ≡ i)
+  → fin i last v ≡ i + length v
+fin-end [] i last ok h l = let a : i + 0 ≡ i = omega in rw (l h, a) refl
+fin-end (c ∷ cs) i last ok h l = step (is_field_vchar c) refl (λ l2 ok2. fin-end cs (suc i) l2 ok2)
+  where
+    step : (b : Bool) → is_field_vchar c ≡ b
+      → ((l2 : ℕ) (ok2 : Bool) → ends_from ok2 cs ≡ true → (ok2 ≡ true → l2 ≡ suc i) → fin (suc i) l2 cs ≡ suc i + length cs)
+      → fin i last (c ∷ cs) ≡ i + length (c ∷ cs)
+    step true e ih =
+      let a : suc i + length cs ≡ i + suc (length cs) = omega in
+      rw (e, ih (suc i) true (rw e at h) (λ x. refl), a) refl
+    step false e ih =
+      let a : suc i + length cs ≡ i + suc (length cs) = omega in
+      rw (e, ih last false (rw e at h) (λ x. absurd (cc x)), a) refl
+
+app-assoc : (a b c : List ℕ) → (a ++ b) ++ c ≡ a ++ (b ++ c)
+app-assoc [] b c = refl
+app-assoc (x ∷ xs) b c = rw (app-assoc xs b c) refl
+
+enc-assoc : (n v rest : List ℕ) → encode_field n v ++ rest ≡ n ++ (58 ∷ 32 ∷ (v ++ (13 ∷ 10 ∷ rest)))
+enc-assoc n v rest = rw (encode_field, app-assoc n (58 ∷ 32 ∷ (v ++ (13 ∷ 10 ∷ []))) rest, app-assoc v (13 ∷ 10 ∷ []) rest) refl
+
+-- The theorem.
+pub roundtrip : (n v rest : List ℕ) → field_ok n v ≡ true
+  → parse_field (encode_field n v ++ rest) ≡ Field.Complete (length n) (length n + 2) (length v) (length n + length v + 4)
+roundtrip n v rest h =
+  let h0 : (ltb 0 (length n) && all_tchar n && all_value v && starts_vchar v && ends_vchar v) ≡ true = h in
+  let he = and-right (ltb 0 (length n) && all_tchar n && all_value v && starts_vchar v) (ends_vchar v) h0 in
+  let g4 = and-left (ltb 0 (length n) && all_tchar n && all_value v && starts_vchar v) (ends_vchar v) h0 in
+  let hs = and-right (ltb 0 (length n) && all_tchar n && all_value v) (starts_vchar v) g4 in
+  let g3 = and-left (ltb 0 (length n) && all_tchar n && all_value v) (starts_vchar v) g4 in
+  let hv = and-right (ltb 0 (length n) && all_tchar n) (all_value v) g3 in
+  let g2 = and-left (ltb 0 (length n) && all_tchar n) (all_value v) g3 in
+  let ht = and-right (ltb 0 (length n)) (all_tchar n) g2 in
+  let p = and-left (ltb 0 (length n)) (all_tchar n) g2 in
+  let a1 : suc (length n) + 1 ≡ length n + 2 = omega in
+  let a2 : 0 + length v ≡ length v = omega in
+  let a3 : suc (length n) + 1 + suc (suc (0 + length v)) ≡ length n + length v + 4 = omega in
+  rw (enc-assoc n v rest, name-ok n (32 ∷ (v ++ (13 ∷ 10 ∷ rest))) p ht, drop-after n (32 ∷ (v ++ (13 ∷ 10 ∷ rest))),
+      skip-ows v rest hs, ows-one v rest hs, parse_value, scan-run v rest 0 0 hv, fin-end v 0 0 true he (λ x. refl), a3, a1, a2) refl
