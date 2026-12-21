@@ -88,7 +88,9 @@ router (`v0.4.0`), the request body with no ambiguous request accepted
 Phase 6 is under way: the server has an `epoll` mode, the header parser
 skips values with SIMD, the router finds line ends with SIMD, and the three
 research questions are written up in [docs/findings.md](docs/findings.md).
-The route index is done too (65 ns per request). See [ROADMAP.md](ROADMAP.md).
+The route index is done too (65 ns per request). Phases 7 to 12
+take Ironwire toward a usable backend framework: responses, JSON, a
+sturdy server, PostgreSQL, sign-in and deployment (see the roadmap). See [ROADMAP.md](ROADMAP.md).
 
 ## Repository layout
 

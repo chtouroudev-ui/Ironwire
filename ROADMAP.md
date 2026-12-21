@@ -16,7 +16,13 @@ networking library. Everything before that works on in-memory buffers.
 | 3 | Request body and buffers | `Content-Length` and chunked encoding, rejection of ambiguous requests (request smuggling), bounded buffer pool (moved to phase 5). | No ambiguous request is accepted, proven (met, `v0.3.0`) |
 | 4 | Router and validation | Route table with parameters, proven data validation, a small JSON module if the need is confirmed. | Rattle's network system calls studied and judged sufficient (met: `docs/rattle-networking.md`) |
 | 5 | Experimental HTTP server | Accept, read, write loop on a socket, with the unproven part isolated and documented. Public demo. Go or Java added to comparisons only if useful. | Server stable under local load (met, `v0.5.0`) |
-| 6 | Optimisation and concurrency | Multiple threads, SIMD in the parsers, latency measurements. Public write-up of the three research questions. | n/a |
+| 6 | Optimisation and concurrency | Multiple threads, SIMD in the parsers, latency measurements. Public write-up of the three research questions. | Done: `epoll` mode, SIMD in headers and router, route index, `docs/findings.md` |
+| 7 | Responses and the handler API | Proven response encoding, the `Connection` field, an API to write handlers, the server on the route index. | A small app written only against the API, with no change to the server |
+| 8 | JSON | Proven JSON parser and writer, with limits. | Parser proven total and equal to its spec; round trip proven |
+| 9 | A sturdy server | Proven connection state machine, limits, config, logs, graceful shutdown. | Load and abuse tests pass with the limits from a config file |
+| 10 | Database | PostgreSQL client in Rattle (wire protocol 3), connection pool. | Queries from a handler against a local PostgreSQL, under load |
+| 11 | Authentication | Password hashing, sessions and signed tokens, cookies, rate limits. | Sign-up, sign-in and protected routes in the sample app |
+| 12 | Deployment and the rest | HTTPS through a reverse proxy, CORS, static files, migrations, packaging. | The sample app runs behind HTTPS from one documented setup |
 
 ## Milestone 1: HTTP request-line parser (done, `v0.1.0`)
 
@@ -197,3 +203,103 @@ comparison with another server.
    request; matchit 24 ns.)
 4. The public write-up of the three research questions. (Done:
    `docs/findings.md`.)
+
+## Toward a backend framework (phases 7 to 12)
+
+The goal from phase 7 on is a backend framework that people can use for
+real work: routes, JSON, a database and sign-in, mostly proven, and fast.
+It is a bet that Rattle becomes stable. Rattle is a research preview today,
+not supported for production use, and has no TLS, cryptography or database
+libraries; so this plan says for each phase what can be proven, what stays
+unproven, and what has to be trusted. `docs/trust.md` will keep that line
+up to date as each phase lands.
+
+### Phase 7: responses and the handler API
+
+- **Response encoding, proven:** status line, header fields (names and
+  values checked as for requests, so no header injection through CR or LF),
+  `Content-Length`, and chunked encoding on the way out. Proven: the bytes
+  written parse back, with our own request-side parsers' rules, to exactly
+  the status, fields and body given.
+- **The `Connection` field**, proven: `close` and `keep-alive` tokens read
+  from the header block, and the rule of RFC 9112 section 9.3 for HTTP/1.0
+  and 1.1.
+- **Handler API** (unproven glue, kept small): a handler gets the method,
+  the path parameters, the query and the body, and returns a status, fields
+  and a body. Routes are declared once, compiled once with `compile`, and
+  dispatched with `dispatch_indexed`.
+- **The server on the index:** both modes use `dispatch_indexed`.
+
+### Phase 8: JSON
+
+- **Parser, proven** total and equal to a spec of RFC 8259, with limits on
+  depth, size and number length; strings checked for valid UTF-8 and
+  escapes. Values read without copying where possible (offsets into the
+  buffer, as the HTTP parsers do).
+- **Writer, proven:** escaping of strings, and a round trip theorem
+  (writing a value and parsing it back gives the same value).
+- Numbers: integers exactly; floating point kept as text unless asked for.
+
+### Phase 9: a sturdy server
+
+- **Connection state machine, proven:** what a connection may do next
+  (read, answer, close), with the rule "an answer is written only for a
+  complete request, in order" and the limits (size, count, time).
+- **Configuration:** a simple file format with a proven parser (address,
+  workers, limits, timeouts, routes' files), checked at start.
+- **Logs:** an access log line per request and error logs, with values
+  escaped (no log injection); request IDs.
+- **Graceful shutdown** on a signal: stop accepting, finish what is in
+  flight, then exit. Health and readiness routes.
+- **Unproven, documented:** the socket calls themselves and the timers.
+
+### Phase 10: database
+
+- **PostgreSQL client in Rattle**, protocol version 3 over TCP (or a Unix
+  socket). Proven: the encoding and decoding of protocol messages (lengths,
+  types, row data) and the client's state machine (no query sent while
+  another is in flight on the same connection).
+- **Parameters only:** queries take their values as bind parameters
+  (extended query protocol), never by pasting text, so SQL injection is
+  ruled out by the API.
+- **Pool:** a fixed number of connections shared by the workers, with time
+  limits.
+- **Sign-in to the database:** SCRAM-SHA-256, which needs SHA-256, HMAC and
+  PBKDF2 (see phase 11). Without TLS in Rattle, the database must be on the
+  same machine or a private network, or reached through a TLS tunnel;
+  `docs/trust.md` will say so.
+
+### Phase 11: authentication
+
+- **Cryptography written in Rattle:** SHA-256, HMAC-SHA-256 and PBKDF2 (or
+  scrypt). The proofs can cover memory safety, totality and constant-time
+  comparison; that the code computes SHA-256 is checked against the
+  official test vectors, and the spec is the algorithm itself. This is the
+  most delicate part: it should be reviewed by someone who knows
+  cryptography before anyone relies on it.
+- **Random numbers** from the kernel (`getrandom`, which Rattle's
+  `std::os::linux` has) for session IDs, salts and tokens.
+- **Passwords** stored as salted, slow hashes only; comparisons in constant
+  time.
+- **Sessions** in the database, sent as cookies (`HttpOnly`, `Secure`,
+  `SameSite`), with a proven cookie parser; **signed tokens** (HMAC) for
+  APIs; CSRF protection for forms; rate limits on sign-in.
+
+### Phase 12: deployment and the rest
+
+- **HTTPS:** Rattle has no TLS, so the documented setup puts a reverse
+  proxy (Caddy or nginx) in front, which terminates TLS and forwards to
+  the server on loopback. Writing TLS in Rattle is out of scope.
+- **CORS**, **static files** (with proven path checks: no `..` escapes),
+  **request validation** helpers, **database migrations**, a container
+  image and a sample app that uses every part.
+- **Observability:** metrics (requests, latency, errors) on an internal
+  route.
+
+### What we will not claim
+
+Even with every phase done, the framework is proven where `docs/trust.md`
+says, not everywhere: the compiler, the kernel, the reverse proxy, the
+database and the unproven glue are trusted. Production use needs Rattle to
+be stable and supported, and the security-sensitive parts (phase 11 in
+particular) to be audited.
