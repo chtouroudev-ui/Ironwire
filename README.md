@@ -27,15 +27,16 @@ guarantees cost, not to win a race.
 
 ## What is proven
 
-**The method only.** The first piece of the request-line parser, reading
-the HTTP method, is proven. The rest of the line is not written yet.
+**The method and the request target.** The first two pieces of the
+request-line parser are proven. The version, the line ending and the
+assembly of the full line are not written yet.
 
 This table is the heart of the project. It is updated with every module,
 and a row only says "proven" once `bazel build` has checked the proof.
 
 | Module | Status | Proven | Only tested | Assumed |
 |---|---|---|---|---|
-| `request_line` | method only | `parse_method`: total, and returns exactly the spec's answer | 4 tests (15 inputs) | Rattle front end, x86-64 Linux model, the spec |
+| `request_line` | method and target | `parse_method`, `parse_target`: total, and return exactly the spec's answer | 7 tests (29 inputs) | Rattle front end, x86-64 Linux model, the spec |
 
 Target guarantees for `request_line` (milestone 1): memory safety,
 termination, no panic, and agreement with the specification. They are goals,

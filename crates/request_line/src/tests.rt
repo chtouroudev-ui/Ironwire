@@ -8,17 +8,17 @@ fn check(condition: bool) {
 
 fn complete(buf: &[u8], n: usize) -> bool {
     match parse_method(buf) {
-        Method::Complete(m) => m == n,
+        Piece::Complete(m) => m == n,
         _ => false,
     }
 }
 
 fn partial(buf: &[u8]) -> bool {
-    matches!(parse_method(buf), Method::Partial)
+    matches!(parse_method(buf), Piece::Partial)
 }
 
 fn invalid(buf: &[u8]) -> bool {
-    matches!(parse_method(buf), Method::Invalid)
+    matches!(parse_method(buf), Piece::Invalid)
 }
 
 #[test]
@@ -50,4 +50,37 @@ fn refuses_bad_methods() {
     check(invalid(b"G\x00ET / HTTP/1.1\r\n"));
     check(invalid(b"GET\r\n"));
     check(invalid(b"\r\nGET / HTTP/1.1\r\n"));
+}
+
+fn target(buf: &[u8], n: usize) -> bool {
+    match parse_target(buf) {
+        Piece::Complete(m) => m == n,
+        _ => false,
+    }
+}
+
+#[test]
+fn reads_each_target_form() {
+    check(target(b"/ HTTP/1.1\r\n", 1));
+    check(target(b"/users?id=42 HTTP/1.1\r\n", 12));
+    check(target(b"http://example.com/a HTTP/1.1\r\n", 20));
+    check(target(b"example.com:443 HTTP/1.1\r\n", 15));
+    check(target(b"* HTTP/1.1\r\n", 1));
+    check(target(b"/%7Euser HTTP/1.1\r\n", 8));
+}
+
+#[test]
+fn waits_for_the_rest_of_the_target() {
+    check(matches!(parse_target(b""), Piece::Partial));
+    check(matches!(parse_target(b"/users"), Piece::Partial));
+}
+
+#[test]
+fn refuses_bad_targets() {
+    check(matches!(parse_target(b" / HTTP/1.1\r\n"), Piece::Invalid));
+    check(matches!(parse_target(b"/a\tb HTTP/1.1\r\n"), Piece::Invalid));
+    check(matches!(parse_target(b"/a\x00 HTTP/1.1\r\n"), Piece::Invalid));
+    check(matches!(parse_target(b"/a\x7F HTTP/1.1\r\n"), Piece::Invalid));
+    check(matches!(parse_target(b"/caf\xC3\xA9 HTTP/1.1\r\n"), Piece::Invalid));
+    check(matches!(parse_target(b"/\r\n"), Piece::Invalid));
 }
