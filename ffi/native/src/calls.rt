@@ -1,0 +1,280 @@
+//! Calls every function that `ffi/` exports, but `parse_head`, on the corpus.
+//!
+//! One line per input and function: the input's name, the function's, and a
+//! checksum of all the answers. For a file, those are the answers for each of
+//! its prefixes. `framework/ironwire-core/tests/calls.rs` makes the same lines
+//! from the library's answers; change both together.
+
+use body::{chunk_size, framing, Framing, Size};
+use connection::persistent;
+use headers::{parse_field, Field, FieldError};
+use request_line::{path_len, Version};
+use response::{push_content_length, push_field, push_status};
+use router::{check_value, compile, dispatch_indexed, param, query_value, Decoded, Dispatch, Param, Query};
+
+/// FNV-1a, over whole numbers.
+#[derive(Drop)]
+struct Sum(u64);
+
+impl Sum {
+    fn new() -> Sum {
+        Sum(0xcbf2_9ce4_8422_2325)
+    }
+
+    fn add(&mut self, value: usize) {
+        self.0 = (self.0 ^ value as u64).wrapping_mul(0x100_0000_01b3);
+    }
+
+    fn all(&mut self, status: usize, a: usize, b: usize, c: usize) {
+        self.add(status);
+        self.add(a);
+        self.add(b);
+        self.add(c);
+    }
+
+    fn bytes(&mut self, bytes: &[u8]) {
+        self.add(bytes.len());
+        for &b in bytes {
+            self.add(b as usize);
+        }
+    }
+}
+
+const COUNTS: [usize; 4] = [0, 1, 3, 100];
+const KEYS: [&[u8]; 6] = [b"", b"q", b"page", b"lang", b"Host", b"GET /search?q"];
+const CODES: [u16; 9] = [0, 99, 100, 200, 204, 404, 599, 600, 65535];
+const NAMES: [&[u8]; 5] = [b"", b"X-Name", b"Bad Name", b"Bad:Name", b"Content-Type"];
+
+#[unconfined]
+fn line(input: &str, function: &str, sum: Sum) {
+    println!("{input}\t{function}\t{}", sum.0);
+}
+
+fn add_field(sum: &mut Sum, start: usize, buf: &[u8]) -> usize {
+    match parse_field(buf) {
+        Field::Complete(m, s, v, e) => {
+            sum.all(0, start, m, start + s);
+            sum.all(v, e, 0, 0);
+            e
+        }
+        Field::Partial => {
+            sum.add(1);
+            0
+        }
+        Field::Invalid(FieldError::BadName) => {
+            sum.add(2);
+            0
+        }
+        Field::Invalid(FieldError::BadValue) => {
+            sum.add(3);
+            0
+        }
+    }
+}
+
+#[unconfined]
+pub fn file(name: &str, bytes: &[u8]) {
+    let mut paths = Sum::new();
+    let mut field = Sum::new();
+    let mut frames = Sum::new();
+    let mut chunks = Sum::new();
+    let mut persists = Sum::new();
+    let mut queries = Sum::new();
+    let mut checks = Sum::new();
+    let mut k = 0;
+    while k <= bytes.len() {
+        let buf = &bytes[..k];
+        paths.add(path_len(buf));
+        add_field(&mut field, 0, buf);
+        for count in COUNTS {
+            match framing(buf, count) {
+                Framing::NoBody => frames.all(0, 0, 0, 0),
+                Framing::Sized(n) => frames.all(1, n, 0, 0),
+                Framing::Chunked => frames.all(2, 0, 0, 0),
+                Framing::Invalid => frames.all(3, 0, 0, 0),
+            }
+            persists.add(persistent(Version::Http10, buf, count) as usize);
+            persists.add(persistent(Version::Http11, buf, count) as usize);
+        }
+        match chunk_size(buf) {
+            Size::Complete(n, h) => chunks.all(0, n, h, 0),
+            Size::Partial => chunks.all(1, 0, 0, 0),
+            Size::Invalid => chunks.all(2, 0, 0, 0),
+        }
+        for key in KEYS {
+            match query_value(buf, key) {
+                Query::At(s, v) => queries.all(0, s, v, 0),
+                Query::Missing => queries.all(1, 0, 0, 0),
+            }
+        }
+        for slash in [false, true] {
+            match check_value(buf, slash) {
+                Decoded::Valid(n) => checks.all(0, n, 0, 0),
+                Decoded::Invalid => checks.all(1, 0, 0, 0),
+            }
+        }
+        k += 1;
+    }
+    line(name, "path_len", paths);
+    line(name, "parse_field", field);
+    line(name, "framing", frames);
+    line(name, "chunk_size", chunks);
+    line(name, "persistent", persists);
+    line(name, "query_value", queries);
+    line(name, "check_value", checks);
+
+    // What follows the first line, as the header block it is in corpus/heads.
+    let mut start = 0;
+    while start < bytes.len() && bytes[start] != b'\n' {
+        start += 1;
+    }
+    let block = if start < bytes.len() { &bytes[start + 1..] } else { bytes };
+    let mut frames = Sum::new();
+    let mut persists = Sum::new();
+    let mut count = 0;
+    while count <= 101 {
+        match framing(block, count) {
+            Framing::NoBody => frames.all(0, 0, 0, 0),
+            Framing::Sized(n) => frames.all(1, n, 0, 0),
+            Framing::Chunked => frames.all(2, 0, 0, 0),
+            Framing::Invalid => frames.all(3, 0, 0, 0),
+        }
+        persists.add(persistent(Version::Http10, block, count) as usize);
+        persists.add(persistent(Version::Http11, block, count) as usize);
+        count += 1;
+    }
+    line(name, "framing of the block", frames);
+    line(name, "persistent of the block", persists);
+    let mut fields = Sum::new();
+    let mut at = 0;
+    let mut count = 0;
+    while count < 101 {
+        match parse_field(&block[at..]) {
+            Field::Complete(m, s, v, e) => {
+                fields.all(at, m, at + s, v);
+                at += e;
+                count += 1;
+            }
+            _ => break,
+        }
+    }
+    fields.add(count);
+    line(name, "parse_fields", fields);
+
+    // The data of chunks, each followed by CRLF, up to the last or a bad one.
+    let mut walk = Sum::new();
+    let mut at = 0;
+    while at <= bytes.len() {
+        match chunk_size(&bytes[at..]) {
+            Size::Complete(n, h) => {
+                walk.all(0, n, h, 0);
+                if n == 0 || n > bytes.len() {
+                    break;
+                }
+                at += h + n + 2;
+            }
+            _ => break,
+        }
+    }
+    line(name, "chunk_size of each chunk", walk);
+
+    // Whole lines are refused for their CRLF, so also each line without it.
+    let mut statuses = Sum::new();
+    let mut pushed = Sum::new();
+    let mut at = 0;
+    let mut end = 0;
+    while end <= bytes.len() {
+        if end == bytes.len() || bytes[end] == b'\n' {
+            let stop = if end > at && bytes[end - 1] == b'\r' { end - 1 } else { end };
+            write_with(&mut statuses, &mut pushed, &bytes[at..stop]);
+            at = end + 1;
+        }
+        end += 1;
+    }
+    write_with(&mut statuses, &mut pushed, bytes);
+    line(name, "push_status", statuses);
+    line(name, "push_field", pushed);
+}
+
+fn write_with(statuses: &mut Sum, pushed: &mut Sum, text: &[u8]) {
+    for code in CODES {
+        let mut out: Vec<u8> = Vec::new();
+        statuses.add(push_status(&mut out, code, text) as usize);
+        statuses.bytes(&out);
+    }
+    for name in NAMES {
+        let mut out: Vec<u8> = Vec::new();
+        pushed.add(push_field(&mut out, name, text) as usize);
+        pushed.bytes(&out);
+    }
+    let mut out: Vec<u8> = Vec::new();
+    pushed.add(push_field(&mut out, text, b"value") as usize);
+    pushed.bytes(&out);
+}
+
+#[unconfined]
+pub fn numbers() {
+    let mut sum = Sum::new();
+    let mut n: usize = 1;
+    loop {
+        for near in [n - 1, n, n + 1] {
+            let mut out: Vec<u8> = Vec::new();
+            push_content_length(&mut out, near);
+            sum.bytes(&out);
+        }
+        if n > usize::MAX / 10 {
+            break;
+        }
+        n *= 10;
+    }
+    let mut out: Vec<u8> = Vec::new();
+    push_content_length(&mut out, usize::MAX);
+    sum.bytes(&out);
+    line("numbers", "push_content_length", sum);
+}
+
+/// Every request of the file, a `METHOD /path` line each, and each path also
+/// with a method that no route has.
+#[unconfined]
+pub fn routes(table: &[u8], requests: &[u8]) {
+    let index = compile(table);
+    let mut sum = Sum::new();
+    sum.add(index.len());
+    for &number in &index {
+        sum.add(number);
+    }
+    line("routes", "compile", sum);
+
+    let mut found = Sum::new();
+    let mut params = Sum::new();
+    let mut at = 0;
+    while at < requests.len() {
+        let mut space = at;
+        while requests[space] != b' ' {
+            space += 1;
+        }
+        let mut end = space;
+        while end < requests.len() && requests[end] != b'\n' {
+            end += 1;
+        }
+        let path = &requests[space + 1..end];
+        for method in [&requests[at..space], b"BREW"] {
+            match dispatch_indexed(table, index.as_slice(), method, path) {
+                Dispatch::Found(i, s, v) => {
+                    found.all(0, i, s, v);
+                    for k in [0, 1, 2, 3] {
+                        match param(&table[s..s + v], path, k) {
+                            Param::At(s, v) => params.all(0, s, v, 0),
+                            Param::Missing => params.all(1, 0, 0, 0),
+                        }
+                    }
+                }
+                Dispatch::MethodNotAllowed => found.all(1, 0, 0, 0),
+                Dispatch::NotFound => found.all(2, 0, 0, 0),
+            }
+        }
+        at = end + 1;
+    }
+    line("routes", "dispatch", found);
+    line("routes", "param", params);
+}

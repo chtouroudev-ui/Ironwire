@@ -1,18 +1,28 @@
-//! The C interface of the proven request head parser. UNPROVEN glue: it calls
-//! `request::parse_head`, which is proven, and copies its answer into a C
-//! struct. It allocates nothing and keeps nothing: the caller owns the buffer.
+//! The C interface of the proven crates, for `framework/ironwire-core`.
+//! UNPROVEN glue: each function calls proven ones and copies the answer into
+//! a C struct or into the caller's buffer.
+//!
+//! The caller owns every buffer, and nothing here keeps a pointer. A few
+//! functions allocate while they run, and free it before they return, so no
+//! memory crosses between the two heaps.
+//!
+//! `framework/ironwire-core/src/raw.rs` declares the same structs and
+//! functions; change both together.
 
-use headers::BlockError;
+use body::{chunk_size, framing, Framing, Size};
+use connection::persistent;
+use headers::{parse_field, BlockError, Field, FieldError};
 use request::{parse_head, Head, HeadError};
-use request_line::{Reason, Version};
+use request_line::{path_len, Reason, Version};
+use response::{push_content_length, push_field, push_status};
+use router::{check_value, compile, dispatch_indexed, param, query_value, Decoded, Dispatch, Param, Query};
 use std::alloc::Heap;
 
-// A library that links std names its allocator, even if it never allocates.
+// A library that links std names its allocator.
 #[global_allocator]
 static HEAP: Heap = Heap;
 
-/// The answer of `ironwire_parse_head`. `framework/ironwire-core/src/lib.rs`
-/// declares the same struct; change both together.
+/// The answer of `ironwire_parse_head`.
 #[repr(C)]
 #[derive(Copy, Clone, Drop)]
 pub struct RawHead {
@@ -30,12 +40,37 @@ pub struct RawHead {
     end: usize,
 }
 
+/// The answer of the functions that give at most three numbers. What
+/// `status` and the numbers mean is said at each function. A number that
+/// says nothing is 0.
+#[repr(C)]
+#[derive(Copy, Clone, Drop)]
+pub struct RawAnswer {
+    status: usize,
+    a: usize,
+    b: usize,
+    c: usize,
+}
+
+/// Where a field is in its block.
+#[repr(C)]
+#[derive(Copy, Clone, Drop)]
+pub struct RawField {
+    name_start: usize,
+    name_len: usize,
+    value_start: usize,
+    value_len: usize,
+}
+
 fn without_numbers(status: u32, error: u32) -> RawHead {
     RawHead { status, error, method_len: 0, target_len: 0, version: 0, field_count: 0, end: 0 }
 }
 
-/// In C: `struct raw_head ironwire_parse_head(const uint8_t *bytes, size_t length)`.
-/// `bytes` may be null if `length` is 0.
+fn answer(status: usize, a: usize, b: usize, c: usize) -> RawAnswer {
+    RawAnswer { status, a, b, c }
+}
+
+/// `request::parse_head`.
 #[unsafe(no_mangle)]
 pub extern "C" fn ironwire_parse_head(buf: &[u8]) -> RawHead {
     match parse_head(buf) {
@@ -59,4 +94,165 @@ pub extern "C" fn ironwire_parse_head(buf: &[u8]) -> RawHead {
             BlockError::TooLong => 7,
         }),
     }
+}
+
+/// `request_line::path_len`: how much of a target comes before its `?`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ironwire_path_len(target: &[u8]) -> usize {
+    path_len(target)
+}
+
+/// `headers::parse_field`, for the first line of a block. 0: complete, with
+/// the end of the line in `c`, and the field in `out`. 1: partial. 2: bad
+/// name. 3: bad value.
+#[unsafe(no_mangle)]
+pub extern "C" fn ironwire_parse_field(buf: &[u8], out: &mut RawField) -> RawAnswer {
+    match parse_field(buf) {
+        Field::Complete(m, s, v, e) => {
+            *out = RawField { name_start: 0, name_len: m, value_start: s, value_len: v };
+            answer(0, 0, 0, e)
+        }
+        Field::Partial => answer(1, 0, 0, 0),
+        Field::Invalid(FieldError::BadName) => answer(2, 0, 0, 0),
+        Field::Invalid(FieldError::BadValue) => answer(3, 0, 0, 0),
+    }
+}
+
+/// `headers::parse_field` again and again, from the start of a block: fills
+/// `out` until it is full or a line is not a complete field, and returns how
+/// many it filled. One call for a whole block, since each call costs time.
+#[unsafe(no_mangle)]
+pub extern "C" fn ironwire_parse_fields(block: &[u8], out: &mut [RawField]) -> usize {
+    let mut start = 0;
+    let mut count = 0;
+    while count < out.len() {
+        match parse_field(&block[start..]) {
+            Field::Complete(m, s, v, e) => {
+                out[count] = RawField { name_start: start, name_len: m, value_start: start + s, value_len: v };
+                start += e;
+                count += 1;
+            }
+            _ => return count,
+        }
+    }
+    count
+}
+
+/// `body::framing`. 0: no body, 1: `a` bytes, 2: chunked, 3: invalid.
+#[unsafe(no_mangle)]
+pub extern "C" fn ironwire_framing(block: &[u8], count: usize) -> RawAnswer {
+    match framing(block, count) {
+        Framing::NoBody => answer(0, 0, 0, 0),
+        Framing::Sized(n) => answer(1, n, 0, 0),
+        Framing::Chunked => answer(2, 0, 0, 0),
+        Framing::Invalid => answer(3, 0, 0, 0),
+    }
+}
+
+/// `body::chunk_size`. 0: a chunk of `a` bytes, whose size line takes `b`.
+/// 1: partial, 2: invalid.
+#[unsafe(no_mangle)]
+pub extern "C" fn ironwire_chunk_size(buf: &[u8]) -> RawAnswer {
+    match chunk_size(buf) {
+        Size::Complete(n, h) => answer(0, n, h, 0),
+        Size::Partial => answer(1, 0, 0, 0),
+        Size::Invalid => answer(2, 0, 0, 0),
+    }
+}
+
+/// `connection::persistent`. `version` is 10 for HTTP/1.0, else HTTP/1.1.
+#[unsafe(no_mangle)]
+pub extern "C" fn ironwire_persistent(version: usize, block: &[u8], count: usize) -> bool {
+    let version = if version == 10 { Version::Http10 } else { Version::Http11 };
+    persistent(version, block, count)
+}
+
+/// `router::compile`: returns how many numbers the index of `table` has, and
+/// writes them to `out` if it is that long.
+#[unsafe(no_mangle)]
+pub extern "C" fn ironwire_compile(table: &[u8], out: &mut [usize]) -> usize {
+    let index = compile(table);
+    if index.len() <= out.len() {
+        let mut i = 0;
+        while i < index.len() {
+            out[i] = index[i];
+            i += 1;
+        }
+    }
+    index.len()
+}
+
+/// `router::dispatch_indexed`. `index` has to be what `ironwire_compile` gave
+/// for this `table`. 0: route `a`, whose pattern is `table[b..b + c]`.
+/// 1: another method, 2: not found.
+#[unsafe(no_mangle)]
+pub extern "C" fn ironwire_dispatch(table: &[u8], index: &[usize], method: &[u8], path: &[u8]) -> RawAnswer {
+    match dispatch_indexed(table, index, method, path) {
+        Dispatch::Found(i, s, v) => answer(0, i, s, v),
+        Dispatch::MethodNotAllowed => answer(1, 0, 0, 0),
+        Dispatch::NotFound => answer(2, 0, 0, 0),
+    }
+}
+
+/// `router::param`. 0: `path[a..a + b]`, 1: missing.
+#[unsafe(no_mangle)]
+pub extern "C" fn ironwire_param(pattern: &[u8], path: &[u8], k: usize) -> RawAnswer {
+    match param(pattern, path, k) {
+        Param::At(s, v) => answer(0, s, v, 0),
+        Param::Missing => answer(1, 0, 0, 0),
+    }
+}
+
+/// `router::query_value`. 0: `query[a..a + b]`, 1: missing.
+#[unsafe(no_mangle)]
+pub extern "C" fn ironwire_query_value(query: &[u8], key: &[u8]) -> RawAnswer {
+    match query_value(query, key) {
+        Query::At(s, v) => answer(0, s, v, 0),
+        Query::Missing => answer(1, 0, 0, 0),
+    }
+}
+
+/// `router::check_value`. 0: it decodes to `a` bytes, 1: invalid.
+#[unsafe(no_mangle)]
+pub extern "C" fn ironwire_check_value(buf: &[u8], slash: bool) -> RawAnswer {
+    match check_value(buf, slash) {
+        Decoded::Valid(n) => answer(0, n, 0, 0),
+        Decoded::Invalid => answer(1, 0, 0, 0),
+    }
+}
+
+/// Copies `line` to `out`. 0: written, `a` bytes. 2: `out` is too short, and
+/// `a` bytes are needed.
+fn give(line: &Vec<u8>, out: &mut [u8]) -> RawAnswer {
+    if line.len() > out.len() {
+        return answer(2, line.len(), 0, 0);
+    }
+    let mut i = 0;
+    while i < line.len() {
+        out[i] = line[i];
+        i += 1;
+    }
+    answer(0, line.len(), 0, 0)
+}
+
+/// `response::push_status`, into `out`. 0 and 2 as `give`, 1: refused.
+#[unsafe(no_mangle)]
+pub extern "C" fn ironwire_push_status(out: &mut [u8], code: u16, reason: &[u8]) -> RawAnswer {
+    let mut line: Vec<u8> = Vec::new();
+    if push_status(&mut line, code, reason) { give(&line, out) } else { answer(1, 0, 0, 0) }
+}
+
+/// `response::push_field`, into `out`. 0 and 2 as `give`, 1: refused.
+#[unsafe(no_mangle)]
+pub extern "C" fn ironwire_push_field(out: &mut [u8], name: &[u8], value: &[u8]) -> RawAnswer {
+    let mut line: Vec<u8> = Vec::new();
+    if push_field(&mut line, name, value) { give(&line, out) } else { answer(1, 0, 0, 0) }
+}
+
+/// `response::push_content_length`, into `out`. As `give`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ironwire_push_content_length(out: &mut [u8], n: usize) -> RawAnswer {
+    let mut line: Vec<u8> = Vec::new();
+    push_content_length(&mut line, n);
+    give(&line, out)
 }

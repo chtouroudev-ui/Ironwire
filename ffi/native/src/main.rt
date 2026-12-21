@@ -1,9 +1,14 @@
-//! Prints the answer of `request::parse_head`, called from Rattle with no
-//! foreign code, for every prefix of every given file, the whole file included.
+//! Prints what the proven crates answer when Rattle calls them, with no
+//! foreign code, for the tests of framework/ to compare with.
 //!
-//! Usage: native FILE...
-//! One line per call: FILE, the prefix's length, then
-//!   complete METHOD_LEN TARGET_LEN VERSION FIELD_COUNT END | partial | invalid ERROR
+//! Usage:
+//!   native heads FILE...  `request::parse_head` for every prefix of every
+//!     file, the whole file included. One line per call: FILE, the prefix's
+//!     length, then complete METHOD_LEN TARGET_LEN VERSION FIELD_COUNT END |
+//!     partial | invalid ERROR
+//!   native calls TABLE REQUESTS FILE...  the other functions; see calls.rt
+
+mod calls;
 
 use headers::BlockError;
 use request::{parse_head, Head, HeadError};
@@ -25,10 +30,27 @@ fn error_name(error: HeadError) -> &'static str {
 }
 
 #[unconfined]
+pub fn read_file(path: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    File::open(path).unwrap().read_to_end(&mut bytes).unwrap();
+    bytes
+}
+
+#[unconfined]
 fn main() {
-    for path in env::args().skip(1) {
-        let mut bytes = Vec::new();
-        File::open(&path).unwrap().read_to_end(&mut bytes).unwrap();
+    let mut arguments = env::args().skip(1);
+    if arguments.next().unwrap() == "calls" {
+        let table = read_file(&arguments.next().unwrap());
+        let requests = read_file(&arguments.next().unwrap());
+        calls::routes(&table, &requests);
+        calls::numbers();
+        for path in arguments {
+            calls::file(&path, &read_file(&path));
+        }
+        return;
+    }
+    for path in arguments {
+        let bytes = read_file(&path);
         let mut k = 0;
         while k <= bytes.len() {
             match parse_head(&bytes[..k]) {

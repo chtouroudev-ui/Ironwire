@@ -1,8 +1,8 @@
 load("@rattle//bazel:rules.bzl", "rattle_exports", "rattle_join", "rattle_library")
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 
-# The proven head parser as a shared object with a C interface. UNPROVEN: the
-# exported function is glue around proven code, and no verdict covers the
+# The proven crates as a shared object with a C interface. UNPROVEN: the
+# exported functions are glue around proven code, and no verdict covers the
 # joined library. See ffi/README.md.
 rattle_library(
     name = "ironwire_core",
@@ -10,9 +10,13 @@ rattle_library(
     cc_deps = [],
     proved = False,
     deps = [
+        "//crates/body",
+        "//crates/connection",
         "//crates/headers",
         "//crates/request",
         "//crates/request_line",
+        "//crates/response",
+        "//crates/router",
         "@rattle//library/std",
     ],
 )
