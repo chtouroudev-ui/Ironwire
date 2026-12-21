@@ -26,10 +26,12 @@ ironwire/
 ├── CONTRIBUTING.md
 ├── LICENSE                  # Apache-2.0
 ├── NOTICE                   # Rattle attribution (Anthropic)
-├── MODULE.bazel             # (phase 0) depends on @rattle, pinned commit
-├── .bazelversion            # (phase 0)
+├── MODULE.bazel             # depends on @rattle (tested commit noted inside)
+├── .bazelversion            # Bazel 9.3.1, same as Rattle
+├── .bazelrc                 # imports user.bazelrc
+├── user.bazelrc.example     # where your Rattle checkout is
 ├── crates/
-│   └── request_line/        # milestone 1 (not created yet)
+│   └── request_line/        # milestone 1 (empty crate for now)
 │       ├── BUILD.bazel      # rattle_library + tests
 │       ├── src/lib.rt       # the parser
 │       ├── specs/Lib.antt   # what a valid request line is
@@ -77,8 +79,10 @@ Rattle repository. Do not guess syntax or APIs.
 
 ## Dependencies
 
-- **Rattle** is pulled as an external Bazel module and pinned to a precise
-  commit in `MODULE.bazel`. Upgrades are deliberate, in their own pull request.
+- **Rattle** is an external Bazel module. Its rules need a local checkout
+  with a built compiler, so `user.bazelrc` points Bazel at it with
+  `--override_module`. `MODULE.bazel` records the Rattle commit that Ironwire
+  is tested with. Upgrades are deliberate, in their own pull request.
 - **Target platform**: x86-64 Linux only (AVX2, no glibc), as required by
   Rattle.
 

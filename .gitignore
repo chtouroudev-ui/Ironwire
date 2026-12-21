@@ -1,6 +1,6 @@
 # Bazel
 /bazel-*
-.bazelrc.user
+/user.bazelrc
 MODULE.bazel.lock.tmp
 
 # Rust comparison benchmarks
@@ -22,3 +22,4 @@ perf.data*
 # Environment
 .env
 .env.*
+/MODULE.bazel.lock

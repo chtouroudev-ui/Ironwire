@@ -1,0 +1,2 @@
+# Machine-specific options, such as where Rattle is. Not committed.
+try-import %workspace%/user.bazelrc

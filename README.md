@@ -60,13 +60,14 @@ two never mix.
 
 ## Build
 
-Not buildable yet. Once the first crate lands, building will require
-x86-64 Linux with AVX2, 16 GiB RAM, Bazelisk installed as `bazel`, and a
-built Rattle toolchain (see [docs/setup.md](docs/setup.md)). The intended
-commands are:
+Building requires x86-64 Linux with AVX2, 16 GiB RAM, Bazelisk installed as
+`bazel`, and a built Rattle toolchain. Point Bazel at your Rattle checkout in
+`user.bazelrc` (copy `user.bazelrc.example`), then:
 
     bazel build //crates/request_line         # compile AND check every proof
-    bazel test  //crates/request_line:tests
+
+`crates/request_line` is still empty: it only shows that the toolchain is set
+up. Step-by-step instructions are in [docs/setup.md](docs/setup.md).
 
 ## Benchmarks
 
