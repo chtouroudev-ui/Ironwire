@@ -3,8 +3,8 @@
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    Bool, List, [], cond, drop, eqb, false, length, take, true, ℕ, ◌&&◌, ◌∷◌, ◌+◌
-from Rattle.router.types use Route, Param
+    Bool, List, [], cond, drop, eqb, false, length, ltb, take, true, ℕ, ◌&&◌, ◌∷◌, ◌+◌, ◌-◌
+from Rattle.router.types use Route, Param, Dispatch
 
 -- Whether `buf` starts with the byte `b`.
 abbrev pub starts_with : List ℕ → ℕ → Bool
@@ -66,3 +66,43 @@ find (suc l) k n pos p q = cond (eqb (length p) 0) Param.Missing
 
 abbrev pub param : List ℕ → List ℕ → ℕ → Param
 param pattern path k = find (suc (length pattern)) k 0 0 pattern path
+
+-- The bytes before the first `stop`, or all of them.
+abbrev pub until : List ℕ → ℕ → ℕ
+until [] _ = 0
+until (c ∷ rest) stop = cond (eqb c stop) 0 (suc (until rest stop))
+
+-- A route table is text: one route per line, the method, one space, then
+-- the pattern, such as `GET /users/:id`. Lines end with LF; the last one may
+-- not. A line with no space is no route.
+abbrev pub line : List ℕ → List ℕ
+line t = take (until t 10) t
+
+-- How many bytes the first line takes, with its LF if it has one.
+abbrev pub next : List ℕ → ℕ
+next t = cond (ltb (until t 10) (length t)) (until t 10 + 1) (until t 10)
+
+-- The length of the method of the first line.
+abbrev pub mlen : List ℕ → ℕ
+mlen t = until (line t) 32
+
+-- The rest of the table, from line number `idx`, which starts at byte
+-- `pos`. `seen` says that an earlier route matched the path with another
+-- method. Found(i, s, v): route number i, whose pattern is table[s..s+v].
+abbrev pub lookup : ℕ → ℕ → Bool → ℕ → List ℕ → List ℕ → List ℕ → Dispatch
+lookup zero _ seen _ _ _ _ = cond seen Dispatch.MethodNotAllowed Dispatch.NotFound
+lookup (suc l) idx seen pos t method path = cond (eqb (length t) 0)
+  (cond seen Dispatch.MethodNotAllowed Dispatch.NotFound)
+  (cond (ltb (mlen t) (until t 10))
+    (elim (match_route (drop (mlen t + 1) (line t)) path) [
+      | Route.Match _ ↦ cond (same (take (mlen t) (line t)) method)
+          (Dispatch.Found idx (pos + mlen t + 1) (until t 10 - mlen t - 1))
+          (lookup l (suc idx) true (pos + next t) (drop (next t) t) method path)
+      | Route.NoMatch ↦ lookup l (suc idx) seen (pos + next t) (drop (next t) t) method path ])
+    (lookup l (suc idx) seen (pos + next t) (drop (next t) t) method path))
+
+-- The first route whose pattern matches the path and whose method is the
+-- request's. If none, MethodNotAllowed when some route matched the path,
+-- else NotFound.
+abbrev pub dispatch : List ℕ → List ℕ → List ℕ → Dispatch
+dispatch table method path = lookup (suc (length table)) 0 false 0 table method path

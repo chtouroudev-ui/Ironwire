@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.router.crate.given use seg_len-given, same-given, match_route-given, param-given
+from Rattle.router.crate.given use seg_len-given, same-given, match_route-given, param-given, until-given, dispatch-given
 use Rattle.router.specs as specs
 from RattleGenerated.Prelude use drop, length, ℕ, ◌+◌, ◌≡◌, ◌≤◌
 
@@ -44,5 +44,24 @@ param = record {
     × (now.i ≤ length now.pattern.now)
     × (now.j ≤ length now.path.now)
     × (now.n ≤ now.i);
+  loop-left-measure = λ now. now.left;
+}
+
+-- `i` bytes were read, none of them `stop`.
+abbrev pub until {𝓁} : until-given {𝓁, _}
+until = record {
+  loop-b = λ now.
+    (now.i + specs.until now.b-iterator now.stop ≡ specs.until now.buf.now now.stop)
+    × (now.i + length now.b-iterator ≡ length now.buf.now);
+}
+
+-- The spec goes on from line `idx`, at byte `pos` of the table.
+abbrev pub dispatch {𝓁} : dispatch-given {𝓁, _}
+dispatch = record {
+  loop-left = λ now.
+    (specs.lookup now.left now.idx now.seen now.pos (drop now.pos now.table.now) now.method.now now.path.now
+      ≡ specs.dispatch now.table.now now.method.now now.path.now)
+    × (now.pos ≤ length now.table.now)
+    × (now.idx ≤ now.pos);
   loop-left-measure = λ now. now.left;
 }

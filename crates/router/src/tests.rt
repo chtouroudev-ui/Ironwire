@@ -70,3 +70,45 @@ fn finds_parameters() {
     check(missing(b"/users/:id", b"/users/", 0));
     check(missing(b"/users/:id", b"/people/42", 0));
 }
+
+const TABLE: &[u8] = b"GET /\nGET /users\nPOST /users\nGET /users/:id\nDELETE /users/:id\nGET /users/:id/posts/:post\nGET /files/:name";
+
+fn found(method: &[u8], path: &[u8], i: usize, pattern: &[u8]) -> bool {
+    match dispatch(TABLE, method, path) {
+        Dispatch::Found(i2, s, v) => i2 == i && same(&TABLE[s..s + v], pattern),
+        _ => false,
+    }
+}
+
+#[test]
+fn dispatches_requests() {
+    check(found(b"GET", b"/", 0, b"/"));
+    check(found(b"GET", b"/users", 1, b"/users"));
+    check(found(b"POST", b"/users", 2, b"/users"));
+    check(found(b"GET", b"/users/42", 3, b"/users/:id"));
+    check(found(b"DELETE", b"/users/42", 4, b"/users/:id"));
+    check(found(b"GET", b"/users/42/posts/7", 5, b"/users/:id/posts/:post"));
+    check(found(b"GET", b"/files/a.txt", 6, b"/files/:name"));
+    check(matches!(dispatch(TABLE, b"PUT", b"/users/42"), Dispatch::MethodNotAllowed));
+    check(matches!(dispatch(TABLE, b"POST", b"/"), Dispatch::MethodNotAllowed));
+    check(matches!(dispatch(TABLE, b"get", b"/users"), Dispatch::MethodNotAllowed));
+    check(matches!(dispatch(TABLE, b"GET", b"/nothing"), Dispatch::NotFound));
+    check(matches!(dispatch(TABLE, b"GET", b"/users/42/posts"), Dispatch::NotFound));
+    check(matches!(dispatch(b"", b"GET", b"/"), Dispatch::NotFound));
+    check(matches!(dispatch(b"GET\n\nGET /a\n", b"GET", b"/a"), Dispatch::Found(2, 9, 2)));
+    check(matches!(dispatch(b"GET /a\nGET /a", b"GET", b"/a"), Dispatch::Found(0, 4, 2)));
+}
+
+#[test]
+fn takes_parameters_from_the_found_route() {
+    let path: &[u8] = b"/users/42/posts/7";
+    match dispatch(TABLE, b"GET", path) {
+        Dispatch::Found(_, s, v) => {
+            let pattern = &TABLE[s..s + v];
+            check(matches!(match_route(pattern, path), Route::Match(2)));
+            check(matches!(param(pattern, path, 0), Param::At(7, 2)));
+            check(matches!(param(pattern, path, 1), Param::At(16, 1)));
+        }
+        _ => check(false),
+    }
+}

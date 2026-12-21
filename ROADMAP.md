@@ -141,7 +141,8 @@ and the query, all on in-memory buffers.
    equal to the spec, with every parameter inside the path. (Done.)
 2. A route table: the first route whose method and pattern match wins, and
    a path that no route matches gets `NotFound` (or `MethodNotAllowed` when
-   only the method differs). Proven equal to the spec.
+   only the method differs). Proven equal to the spec. (Done: the table is
+   text, one `METHOD /pattern` per line.)
 3. Validation of parameters: unsigned decimal numbers without overflow,
    percent-decoding that rejects bad escapes, `/` and NUL bytes once
    decoded. Proven.

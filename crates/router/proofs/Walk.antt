@@ -1,9 +1,9 @@
 -- One turn of the matching loop, as the spec says it.
 
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use List, cond, drop, eqb, length, take, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, refl
-from Rattle.router.specs use find, same, seg_len, starts_with, walk
-from Rattle.router.types use Param, Route
+from RattleGenerated.Prelude use Bool, List, cond, drop, eqb, length, ltb, take, true, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, refl
+from Rattle.router.specs use find, line, lookup, match_route, mlen, next, same, seg_len, starts_with, until, walk
+from Rattle.router.types use Dispatch, Param, Route
 
 -- With at least one turn left, `walk` reads one segment.
 pub walk-unfold : (left n : ℕ) (p q : List ℕ) → 0 < left
@@ -37,5 +37,21 @@ pub find-unfold : (left k n pos : ℕ) (p q : List ℕ) → 0 < left
         Param.Missing)
 find-unfold zero k n pos p q h = absurd (omega h)
 find-unfold (suc l) k n pos p q h =
+  let a : suc l - 1 ≡ l = omega in
+  rw a refl
+
+-- With at least one turn left, `lookup` reads one line.
+pub lookup-unfold : (left idx : ℕ) (seen : Bool) (pos : ℕ) (t method path : List ℕ) → 0 < left
+  → lookup left idx seen pos t method path ≡ cond (eqb (length t) 0)
+      (cond seen Dispatch.MethodNotAllowed Dispatch.NotFound)
+      (cond (ltb (mlen t) (until t 10))
+        (elim (match_route (drop (mlen t + 1) (line t)) path) [
+          | Route.Match _ ↦ cond (same (take (mlen t) (line t)) method)
+              (Dispatch.Found idx (pos + mlen t + 1) (until t 10 - mlen t - 1))
+              (lookup (left - 1) (suc idx) true (pos + next t) (drop (next t) t) method path)
+          | Route.NoMatch ↦ lookup (left - 1) (suc idx) seen (pos + next t) (drop (next t) t) method path ])
+        (lookup (left - 1) (suc idx) seen (pos + next t) (drop (next t) t) method path))
+lookup-unfold zero idx seen pos t method path h = absurd (omega h)
+lookup-unfold (suc l) idx seen pos t method path h =
   let a : suc l - 1 ≡ l = omega in
   rw a refl
