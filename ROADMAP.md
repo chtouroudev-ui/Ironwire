@@ -13,7 +13,7 @@ networking library. Everything before that works on in-memory buffers.
 | 0 | Tooling | Build the Rattle toolchain; prove a small sample crate from an external Bazel module. Create this repository (README, license, NOTICE, empty crate). | `bazel build` passes outside the Rattle repository |
 | 1 | HTTP request line (milestone 1) | RFC 9112 spec, contracts (total, agrees with spec), at least 200 test cases, benchmark against httparse. | All proofs pass, numbers published, tag `v0.1.0` |
 | 2 | HTTP headers | Header names and values, proven size and count limits, incremental parsing (resume where the buffer ended). | A full GET request (line + headers) is proven |
-| 3 | Request body and buffers | `Content-Length` and chunked encoding, rejection of ambiguous requests (request smuggling), bounded buffer pool. | No ambiguous request is accepted, proven |
+| 3 | Request body and buffers | `Content-Length` and chunked encoding, rejection of ambiguous requests (request smuggling), bounded buffer pool (moved to phase 5). | No ambiguous request is accepted, proven (met, `v0.3.0`) |
 | 4 | Router and validation | Route table with parameters, proven data validation, a small JSON module if the need is confirmed. | Rattle's network system calls studied and judged sufficient |
 | 5 | Experimental HTTP server | Accept, read, write loop on a socket, with the unproven part isolated and documented. Public demo. Go or Java added to comparisons only if useful. | Server stable under local load |
 | 6 | Optimisation and concurrency | Multiple threads, SIMD in the parsers, latency measurements. Public write-up of the three research questions. | n/a |
@@ -98,7 +98,10 @@ milestone 3.
    heads (a fair comparison, unlike milestone 1). (Done: about 4% slower than
    httparse, see `docs/benchmarks.md`.)
 
-## Phase 3: request body and ambiguous requests (in progress)
+## Milestone 3: request body and ambiguous requests (done, `v0.3.0`)
+
+Done on 2026-12-21: the gate of phase 3 is met. The buffer pool (step 5)
+moves to phase 5, where the server's design will say whether it is needed.
 
 **Scope.** A new crate, `crates/body`, decides how a request body is framed
 and decodes it, from in-memory buffers (RFC 9112, section 6). The gate:
@@ -117,5 +120,7 @@ no ambiguous request is accepted, proven.
 4. A whole request, head then body, with `Transfer-Encoding` refused in
    HTTP/1.0. (Done: `request::parse_request`.)
 5. A bounded buffer pool, if the server design of phase 5 confirms the need.
-6. Tests, corpus and benchmark against httparse's chunked decoder.
+   (Moved to phase 5.)
+6. Tests, corpus and benchmark against httparse's chunked decoder. (Done:
+   about 6% slower, see `docs/benchmarks.md`.)
 

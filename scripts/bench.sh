@@ -4,8 +4,10 @@
 #   line: parse_request_line on every file of corpus/valid and
 #         corpus/invalid, each followed by an empty header block.
 #   head: parse_head on every file of corpus/heads, as they are.
+#   chunked: parse_chunked on every file of corpus/chunked, against a loop
+#         over httparse::parse_chunk_size.
 #
-# Usage, from the repository root: scripts/bench.sh [ROUNDS] [line|head]
+# Usage, from the repository root: scripts/bench.sh [ROUNDS] [line|head|chunked]
 # Needs bazel (with user.bazelrc set up), cargo, and awk. Writes the raw
 # round times to bench/results/ and prints a summary.
 
@@ -17,7 +19,11 @@ mkdir -p "$out"
 inputs=$(mktemp -d)
 trap 'rm -rf "$inputs"' EXIT
 
-if [ "$mode" = head ]; then
+if [ "$mode" = chunked ]; then
+  for f in corpus/chunked/*.bin; do
+    cp "$f" "$inputs/$(echo "$f" | tr / _)"
+  done
+elif [ "$mode" = head ]; then
   for f in corpus/heads/valid/*.bin corpus/heads/invalid/*.bin; do
     cp "$f" "$inputs/$(echo "$f" | tr / _)"
   done
