@@ -225,3 +225,20 @@ pub fn parse_request_line(buf: &[u8]) -> Line
         other => other,
     }
 }
+
+/// The length of the path in a request target: the bytes before the first
+/// `?`, or the whole target if it has none. The query is what follows the `?`.
+#[total]
+pub fn path_len(target: &[u8]) -> usize
+    ensures { result ≡ specs.path_len target.now }
+    ensures in_bounds { result ≤ length target.now }
+{
+    let mut n = 0;
+    for &b in target {
+        if b == b'?' {
+            return n;
+        }
+        n += 1;
+    }
+    n
+}
