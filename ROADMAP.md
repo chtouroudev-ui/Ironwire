@@ -14,7 +14,7 @@ networking library. Everything before that works on in-memory buffers.
 | 1 | HTTP request line (milestone 1) | RFC 9112 spec, contracts (total, agrees with spec), at least 200 test cases, benchmark against httparse. | All proofs pass, numbers published, tag `v0.1.0` |
 | 2 | HTTP headers | Header names and values, proven size and count limits, incremental parsing (resume where the buffer ended). | A full GET request (line + headers) is proven |
 | 3 | Request body and buffers | `Content-Length` and chunked encoding, rejection of ambiguous requests (request smuggling), bounded buffer pool (moved to phase 5). | No ambiguous request is accepted, proven (met, `v0.3.0`) |
-| 4 | Router and validation | Route table with parameters, proven data validation, a small JSON module if the need is confirmed. | Rattle's network system calls studied and judged sufficient |
+| 4 | Router and validation | Route table with parameters, proven data validation, a small JSON module if the need is confirmed. | Rattle's network system calls studied and judged sufficient (met: `docs/rattle-networking.md`) |
 | 5 | Experimental HTTP server | Accept, read, write loop on a socket, with the unproven part isolated and documented. Public demo. Go or Java added to comparisons only if useful. | Server stable under local load |
 | 6 | Optimisation and concurrency | Multiple threads, SIMD in the parsers, latency measurements. Public write-up of the three research questions. | n/a |
 
@@ -124,3 +124,29 @@ no ambiguous request is accepted, proven.
 6. Tests, corpus and benchmark against httparse's chunked decoder. (Done:
    about 6% slower, see `docs/benchmarks.md`.)
 
+
+## Phase 4: router and validation (in progress)
+
+**Gate.** Met on 2026-12-21: Rattle's sockets, threads and raw `epoll`
+calls are enough for phase 5. See `docs/rattle-networking.md`.
+
+**Scope.** A new crate, `crates/router`, picks the handler of a request from
+its method and path, and checks the values a handler reads from the path
+and the query, all on in-memory buffers.
+
+**Steps**, each deliverable and checkable on its own:
+
+1. One route: a pattern such as `/users/:id/posts` against a path, segment
+   by segment, where `:name` matches one non-empty segment. Proven total,
+   equal to the spec, with every parameter inside the path.
+2. A route table: the first route whose method and pattern match wins, and
+   a path that no route matches gets `NotFound` (or `MethodNotAllowed` when
+   only the method differs). Proven equal to the spec.
+3. Validation of parameters: unsigned decimal numbers without overflow,
+   percent-decoding that rejects bad escapes, `/` and NUL bytes once
+   decoded. Proven.
+4. The query string: `key=value` pairs split on `&`, and a look-up by key.
+5. Tests, corpus and a benchmark against a simple Rust router on the same
+   routes.
+
+A JSON module is left out until a handler needs one.

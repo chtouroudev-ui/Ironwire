@@ -77,7 +77,9 @@ is read by proven code. The body is framed by exactly one `Content-Length`
 or exactly one `Transfer-Encoding: chunked`, and it is proven that no
 ambiguous request (the basis of request smuggling) is ever accepted.
 Milestone 2 (`v0.2.0`) was the request head, milestone 1 (`v0.1.0`) the
-request line. Next is phase 4: a router and data validation. There is no
+request line. Next is phase 4: a router and data validation. Its gate is
+met: Rattle's sockets are enough for the server of phase 5
+([docs/rattle-networking.md](docs/rattle-networking.md)). There is no
 networking, and there will be none before phase 5. See
 [ROADMAP.md](ROADMAP.md).
 
