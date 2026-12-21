@@ -44,6 +44,7 @@ fn main() {
         let requests = read_file(&arguments.next().unwrap());
         calls::routes(&table, &requests);
         calls::numbers();
+        calls::lifecycles();
         for path in arguments {
             calls::file(&path, &read_file(&path));
         }

@@ -8,6 +8,7 @@
 use body::{chunk_size, framing, Framing, Size};
 use connection::persistent;
 use headers::{parse_field, Field, FieldError};
+use lifecycle::{action, next, served, Action, Event, Phase};
 use request_line::{path_len, Version};
 use response::{push_content_length, push_field, push_status};
 use router::{check_value, compile, dispatch_indexed, param, query_value, Decoded, Dispatch, Param, Query};
@@ -277,4 +278,58 @@ pub fn routes(table: &[u8], requests: &[u8]) {
     }
     line("routes", "dispatch", found);
     line("routes", "param", params);
+}
+
+/// A connection that sees each list of events again and again, until it has
+/// seen 1,100. An event is a number: 0 and 1 complete, 2 and 3 partial (the
+/// odd ones with their flag), then invalid, end, flushed, idle.
+#[unconfined]
+pub fn lifecycles() {
+    let lists: [&[usize]; 12] = [
+        &[0], &[1], &[2], &[3], &[4], &[5], &[6], &[7],
+        &[2, 0, 6], &[0, 0, 0, 1, 0, 2, 4, 6, 6, 0, 2, 5, 0],
+        &[0, 4, 5, 6, 3, 1, 7, 0], &[3, 7, 6],
+    ];
+    let mut sum = Sum::new();
+    for list in lists {
+        let mut phase = Phase::Open;
+        let mut count = 0;
+        let mut i = 0;
+        while i < 1100 {
+            let event = match list[i % list.len()] {
+                0 => Event::Complete(false),
+                1 => Event::Complete(true),
+                2 => Event::Partial(false),
+                3 => Event::Partial(true),
+                4 => Event::Invalid,
+                5 => Event::Eof,
+                6 => Event::Flushed,
+                _ => Event::Idle,
+            };
+            let (what, close) = match action(phase, count, event) {
+                Action::Answer(close) => (0, close as usize),
+                Action::Read => (1, 0),
+                Action::TooLarge => (2, 0),
+                Action::BadRequest => (3, 0),
+                Action::Wait => (4, 0),
+                Action::Shutdown => (5, 0),
+                Action::Drain => (6, 0),
+                Action::Close => (7, 0),
+            };
+            let after = next(phase, count, event);
+            if count < 1000 {
+                count = served(phase, count, event);
+            }
+            phase = after;
+            let place = match phase {
+                Phase::Open => 0,
+                Phase::Closing => 1,
+                Phase::Draining => 2,
+                Phase::Done => 3,
+            };
+            sum.all(what, close, place, count);
+            i += 1;
+        }
+    }
+    line("events", "lifecycle", sum);
 }

@@ -53,6 +53,7 @@ unsafe extern "C" {
     pub fn ironwire_param(pattern: Bytes, pattern_len: usize, path: Bytes, path_len: usize, k: usize) -> RawAnswer;
     pub fn ironwire_query_value(query: Bytes, query_len: usize, key: Bytes, key_len: usize) -> RawAnswer;
     pub fn ironwire_check_value(buf: Bytes, len: usize, slash: bool) -> RawAnswer;
+    pub fn ironwire_lifecycle(phase: usize, count: usize, event: usize, flag: bool) -> RawAnswer;
     pub fn ironwire_push_status(out: *mut u8, room: usize, code: u16, reason: Bytes, len: usize) -> RawAnswer;
     pub fn ironwire_push_field(
         out: *mut u8,

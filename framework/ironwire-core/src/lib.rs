@@ -10,10 +10,12 @@
 //! costs about 15 ns before it does anything, so prefer a function that does
 //! more at once, such as [`read_fields`].
 
+mod lifecycle;
 mod raw;
 mod routes;
 mod write;
 
+pub use lifecycle::{Action, Event, Lifecycle, Phase};
 pub use routes::{Dispatch, RouteTable, check_value, param, query_value};
 pub use write::{push_content_length, push_field, push_status};
 

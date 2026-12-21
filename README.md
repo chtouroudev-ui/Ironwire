@@ -73,8 +73,8 @@ and a row only says "proven" once `bazel build` has checked the proof.
 | `paths` | which request paths may name a file under a folder, phase 12 | `safe`: total, equal to the spec; `safe-no-dot-segment` and `safe-plain-bytes` prove that a safe path has no `/.` (so no `.` or `..` segment, no hidden file) and only letters, digits, `.`, `-`, `_` and `/` | 2 tests (21 inputs) | Rattle front end, x86-64 Linux model, the spec |
 | `ironwire` | the handler API: `Request` and `Response` (phase 7) | not proven itself: thin glue over `router` (parameters, queries) and `response` (every byte written); `header` refuses a field that `push_field` refuses, and `write` falls back to 500 for a bad status or type | 2 tests | the crates it calls |
 | `server/` (not a crate) | experimental server (milestone 5) | **nothing**: the socket loop, threads and handlers are unproven; they call the proven crates above | `scripts/load.sh`: 56 million requests checked, abusive clients | Rattle's `std::net` and threads, Linux |
-| `ffi/` (not a crate) | the head parser as a shared library, for Rust | **nothing**: the exported function is glue, and the joined library has no verdict | through `framework/`, below | Rattle's FFI adapters and linker, libc |
-| `framework/` (Rust, not a crate) | a safe Rust call to that library | **nothing** | the 120 corpus heads and their 50,698 prefixes agree with native Rattle; Tokio tasks and short-lived threads; `scripts/load-core.sh`: 128 million requests checked, abusive clients | rustc, Tokio, everything `ffi/` assumes |
+| `ffi/` (not a crate) | the parsers, the router, the connection machine and the response writers as a shared library, for Rust | **nothing**: the exported functions are glue, and the joined library has no verdict | through `framework/`, below | Rattle's FFI adapters and linker, libc |
+| `framework/` (Rust, not a crate) | safe Rust calls to that library | **nothing** | every function agrees with native Rattle on the corpus (376 files and all their prefixes, 200 routed requests, 13,200 connection events); Tokio tasks and short-lived threads; `scripts/load-core.sh`: 128 million requests checked, abusive clients | rustc, Tokio, everything `ffi/` assumes |
 
 Target guarantees for `request_line` (milestone 1): memory safety,
 termination, no panic, and agreement with the specification. They are goals,
@@ -105,8 +105,8 @@ code (no header injection, lengths that read back as written), the
 `Connection` rule of RFC 9112 is proven, and the demo application
 (`server/src/app.rt`) uses only `Request` and `Response` from
 `crates/ironwire`. Phases 8 to 12 take Ironwire toward a usable backend
-framework: JSON, a sturdy server, PostgreSQL, sign-in and deployment. See
-[ROADMAP.md](ROADMAP.md).
+framework: JSON, a sturdy server, a database, sign-in and deployment, with
+the proven HTTP core called from Rust. See [ROADMAP.md](ROADMAP.md).
 
 ## Repository layout
 

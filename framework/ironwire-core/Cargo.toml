@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2024"
 publish = false
 links = "ironwire_core"
-description = "Safe Rust calls to Ironwire's request head parser, through its shared library"
+description = "Safe Rust calls to Ironwire's proven HTTP core, through its shared library"
 license = "Apache-2.0"
 
 [dev-dependencies]

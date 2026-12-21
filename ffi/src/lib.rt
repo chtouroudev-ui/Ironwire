@@ -12,6 +12,7 @@
 use body::{chunk_size, framing, Framing, Size};
 use connection::persistent;
 use headers::{parse_field, BlockError, Field, FieldError};
+use lifecycle::{action, next, served, Action, Event, Phase, MAX_REQUESTS};
 use request::{parse_head, Head, HeadError};
 use request_line::{path_len, Reason, Version};
 use response::{push_content_length, push_field, push_status};
@@ -255,4 +256,50 @@ pub extern "C" fn ironwire_push_content_length(out: &mut [u8], n: usize) -> RawA
     let mut line: Vec<u8> = Vec::new();
     push_content_length(&mut line, n);
     give(&line, out)
+}
+
+/// `lifecycle::action`, `next` and `served`, for a connection in `phase` (0:
+/// open, 1: closing, 2: draining, else done) that answered `count` requests.
+/// `event` is 0: complete, 1: partial, 2: invalid, 3: end of the bytes,
+/// 4: flushed, else idle; `flag` goes with the first two.
+///
+/// `status` is what to do: 0: answer, and close after if `a` is 1, 1: read,
+/// 2: too large, 3: bad request, 4: wait, 5: shut down, 6: drain, 7: close.
+/// `b` is the new phase, and `c` the new count.
+#[unsafe(no_mangle)]
+pub extern "C" fn ironwire_lifecycle(phase: usize, count: usize, event: usize, flag: bool) -> RawAnswer {
+    let p = match phase {
+        0 => Phase::Open,
+        1 => Phase::Closing,
+        2 => Phase::Draining,
+        _ => Phase::Done,
+    };
+    let e = match event {
+        0 => Event::Complete(flag),
+        1 => Event::Partial(flag),
+        2 => Event::Invalid,
+        3 => Event::Eof,
+        4 => Event::Flushed,
+        _ => Event::Idle,
+    };
+    let (status, close) = match action(p, count, e) {
+        Action::Answer(close) => (0, close as usize),
+        Action::Read => (1, 0),
+        Action::TooLarge => (2, 0),
+        Action::BadRequest => (3, 0),
+        Action::Wait => (4, 0),
+        Action::Shutdown => (5, 0),
+        Action::Drain => (6, 0),
+        Action::Close => (7, 0),
+    };
+    let after = match next(p, count, e) {
+        Phase::Open => 0,
+        Phase::Closing => 1,
+        Phase::Draining => 2,
+        Phase::Done => 3,
+    };
+    // `served` requires it. The count of a connection only reaches the limit
+    // when it closes.
+    let total = if count < MAX_REQUESTS { served(p, count, e) } else { count };
+    answer(status, close, after, total)
 }

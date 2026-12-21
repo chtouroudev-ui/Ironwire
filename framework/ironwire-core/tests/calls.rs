@@ -196,6 +196,57 @@ fn numbers(lines: &mut Vec<String>) {
     lines.push(format!("numbers\tpush_content_length\t{}", sum.0));
 }
 
+fn lifecycles(lines: &mut Vec<String>) {
+    let lists: [&[usize]; 12] = [
+        &[0],
+        &[1],
+        &[2],
+        &[3],
+        &[4],
+        &[5],
+        &[6],
+        &[7],
+        &[2, 0, 6],
+        &[0, 0, 0, 1, 0, 2, 4, 6, 6, 0, 2, 5, 0],
+        &[0, 4, 5, 6, 3, 1, 7, 0],
+        &[3, 7, 6],
+    ];
+    let mut sum = Sum::new();
+    for list in lists {
+        let mut connection = Lifecycle::new();
+        for i in 0..1100 {
+            let action = connection.on(match list[i % list.len()] {
+                0 => Event::Complete { close: false },
+                1 => Event::Complete { close: true },
+                2 => Event::Partial { full: false },
+                3 => Event::Partial { full: true },
+                4 => Event::Invalid,
+                5 => Event::Eof,
+                6 => Event::Flushed,
+                _ => Event::Idle,
+            });
+            let (what, close) = match action {
+                Action::Answer { close } => (0, close as usize),
+                Action::Read => (1, 0),
+                Action::TooLarge => (2, 0),
+                Action::BadRequest => (3, 0),
+                Action::Wait => (4, 0),
+                Action::Shutdown => (5, 0),
+                Action::Drain => (6, 0),
+                Action::Close => (7, 0),
+            };
+            let place = match connection.phase() {
+                Phase::Open => 0,
+                Phase::Closing => 1,
+                Phase::Draining => 2,
+                Phase::Done => 3,
+            };
+            sum.all([what, close, place, connection.served()]);
+        }
+    }
+    lines.push(format!("events\tlifecycle\t{}", sum.0));
+}
+
 #[test]
 fn every_function_agrees_with_native_rattle_on_the_corpus() {
     let path = PathBuf::from(env!("IRONWIRE_CORE_LIB_DIR")).join("calls.tsv");
@@ -207,6 +258,7 @@ fn every_function_agrees_with_native_rattle_on_the_corpus() {
     let mut lines = Vec::new();
     routes(&mut lines, &read("routes/table.txt"), &read("routes/requests.txt"));
     numbers(&mut lines);
+    lifecycles(&mut lines);
     let mut count = 0;
     for dir in ["valid", "invalid", "heads/valid", "heads/invalid", "chunked"] {
         let mut names: Vec<String> = std::fs::read_dir(corpus.join(dir))
@@ -291,6 +343,25 @@ fn routes_and_values() {
     assert_eq!(check_value(b"a%2Fb", true), Some(3));
     assert_eq!(check_value(b"%00", true), None);
     assert_eq!(check_value(b"%2", true), None);
+}
+
+#[test]
+fn a_connection_ends() {
+    let mut connection = Lifecycle::new();
+    for _ in 0..999 {
+        assert_eq!(connection.on(Event::Complete { close: false }), Action::Answer { close: false });
+    }
+    // The last request that it may carry.
+    assert_eq!(connection.on(Event::Complete { close: false }), Action::Answer { close: true });
+    assert_eq!((connection.phase(), connection.served()), (Phase::Closing, 1000));
+    assert_eq!(connection.on(Event::Complete { close: false }), Action::Wait);
+    assert_eq!(connection.on(Event::Flushed), Action::Shutdown);
+    assert_eq!(connection.on(Event::Partial { full: false }), Action::Drain);
+    assert_eq!(connection.on(Event::Eof), Action::Close);
+    assert_eq!(connection.phase(), Phase::Done);
+
+    assert_eq!(Lifecycle::new().on(Event::Partial { full: true }), Action::TooLarge);
+    assert_eq!(Lifecycle::new().on(Event::Idle), Action::Close);
 }
 
 #[test]
