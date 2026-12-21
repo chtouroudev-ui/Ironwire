@@ -1,0 +1,18 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# Phase 7: the API that handlers are written against. The pieces it calls
+# (router, response) are proven; this glue only states what it hands over.
+rattle_library(
+    name = "ironwire",
+    deps = [
+        "//crates/response",
+        "//crates/router",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "tests",
+    size = "small",
+    crate = ":ironwire",
+)

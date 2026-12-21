@@ -1,0 +1,179 @@
+// The handler API of Ironwire (phase 7).
+//
+// A handler gets a `Request` and returns a `Response`. The server parses
+// the request, finds the route, builds the `Request`, calls the handler,
+// and writes the `Response` with `write`. The reading of parameters and
+// queries and the writing of every response byte go through proven code
+// (`router`, `response`); this crate is the thin glue between them.
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+use response::{push_content_length, push_field, push_status};
+use router::{check_value, param, parse_number, query_value, Decoded, Digits, Param, Query};
+
+/// A request, as a handler sees it.
+#[derive(Copy, Clone, Drop)]
+pub struct Request<'a> {
+    /// Which route matched: its line number in the route table, from 0.
+    pub route: usize,
+    /// The pattern of that route, such as `/users/:id`.
+    pub pattern: &'a [u8],
+    pub method: &'a [u8],
+    /// The path, without the query.
+    pub path: &'a [u8],
+    /// The query, without the `?`; empty if there is none.
+    pub query: &'a [u8],
+    /// The body, with chunked framing already removed.
+    pub body: &'a [u8],
+}
+
+impl<'a> Request<'a> {
+    /// The `k`-th parameter of the path (`:name` in the pattern), from 0.
+    /// Never empty, and always inside the path (proven in `router`).
+    pub fn param(&self, k: usize) -> Option<&'a [u8]> {
+        match param(self.pattern, self.path, k) {
+            Param::At(a, l) => match self.path.get(a..) {
+                Some(rest) => rest.get(..l),
+                None => None,
+            },
+            Param::Missing => None,
+        }
+    }
+
+    /// The `k`-th parameter as a number, if it is one (at most 18 digits).
+    pub fn param_number(&self, k: usize) -> Option<usize> {
+        match self.param(k) {
+            Some(text) => match parse_number(text) {
+                Digits::Valid(n) => Some(n),
+                Digits::Invalid => None,
+            },
+            None => None,
+        }
+    }
+
+    /// The raw value of the first `key=` in the query, still
+    /// percent-encoded.
+    pub fn query(&self, key: &[u8]) -> Option<&'a [u8]> {
+        match query_value(self.query, key) {
+            Query::At(a, l) => match self.query.get(a..) {
+                Some(rest) => rest.get(..l),
+                None => None,
+            },
+            Query::Missing => None,
+        }
+    }
+
+    /// How many bytes the query value of `key` decodes to, if it is
+    /// present and well encoded (no bad `%` escape, no NUL).
+    pub fn query_decoded_len(&self, key: &[u8]) -> Option<usize> {
+        match self.query(key) {
+            Some(raw) => match check_value(raw, true) {
+                Decoded::Valid(n) => Some(n),
+                Decoded::Invalid => None,
+            },
+            None => None,
+        }
+    }
+}
+
+/// A response, as a handler returns it.
+#[derive(Drop)]
+pub struct Response {
+    pub code: u16,
+    pub reason: &'static [u8],
+    pub kind: &'static [u8],
+    /// Header fields already written as lines, by `header`.
+    fields: Vec<u8>,
+    pub body: Vec<u8>,
+}
+
+fn copy(bytes: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    for &b in bytes {
+        out.push(b);
+    }
+    out
+}
+
+impl Response {
+    /// A response with this status, type and body.
+    pub fn new(code: u16, reason: &'static [u8], kind: &'static [u8], body: &[u8]) -> Response {
+        Response { code, reason, kind, fields: Vec::new(), body: copy(body) }
+    }
+
+    /// 200, `text/plain`.
+    pub fn text(body: &[u8]) -> Response {
+        Response::new(200, b"OK", b"text/plain", body)
+    }
+
+    /// 200, `application/json`. The body is sent as it is given.
+    pub fn json(body: &[u8]) -> Response {
+        Response::new(200, b"OK", b"application/json", body)
+    }
+
+    /// 200, `application/octet-stream`.
+    pub fn bytes(body: &[u8]) -> Response {
+        Response::new(200, b"OK", b"application/octet-stream", body)
+    }
+
+    /// 400, `text/plain`, with this message.
+    pub fn bad_request(message: &[u8]) -> Response {
+        Response::new(400, b"Bad Request", b"text/plain", message)
+    }
+
+    /// 404, `text/plain`.
+    pub fn not_found() -> Response {
+        Response::new(404, b"Not Found", b"text/plain", b"not found\n")
+    }
+
+    /// 405, `text/plain`.
+    pub fn method_not_allowed() -> Response {
+        Response::new(405, b"Method Not Allowed", b"text/plain", b"method not allowed\n")
+    }
+
+    /// Adds a header field. Returns false, and adds nothing, if the name
+    /// or the value could make the client read another field or a
+    /// different value (`response::push_field`, proven).
+    pub fn header(&mut self, name: &[u8], value: &[u8]) -> bool {
+        push_field(&mut self.fields, name, value)
+    }
+}
+
+/// Writes `r` to `out`: the status line, `Content-Type`,
+/// `Content-Length`, the fields added with `header`, `Connection: close`
+/// if `close`, else `Connection: keep-alive` if `keep`, then the body.
+/// Every line is written by the proven writers of `response`; a status or
+/// type that they refuse is replaced by 500 with an empty `text/plain`
+/// body.
+pub fn write(out: &mut Vec<u8>, r: &Response, close: bool, keep: bool) {
+    let start = out.len();
+    if !push_status(out, r.code, r.reason) || !push_field(out, b"Content-Type", r.kind) {
+        out.truncate(start);
+        push_status(out, 500, b"Internal Server Error");
+        push_field(out, b"Content-Type", b"text/plain");
+        push_content_length(out, 0);
+        finish(out, close, keep);
+        return;
+    }
+    push_content_length(out, r.body.len());
+    for &b in &r.fields {
+        out.push(b);
+    }
+    finish(out, close, keep);
+    for &b in &r.body {
+        out.push(b);
+    }
+}
+
+fn finish(out: &mut Vec<u8>, close: bool, keep: bool) {
+    if close {
+        push_field(out, b"Connection", b"close");
+    } else if keep {
+        push_field(out, b"Connection", b"keep-alive");
+    }
+    out.push(b'\r');
+    out.push(b'\n');
+}

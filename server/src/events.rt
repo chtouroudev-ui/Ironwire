@@ -5,6 +5,7 @@
 //! proven crates are called exactly as in the thread-per-connection mode.
 
 use super::{closes, handle, respond, CAPACITY};
+use ironwire::Response;
 use request::{parse_request, Request};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -122,13 +123,13 @@ fn answer(c: &mut Connection, index: &[usize]) {
             }
             Request::Partial => {
                 if c.filled == CAPACITY {
-                    respond(&mut c.out, 413, b"Content Too Large", b"text/plain", b"request too large\n", true, false);
+                    respond(&mut c.out, Response::new(413, b"Content Too Large", b"text/plain", b"request too large\n"), true, false);
                     c.closing = true;
                 }
                 return;
             }
             Request::Invalid(_) => {
-                respond(&mut c.out, 400, b"Bad Request", b"text/plain", b"bad request\n", true, false);
+                respond(&mut c.out, Response::bad_request(b"bad request\n"), true, false);
                 c.closing = true;
                 return;
             }

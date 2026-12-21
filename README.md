@@ -66,6 +66,7 @@ and a row only says "proven" once `bazel build` has checked the proof.
 | `router` | route table with parameters, checked parameters (milestone 4) | `match_route`, `param` and `dispatch`: total, equal to the spec, parameters and patterns inside their buffers, 405 told apart from 404; `parse_number` and `check_value`: no overflow, bad escapes, NUL and `%2F` in a segment refused; `query_value`: total, equal to the spec, in bounds | 8 tests (92 inputs) | Rattle front end, x86-64 Linux model, the spec |
 | `response` | writing responses: header fields, status line, `Content-Length` (phase 7) | `push_status` writes `HTTP/1.1` and a code from 100 to 599 with a safe reason; `push_content_length` writes the length in decimal, and `body::parse_length` is proven to read it back as the same number; `push_field` writes `name: value` CRLF only if `field_ok` allows it, else writes nothing; the round trip: what it writes, `headers::parse_field` reads back as exactly that name and value (so no CR, LF or other field can be injected) | 6 tests (31 inputs) | Rattle front end, x86-64 Linux model, the header and body specs |
 | `connection` | keep the connection open or close it (phase 7) | `persistent`: the rule of RFC 9112 section 9.3 from the version and the `Connection` fields (`close`, `keep-alive`, any case, in a list); total, equal to the spec | 2 tests (20 inputs) | Rattle front end, x86-64 Linux model, the spec |
+| `ironwire` | the handler API: `Request` and `Response` (phase 7) | not proven itself: thin glue over `router` (parameters, queries) and `response` (every byte written); `header` refuses a field that `push_field` refuses, and `write` falls back to 500 for a bad status or type | 2 tests | the crates it calls |
 | `server/` (not a crate) | experimental server (milestone 5) | **nothing**: the socket loop, threads and handlers are unproven; they call the proven crates above | `scripts/load.sh`: 56 million requests checked, abusive clients | Rattle's `std::net` and threads, Linux |
 
 Target guarantees for `request_line` (milestone 1): memory safety,
@@ -89,18 +90,23 @@ requests with no wrong answer, and kept answering after abusive clients
 (see [docs/benchmarks.md](docs/benchmarks.md)). Earlier milestones: the
 router (`v0.4.0`), the request body with no ambiguous request accepted
 (`v0.3.0`), the request head (`v0.2.0`) and the request line (`v0.1.0`).
-Phase 6 is under way: the server has an `epoll` mode, the header parser
-skips values with SIMD, the router finds line ends with SIMD, and the three
-research questions are written up in [docs/findings.md](docs/findings.md).
-The route index is done too (65 ns per request). Phases 7 to 12
-take Ironwire toward a usable backend framework: responses, JSON, a
-sturdy server, PostgreSQL, sign-in and deployment (see the roadmap). See [ROADMAP.md](ROADMAP.md).
+Phase 6 (`v0.7.0`) made it fast: an `epoll` mode, SIMD in the header
+parser and the router, and a proven route index (65 ns per request); the
+three research questions are written up in [docs/findings.md](docs/findings.md).
+Phase 7 (`v0.8.0`) gives it a handler API: responses are written by proven
+code (no header injection, lengths that read back as written), the
+`Connection` rule of RFC 9112 is proven, and the demo application
+(`server/src/app.rt`) uses only `Request` and `Response` from
+`crates/ironwire`. Phases 8 to 12 take Ironwire toward a usable backend
+framework: JSON, a sturdy server, PostgreSQL, sign-in and deployment. See
+[ROADMAP.md](ROADMAP.md).
 
 ## Repository layout
 
 See [docs/architecture.md](docs/architecture.md). In short: proven Rattle
-crates live in `crates/`, unproven comparison code lives in `bench/`, and the
-two never mix.
+crates live in `crates/` (`crates/ironwire`, the handler API, is thin
+unproven glue over them), the unproven server lives in `server/`,
+unproven comparison code lives in `bench/`, and they never mix.
 
 ## Build
 

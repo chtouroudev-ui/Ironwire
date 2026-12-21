@@ -17,7 +17,7 @@ networking library. Everything before that works on in-memory buffers.
 | 4 | Router and validation | Route table with parameters, proven data validation, a small JSON module if the need is confirmed. | Rattle's network system calls studied and judged sufficient (met: `docs/rattle-networking.md`) |
 | 5 | Experimental HTTP server | Accept, read, write loop on a socket, with the unproven part isolated and documented. Public demo. Go or Java added to comparisons only if useful. | Server stable under local load (met, `v0.5.0`) |
 | 6 | Optimisation and concurrency | Multiple threads, SIMD in the parsers, latency measurements. Public write-up of the three research questions. | Done: `epoll` mode, SIMD in headers and router, route index, `docs/findings.md` |
-| 7 | Responses and the handler API | Proven response encoding, the `Connection` field, an API to write handlers, the server on the route index. | A small app written only against the API, with no change to the server |
+| 7 | Responses and the handler API | Proven response encoding, the `Connection` field, an API to write handlers, the server on the route index. | Done: `crates/response`, `crates/connection`, `crates/ironwire`; the demo app is `server/src/app.rt` |
 | 8 | JSON | Proven JSON parser and writer, with limits. | Parser proven total and equal to its spec; round trip proven |
 | 9 | A sturdy server | Proven connection state machine, limits, config, logs, graceful shutdown. | Load and abuse tests pass with the limits from a config file |
 | 10 | Database | PostgreSQL client in Rattle (wire protocol 3), connection pool. | Queries from a handler against a local PostgreSQL, under load |
@@ -224,10 +224,12 @@ up to date as each phase lands.
 - **The `Connection` field**, proven: done (`crates/connection`): `close`
   and `keep-alive` read from the header block, and the rule of RFC 9112
   section 9.3 for HTTP/1.0 and 1.1.
-- **Handler API** (unproven glue, kept small): a handler gets the method,
-  the path parameters, the query and the body, and returns a status, fields
-  and a body. Routes are declared once, compiled once with `compile`, and
-  dispatched with `dispatch_indexed`.
+- **Handler API** (unproven glue, kept small): done (`crates/ironwire`):
+  a handler gets a `Request` (route, method, path parameters, query,
+  body) and returns a `Response` (status, type, fields, body). Routes are
+  declared once, compiled once with `compile`, and dispatched with
+  `dispatch_indexed`. The demo application, `server/src/app.rt`, uses
+  nothing else: this meets the gate of phase 7.
 - **The server on the index:** done: both modes use `dispatch_indexed`,
   `connection::persistent` and the writers of `crates/response`; 0 wrong
   answers under load (`docs/benchmarks/2026-12-21-load-phase7/`).
