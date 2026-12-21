@@ -21,7 +21,8 @@ It grows with the parser: only the parts listed here exist so far.
 `specs.is_tchar c` is true exactly for the 15 symbols above, the digits
 `0`-`9` (48-57), and the letters `A`-`Z` (65-90) and `a`-`z` (97-122).
 
-`specs.parse_method buf` reads `buf` from the start, one byte at a time:
+`specs.parse_method buf` reads `buf` from the start, one byte at a time
+(`specs.until_space`, shared with the target):
 
 | Next byte | Result |
 |---|---|
@@ -45,7 +46,7 @@ terminates and never panics).
   at least one empty line (CRLF) before the request line. This parser does
   not: `\r\nGET ...` is `Invalid`. Skipping them is left to the caller.
 - **No length limit yet.** The 8 KiB limit of the whole line will be added
-  with the assembly of the full line.
+  with the assembly of the full line. The same holds for the target.
 - **Exactly one space.** `GET  /` (two spaces) is `Complete(3)` here; the
   second space will make the request target invalid, once the target is
   parsed. RFC 9112, section 3 allows a lenient parser to accept other
@@ -71,8 +72,59 @@ terminates and never panics).
 | `GET\r\n` | `Invalid` |
 | `\r\nGET / HTTP/1.1\r\n` | `Invalid` |
 
+## Request target (done)
+
+`specs.parse_target buf` reads the target with the same rule as the method
+(`until_space`), but accepts any visible ASCII character: bytes 33 (`!`) to
+126 (`~`). `buf` starts at the first byte after the method's space.
+
+| Next byte | Result |
+|---|---|
+| none left | `Partial` |
+| 33-126 | keep reading |
+| a space (32), after at least one target byte | `Complete(n)`: the target is `buf[..n]` |
+| anything else | `Invalid` |
+
+`parse_target` in `src/lib.rt` is proven to return exactly
+`specs.parse_target buf`, for every buffer, and to be total.
+
+### Choices
+
+- **Characters only, not structure.** RFC 9112, section 3.2 defines four
+  forms (origin, absolute, authority, asterisk), built from URI characters
+  (RFC 3986), which are all visible ASCII. This parser checks only the
+  character set: it does not check which form the target has, nor that
+  `%` is followed by two hex digits. Those checks are left to the caller (a
+  router, later in the roadmap). So `/a{b}` is accepted, although `{` is not
+  a URI character.
+- **No bytes above 127.** UTF-8 in a raw target (`/café`) is `Invalid`: the
+  RFC requires it to be percent-encoded (`/caf%C3%A9`). Some servers accept
+  it anyway; this one does not.
+- **No control characters**, including tab (9) and DEL (127).
+- **Path and query are not split yet.** `/users?id=42` is one target; the
+  split at the first `?` will come with the assembly of the full line.
+
+### Examples (from `src/tests.rt`)
+
+| Input | Result |
+|---|---|
+| `/ HTTP/1.1\r\n` | `Complete(1)` |
+| `/users?id=42 HTTP/1.1\r\n` | `Complete(12)` |
+| `http://example.com/a HTTP/1.1\r\n` (absolute form) | `Complete(20)` |
+| `example.com:443 HTTP/1.1\r\n` (authority form) | `Complete(15)` |
+| `* HTTP/1.1\r\n` (asterisk form) | `Complete(1)` |
+| `/%7Euser HTTP/1.1\r\n` | `Complete(8)` |
+| (empty) | `Partial` |
+| `/users` | `Partial` |
+| ` / HTTP/1.1\r\n` (empty target, two spaces) | `Invalid` |
+| `/a\tb HTTP/1.1\r\n` (tab) | `Invalid` |
+| `/a\0 HTTP/1.1\r\n` (null byte) | `Invalid` |
+| `/a\x7F HTTP/1.1\r\n` (DEL) | `Invalid` |
+| `/café HTTP/1.1\r\n` (raw UTF-8) | `Invalid` |
+| `/\r\n` (no version) | `Invalid` |
+
 ## Still to come
 
-Request target, version, CRLF, the 8 KiB limit, and the assembly into
-`parse_request_line`, with the contracts listed in the milestone 1 section
-of [ROADMAP.md](../ROADMAP.md).
+Version, CRLF, the 8 KiB limit, and the assembly into `parse_request_line`,
+with the contracts listed in the milestone 1 section of
+[ROADMAP.md](../ROADMAP.md).

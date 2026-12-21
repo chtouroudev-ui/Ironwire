@@ -4,7 +4,7 @@
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, [], cond, eqb, false, leb, ltb, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌
-from Rattle.request_line.types use Method, Complete, Invalid, Partial
+from Rattle.request_line.types use Piece, Complete, Invalid, Partial
 
 -- tchar (RFC 9110, section 5.6.2):
 --   "!" / "#" / "$" / "%" / "&" / "'" / "*" / "+" / "-" / "." /
@@ -18,13 +18,23 @@ is_tchar c =
   || eqb c 39 || eqb c 42 || eqb c 43 || eqb c 45 || eqb c 46   -- ' * + - .
   || eqb c 94 || eqb c 95 || eqb c 96 || eqb c 124 || eqb c 126 -- ^ _ ` | ~
 
--- method = token = 1*tchar, then SP (RFC 9112, section 3).
--- `n` counts the tchar bytes already read.
-abbrev pub method_from : ℕ → List ℕ → Method
-method_from _ [] = Partial
-method_from n (c ∷ rest) =
-  cond (is_tchar c) (method_from (suc n) rest)
+-- A piece of the line: one or more bytes that `allowed` accepts, then SP.
+-- `n` counts the bytes already read.
+abbrev pub until_space : (ℕ → Bool) → ℕ → List ℕ → Piece
+until_space _ _ [] = Partial
+until_space allowed n (c ∷ rest) =
+  cond (allowed c) (until_space allowed (suc n) rest)
     (cond (eqb c 32 && ltb 0 n) (Complete n) Invalid)
 
-abbrev pub parse_method : List ℕ → Method
-parse_method buf = method_from 0 buf
+-- method = token = 1*tchar, then SP (RFC 9112, section 3).
+abbrev pub parse_method : List ℕ → Piece
+parse_method buf = until_space is_tchar 0 buf
+
+-- A request target is one or more visible ASCII characters (33-126), then
+-- SP. Every form of RFC 9112, section 3.2 is made of such characters; which
+-- form it is, and whether it is well formed, is left to the caller.
+abbrev pub is_target_byte : ℕ → Bool
+is_target_byte c = leb 33 c && leb c 126
+
+abbrev pub parse_target : List ℕ → Piece
+parse_target buf = until_space is_target_byte 0 buf

@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.request_line.crate.given use parse_method-given
+from Rattle.request_line.crate.given use parse_method-given, parse_target-given
 use Rattle.request_line.specs as specs
 from RattleGenerated.Prelude use length, ℕ, ◌+◌, ◌≡◌
 
@@ -10,6 +10,13 @@ from RattleGenerated.Prelude use length, ℕ, ◌+◌, ◌≡◌
 abbrev pub parse_method {𝓁} : parse_method-given {𝓁, _}
 parse_method = record {
   loop-b = λ now.
-    (specs.method_from now.n now.b-iterator ≡ specs.parse_method now.buf.now)
+    (specs.until_space specs.is_tchar now.n now.b-iterator ≡ specs.parse_method now.buf.now)
+    × (now.n + length now.b-iterator ≡ length now.buf.now);
+}
+
+abbrev pub parse_target {𝓁} : parse_target-given {𝓁, _}
+parse_target = record {
+  loop-b = λ now.
+    (specs.until_space specs.is_target_byte now.n now.b-iterator ≡ specs.parse_target now.buf.now)
     × (now.n + length now.b-iterator ≡ length now.buf.now);
 }
