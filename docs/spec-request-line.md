@@ -303,4 +303,4 @@ and to be at most the target's length.
 ## Still to come
 
 - Optionally, the stricter limit described in contract 4 above.
-- The corpus of at least 200 cases, and the benchmark against httparse.
+- The benchmark against httparse.

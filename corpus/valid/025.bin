@@ -1,0 +1,1 @@
+DELETE /a?b?c HTTP/1.0
