@@ -109,9 +109,8 @@ no ambiguous request is accepted, proven.
 1. `Content-Length` values: digits only, bounded, no overflow. (Done.)
 2. Framing from the header block: exactly one `Content-Length`, or exactly
    one `Transfer-Encoding: chunked`, or neither (no body). Every other
-   combination is rejected, proven. Names compared without case. (Done:
-   the code equals the spec; a theorem stating it with field counts is
-   next.)
+   combination is rejected, proven. Names compared without case. (Done,
+   with a theorem stating it with field counts.)
 3. A chunked body decoder, incremental like the head parsers, with proven
    limits on chunk sizes and on the total.
 4. A bounded buffer pool, if the server design of phase 5 confirms the need.

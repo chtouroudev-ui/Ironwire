@@ -100,10 +100,32 @@ and comes with the step that ties framing to `parse_head`.
 | `Transfer-Encoding: gzip, chunked` | `Invalid` |
 | `Transfer-Encoding: chunked;` | `Invalid` |
 
+## No ambiguous request is accepted (done)
+
+`proofs/NoSmuggling.antt` proves two theorems about `specs.framing`, and
+`framing` carries them as the clauses `only_one_length` and `only_chunked`.
+With `count_named name count block` the number of fields among the first
+`count` of the block whose name is `name` (without case):
+
+    framing block count ≡ Sized n
+      → count_named "content-length" count block ≡ 1
+      × count_named "transfer-encoding" count block ≡ 0
+
+    framing block count ≡ Chunked
+      → count_named "transfer-encoding" count block ≡ 1
+      × count_named "content-length" count block ≡ 0
+
+So a body length is only ever taken from a request that has exactly one
+framing field. Every request where two parts of a chain could disagree on
+where the body ends (CL.TE, TE.CL, CL.CL, TE.TE) gets `Invalid`. Together
+with the `chunked`-only rule and `parse_length`'s digits-only rule, this is
+the gate of phase 3 for the framing; the chunked decoder is next.
+
+The proof follows the fold: once a framing field was seen, the answer can
+only stay the same or become `Invalid` (`frame-stuck`), and the two field
+names cannot both match one name, as their lengths differ (`not_both`).
+
 ## Still to come
 
-- A theorem that says it directly: `Sized(n)` only with exactly one
-  `Content-Length` field and no `Transfer-Encoding` field, `Chunked` only
-  with exactly one `Transfer-Encoding` field and no `Content-Length` field.
 - The framing of a whole request, with its version.
 - A chunked body decoder.

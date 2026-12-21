@@ -84,3 +84,13 @@ frame (suc left) acc buf = elim (parse_field buf) [
 -- of fields in it, as `parse_block` gives them.
 abbrev pub framing : List ℕ → ℕ → Framing
 framing block count = frame count Framing.NoBody block
+
+-- How many of the first `left` fields of a block are named `pat`, ignoring
+-- case. It is used to state, in proofs/NoSmuggling.antt, which requests
+-- `framing` accepts.
+abbrev pub count_named : List ℕ → ℕ → List ℕ → ℕ
+count_named pat zero buf = 0
+count_named pat (suc left) buf = elim (parse_field buf) [
+  | Field.Complete m s v e ↦ cond (same_ci pat (take m buf)) 1 0 + count_named pat left (drop e buf)
+  | Field.Partial ↦ 0
+  | Field.Invalid _ ↦ 0 ]
