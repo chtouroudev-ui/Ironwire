@@ -1,0 +1,88 @@
+-- One line of the searches over the file.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, List, [], cond, drop, eqb, false, length, take, true, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌∷◌, ◌≡◌, refl
+from std.Path use sym
+from native.List use drop-drop
+from Rattle.config.specs use check_go, get_go, line_end, line_ok, on_line, starts
+from Rattle.config.types use Setting, Step
+
+and-r : (a b : Bool) → (a && b) ≡ true → b ≡ true
+and-r true b h = h
+and-r false b h = absurd (cc h)
+
+pub starts-len : (p r : List ℕ) → starts p r ≡ true → length p ≤ length r
+starts-len [] r h = omega
+starts-len (x ∷ xs) [] h = absurd (cc h)
+starts-len (x ∷ xs) (c ∷ cs) h =
+  let k = starts-len xs cs (and-r (eqb x c) (starts xs cs) h) in omega
+
+pub starts-short : (p r : List ℕ) → length r < length p → starts p r ≡ false
+starts-short [] r h = absurd (omega h)
+starts-short (x ∷ xs) [] h = refl
+starts-short (x ∷ xs) (c ∷ cs) h =
+  let k : length cs < length xs = omega in
+  rw (starts-short xs cs k) (grind)
+
+pub get-end : (f : ℕ) (key : List ℕ) (pos : ℕ) (r : List ℕ) → 0 < f → length r ≡ 0
+  → get_go f key pos r ≡ Setting.Missing
+get-end zero key pos r h e = absurd (omega h)
+get-end (suc g) key pos r h e = rw e refl
+
+pub get-stop : (f : ℕ) (key : List ℕ) (pos : ℕ) (r : List ℕ) (s : Setting) → 0 < f → ¬ (length r ≡ 0)
+  → on_line key pos (take (line_end r) r) ≡ Step.Stop s → get_go f key pos r ≡ s
+get-stop zero key pos r s h n o = absurd (omega h)
+get-stop (suc g) key pos r s h n o =
+  let e : eqb (length r) 0 ≡ false = grind n in
+  rw (e, o) refl
+
+pub get-last : (f : ℕ) (key : List ℕ) (pos : ℕ) (r : List ℕ) → 0 < f → ¬ (length r ≡ 0)
+  → on_line key pos (take (line_end r) r) ≡ Step.Go → line_end r ≡ length r → get_go f key pos r ≡ Setting.Missing
+get-last zero key pos r h n o l = absurd (omega h)
+get-last (suc g) key pos r h n o l =
+  let e : eqb (length r) 0 ≡ false = grind n in
+  let e2 : eqb (line_end r) (length r) ≡ true = grind l in
+  rw (e, o, e2) refl
+
+pub get-next-at : (f : ℕ) (key : List ℕ) (buf : List ℕ) (pos : ℕ) → 0 < f → ¬ (length (drop pos buf) ≡ 0)
+  → on_line key pos (take (line_end (drop pos buf)) (drop pos buf)) ≡ Step.Go
+  → ¬ (line_end (drop pos buf) ≡ length (drop pos buf))
+  → get_go (f - 1) key (pos + (line_end (drop pos buf) + 1)) (drop (pos + (line_end (drop pos buf) + 1)) buf)
+    ≡ get_go f key pos (drop pos buf)
+get-next-at zero key buf pos h n o l = absurd (omega h)
+get-next-at (suc g) key buf pos h n o l =
+  let e : eqb (length (drop pos buf)) 0 ≡ false = grind n in
+  let e2 : eqb (line_end (drop pos buf)) (length (drop pos buf)) ≡ false = grind l in
+  let b : suc g - 1 ≡ g = omega in
+  let a : pos + (line_end (drop pos buf) + 1) ≡ pos + line_end (drop pos buf) + 1 = omega in
+  rw (b, e, o, e2, sym (drop-drop (line_end (drop pos buf) + 1) pos buf), a) refl
+
+pub check-end : (f : ℕ) (r : List ℕ) → 0 < f → length r ≡ 0 → check_go f r ≡ true
+check-end zero r h e = absurd (omega h)
+check-end (suc g) r h e = rw e refl
+
+pub check-bad : (f : ℕ) (r : List ℕ) → 0 < f → ¬ (length r ≡ 0)
+  → line_ok (take (line_end r) r) ≡ false → check_go f r ≡ false
+check-bad zero r h n o = absurd (omega h)
+check-bad (suc g) r h n o =
+  let e : eqb (length r) 0 ≡ false = grind n in
+  rw (e, o) refl
+
+pub check-last : (f : ℕ) (r : List ℕ) → 0 < f → ¬ (length r ≡ 0)
+  → line_ok (take (line_end r) r) ≡ true → line_end r ≡ length r → check_go f r ≡ true
+check-last zero r h n o l = absurd (omega h)
+check-last (suc g) r h n o l =
+  let e : eqb (length r) 0 ≡ false = grind n in
+  let e2 : eqb (line_end r) (length r) ≡ true = grind l in
+  rw (e, o, e2) refl
+
+pub check-next-at : (f : ℕ) (buf : List ℕ) (pos : ℕ) → 0 < f → ¬ (length (drop pos buf) ≡ 0)
+  → line_ok (take (line_end (drop pos buf)) (drop pos buf)) ≡ true
+  → ¬ (line_end (drop pos buf) ≡ length (drop pos buf))
+  → check_go (f - 1) (drop (pos + (line_end (drop pos buf) + 1)) buf) ≡ check_go f (drop pos buf)
+check-next-at zero buf pos h n o l = absurd (omega h)
+check-next-at (suc g) buf pos h n o l =
+  let e : eqb (length (drop pos buf)) 0 ≡ false = grind n in
+  let e2 : eqb (line_end (drop pos buf)) (length (drop pos buf)) ≡ false = grind l in
+  let b : suc g - 1 ≡ g = omega in
+  rw (b, e, o, e2, sym (drop-drop (line_end (drop pos buf) + 1) pos buf)) refl

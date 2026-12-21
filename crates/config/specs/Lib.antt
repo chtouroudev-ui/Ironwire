@@ -1,0 +1,115 @@
+-- The configuration file (phase 9). Lines end with LF. A line is blank
+-- (spaces and tabs only), a comment (first byte after them "#"), or a
+-- setting:
+--
+--   line    = *sp [ "#" *byte / key *sp "=" *sp value *sp ]
+--   key     = 1*( "a"-"z" / "_" )
+--   value   = 1*( %x21-7E )           (visible ASCII, no space)
+--   sp      = " " / tab
+--
+-- A line is read by a machine over its bytes; the states:
+--   0 before anything, 1 in a comment, 2 in the key, 3 after the key,
+--   4 after "=", 5 in the value, 6 after the value; 99 refused.
+-- The machine also keeps where the key and the value start, and their
+-- lengths.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, List, [], cond, drop, eqb, false, leb, length, take, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌+◌
+from Rattle.config.types use Line, Setting, Step
+
+abbrev pub is_sp : ℕ → Bool
+is_sp c = eqb c 32 || eqb c 9
+
+abbrev pub is_key : ℕ → Bool
+is_key c = (leb 97 c && leb c 122) || eqb c 95
+
+abbrev pub is_val : ℕ → Bool
+is_val c = leb 33 c && leb c 126
+
+abbrev pub ln_step : ℕ → ℕ → ℕ
+ln_step st c =
+  cond (eqb st 0) (cond (is_sp c) 0 (cond (eqb c 35) 1 (cond (is_key c) 2 99)))
+  (cond (eqb st 1) 1
+  (cond (eqb st 2) (cond (is_key c) 2 (cond (is_sp c) 3 (cond (eqb c 61) 4 99)))
+  (cond (eqb st 3) (cond (is_sp c) 3 (cond (eqb c 61) 4 99))
+  (cond (eqb st 4) (cond (is_sp c) 4 (cond (is_val c) 5 99))
+  (cond (eqb st 5) (cond (is_val c) 5 (cond (is_sp c) 6 99))
+  (cond (eqb st 6) (cond (is_sp c) 6 99) 99))))))
+
+-- Where the key starts, its length, where the value starts, its length,
+-- after the byte `c` at `i` read in state `st`.
+abbrev pub ks_next : ℕ → ℕ → ℕ → ℕ → ℕ
+ks_next st c i ks = cond (eqb st 0 && is_key c) i ks
+
+abbrev pub kl_next : ℕ → ℕ → ℕ → ℕ
+kl_next st c kl = cond (eqb st 0 && is_key c) 1 (cond (eqb (ln_step st c) 2) (kl + 1) kl)
+
+abbrev pub vs_next : ℕ → ℕ → ℕ → ℕ → ℕ
+vs_next st c i vs = cond (eqb st 4 && is_val c) i vs
+
+abbrev pub vl_next : ℕ → ℕ → ℕ → ℕ
+vl_next st c vl = cond (eqb st 4 && is_val c) 1 (cond (eqb (ln_step st c) 5) (vl + 1) vl)
+
+abbrev pub line_go : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ → Line
+line_go st i ks kl vs vl [] =
+  cond (eqb st 0 || eqb st 1) Line.Skip (cond (eqb st 5 || eqb st 6) (Line.Pair ks kl vs vl) Line.Invalid)
+line_go st i ks kl vs vl (c ∷ cs) =
+  cond (eqb (ln_step st c) 99) Line.Invalid
+    (line_go (ln_step st c) (i + 1) (ks_next st c i ks) (kl_next st c kl) (vs_next st c i vs) (vl_next st c vl) cs)
+
+abbrev pub parse_line : List ℕ → Line
+parse_line line = line_go 0 0 0 0 0 0 line
+
+-- The length of the line at the start of `r`, without its LF.
+abbrev pub line_end : List ℕ → ℕ
+line_end [] = 0
+line_end (c ∷ cs) = cond (eqb c 10) 0 (line_end cs + 1)
+
+abbrev pub starts : List ℕ → List ℕ → Bool
+starts [] r = true
+starts (p ∷ ps) [] = false
+starts (p ∷ ps) (c ∷ cs) = eqb p c && starts ps cs
+
+-- Whether the key at `ks` in `line`, of length `kl`, is `key`.
+abbrev pub key_is : List ℕ → List ℕ → ℕ → ℕ → Bool
+key_is key line ks kl = eqb kl (length key) && cond (leb ks (length line)) (starts key (drop ks line)) false
+
+-- What one line, at `pos` in the file, says to a search for `key`.
+abbrev pub on_line : List ℕ → ℕ → List ℕ → Step
+on_line key pos line = elim (parse_line line) [
+  | Line.Invalid ↦ Step.Stop Setting.Invalid
+  | Line.Skip ↦ Step.Go
+  | Line.Pair ks kl vs vl ↦ cond (key_is key line ks kl) (Step.Stop (Setting.Value (pos + vs) vl)) Step.Go ]
+
+-- The search, from the line at `pos`; `r` is the rest of the file.
+abbrev pub get_go : ℕ → List ℕ → ℕ → List ℕ → Setting
+get_go zero key pos r = Setting.Missing
+get_go (suc f) key pos r =
+  cond (eqb (length r) 0) Setting.Missing
+    (elim (on_line key pos (take (line_end r) r)) [
+      | Step.Stop s ↦ s
+      | Step.Go ↦ cond (eqb (line_end r) (length r)) Setting.Missing
+                   (get_go f key (pos + line_end r + 1) (drop (line_end r + 1) r)) ])
+
+-- The value of the first setting of `key`: where it starts in the file,
+-- and its length. Invalid if a line before it cannot be read.
+abbrev pub get : List ℕ → List ℕ → Setting
+get key buf = get_go (suc (length buf)) key 0 buf
+
+abbrev pub line_ok : List ℕ → Bool
+line_ok line = elim (parse_line line) [
+  | Line.Invalid ↦ false
+  | Line.Skip ↦ true
+  | Line.Pair ks kl vs vl ↦ true ]
+
+abbrev pub check_go : ℕ → List ℕ → Bool
+check_go zero r = false
+check_go (suc f) r =
+  cond (eqb (length r) 0) true
+    (cond (line_ok (take (line_end r) r))
+      (cond (eqb (line_end r) (length r)) true (check_go f (drop (line_end r + 1) r)))
+      false)
+
+-- Whether every line of the file can be read.
+abbrev pub check : List ℕ → Bool
+check buf = check_go (suc (length buf)) buf

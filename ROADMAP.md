@@ -252,9 +252,13 @@ up to date as each phase lands.
 
 ### Phase 9: a sturdy server
 
+- **Connection state machine:** done (`crates/lifecycle`), proven, and
+  used by both server modes; see below for what it states.
 - **Connection state machine, proven:** what a connection may do next
   (read, answer, close), with the rule "an answer is written only for a
   complete request, in order" and the limits (size, count, time).
+- **Configuration file:** done (`crates/config`, `server --config`):
+  address, mode and workers so far; limits and timeouts to come.
 - **Configuration:** a simple file format with a proven parser (address,
   workers, limits, timeouts, routes' files), checked at start.
 - **Logs:** an access log line per request and error logs, with values

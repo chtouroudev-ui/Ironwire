@@ -1,0 +1,54 @@
+use super::*;
+
+fn check_that(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+fn value<'a>(key: &[u8], buf: &'a [u8]) -> &'a [u8] {
+    match get(key, buf) {
+        Setting::Value(a, l) => match buf.get(a..) {
+            Some(rest) => match rest.get(..l) {
+                Some(v) => v,
+                None => b"<out>",
+            },
+            None => b"<out>",
+        },
+        Setting::Missing => b"<missing>",
+        Setting::Invalid => b"<invalid>",
+    }
+}
+
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x == y)
+}
+
+#[test]
+fn reads_settings() {
+    let file: &[u8] = b"# Ironwire\n\naddress = 127.0.0.1:8080\n  mode=epoll\nworkers\t=  4  \n# end";
+    check_that(check(file));
+    check_that(same(value(b"address", file), b"127.0.0.1:8080"));
+    check_that(same(value(b"mode", file), b"epoll"));
+    check_that(same(value(b"workers", file), b"4"));
+    check_that(same(value(b"threads", file), b"<missing>"));
+    check_that(same(value(b"mod", file), b"<missing>"));
+    check_that(same(value(b"a", b"a=1\na=2"), b"1"));
+    check_that(same(value(b"a", b"a=1\n"), b"1"));
+    check_that(check(b""));
+    check_that(check(b"\n\n   \n#x\n"));
+}
+
+#[test]
+fn refuses_bad_lines() {
+    check_that(!check(b"address"));
+    check_that(!check(b"address ="));
+    check_that(!check(b"= 1"));
+    check_that(!check(b"Address = 1"));
+    check_that(!check(b"a = b c"));
+    check_that(!check(b"a = 1\r\n"));
+    check_that(!check(b"a-b = 1"));
+    check_that(!check(b"ok = 1\nbad line\n"));
+    check_that(same(value(b"b", b"bad\nb = 1"), b"<invalid>"));
+    check_that(same(value(b"a", b"a = 1\nbad"), b"1"));
+}

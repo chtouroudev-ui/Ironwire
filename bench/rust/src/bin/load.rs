@@ -78,11 +78,27 @@ fn normal(address: &str, connections: usize, requests: usize) -> bool {
                 for i in 0..requests {
                     let (bytes, expected) = request(k, i);
                     let sent = Instant::now();
-                    if stream.write_all(&bytes).is_err() {
-                        wrong += requests - i;
-                        break;
+                    let mut status = None;
+                    // The server closes a connection after 1000 requests
+                    // (crates/lifecycle), as a client expects: then
+                    // connect again, once, and send the request again.
+                    for attempt in 0..2 {
+                        if attempt == 1 {
+                            let Ok(s) = TcpStream::connect(&address) else { break };
+                            stream = s;
+                            stream.set_nodelay(true).unwrap();
+                            stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+                            pending.clear();
+                        }
+                        if stream.write_all(&bytes).is_err() {
+                            continue;
+                        }
+                        status = read_response(&mut stream, &mut pending);
+                        if status.is_some() {
+                            break;
+                        }
                     }
-                    match read_response(&mut stream, &mut pending) {
+                    match status {
                         Some(status) if status == expected => latencies.push(sent.elapsed().as_nanos() as u64),
                         Some(_) => wrong += 1,
                         None => {

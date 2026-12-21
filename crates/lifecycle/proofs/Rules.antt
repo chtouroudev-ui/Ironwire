@@ -1,0 +1,181 @@
+-- The rules the machine keeps, over every phase and every event.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, cond, false, leb, true, ℕ, ◌||◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, refl
+from Rattle.lifecycle.specs use action, is_answer, is_complete, is_open, last, max_requests, next, reads, served
+from Rattle.lifecycle.types use Action, Event, Phase
+
+-- A request is answered only when it is complete, and the connection open.
+pub answer-complete : (p : Phase) (n : ℕ) (e : Event) → is_answer (action p n e) ≡ true → is_complete e ≡ true
+answer-complete Phase.Open n (Event.Complete c) h = refl
+answer-complete Phase.Open n (Event.Partial true) h = absurd (cc h)
+answer-complete Phase.Open n (Event.Partial false) h = absurd (cc h)
+answer-complete Phase.Open n Event.Invalid h = absurd (cc h)
+answer-complete Phase.Open n Event.Eof h = absurd (cc h)
+answer-complete Phase.Open n Event.Flushed h = absurd (cc h)
+answer-complete Phase.Open n Event.Idle h = absurd (cc h)
+answer-complete Phase.Closing n (Event.Complete c) h = absurd (cc h)
+answer-complete Phase.Closing n (Event.Partial c) h = absurd (cc h)
+answer-complete Phase.Closing n Event.Invalid h = absurd (cc h)
+answer-complete Phase.Closing n Event.Eof h = absurd (cc h)
+answer-complete Phase.Closing n Event.Flushed h = absurd (cc h)
+answer-complete Phase.Closing n Event.Idle h = absurd (cc h)
+answer-complete Phase.Draining n (Event.Complete c) h = absurd (cc h)
+answer-complete Phase.Draining n (Event.Partial c) h = absurd (cc h)
+answer-complete Phase.Draining n Event.Invalid h = absurd (cc h)
+answer-complete Phase.Draining n Event.Eof h = absurd (cc h)
+answer-complete Phase.Draining n Event.Flushed h = absurd (cc h)
+answer-complete Phase.Draining n Event.Idle h = absurd (cc h)
+answer-complete Phase.Done n (Event.Complete c) h = absurd (cc h)
+answer-complete Phase.Done n (Event.Partial c) h = absurd (cc h)
+answer-complete Phase.Done n Event.Invalid h = absurd (cc h)
+answer-complete Phase.Done n Event.Eof h = absurd (cc h)
+answer-complete Phase.Done n Event.Flushed h = absurd (cc h)
+answer-complete Phase.Done n Event.Idle h = absurd (cc h)
+
+pub answer-open : (p : Phase) (n : ℕ) (e : Event) → is_answer (action p n e) ≡ true → is_open p ≡ true
+answer-open Phase.Open n (Event.Complete c) h = refl
+answer-open Phase.Open n (Event.Partial c) h = refl
+answer-open Phase.Open n Event.Invalid h = refl
+answer-open Phase.Open n Event.Eof h = refl
+answer-open Phase.Open n Event.Flushed h = refl
+answer-open Phase.Open n Event.Idle h = refl
+answer-open Phase.Closing n (Event.Complete c) h = absurd (cc h)
+answer-open Phase.Closing n (Event.Partial c) h = absurd (cc h)
+answer-open Phase.Closing n Event.Invalid h = absurd (cc h)
+answer-open Phase.Closing n Event.Eof h = absurd (cc h)
+answer-open Phase.Closing n Event.Flushed h = absurd (cc h)
+answer-open Phase.Closing n Event.Idle h = absurd (cc h)
+answer-open Phase.Draining n (Event.Complete c) h = absurd (cc h)
+answer-open Phase.Draining n (Event.Partial c) h = absurd (cc h)
+answer-open Phase.Draining n Event.Invalid h = absurd (cc h)
+answer-open Phase.Draining n Event.Eof h = absurd (cc h)
+answer-open Phase.Draining n Event.Flushed h = absurd (cc h)
+answer-open Phase.Draining n Event.Idle h = absurd (cc h)
+answer-open Phase.Done n (Event.Complete c) h = absurd (cc h)
+answer-open Phase.Done n (Event.Partial c) h = absurd (cc h)
+answer-open Phase.Done n Event.Invalid h = absurd (cc h)
+answer-open Phase.Done n Event.Eof h = absurd (cc h)
+answer-open Phase.Done n Event.Flushed h = absurd (cc h)
+answer-open Phase.Done n Event.Idle h = absurd (cc h)
+
+-- Nothing is read once the last answer is queued.
+pub read-open : (p : Phase) (n : ℕ) (e : Event) → reads (action p n e) ≡ true → is_open p ≡ true
+read-open Phase.Open n (Event.Complete c) h = refl
+read-open Phase.Open n (Event.Partial c) h = refl
+read-open Phase.Open n Event.Invalid h = refl
+read-open Phase.Open n Event.Eof h = refl
+read-open Phase.Open n Event.Flushed h = refl
+read-open Phase.Open n Event.Idle h = refl
+read-open Phase.Closing n (Event.Complete c) h = absurd (cc h)
+read-open Phase.Closing n (Event.Partial c) h = absurd (cc h)
+read-open Phase.Closing n Event.Invalid h = absurd (cc h)
+read-open Phase.Closing n Event.Eof h = absurd (cc h)
+read-open Phase.Closing n Event.Flushed h = absurd (cc h)
+read-open Phase.Closing n Event.Idle h = absurd (cc h)
+read-open Phase.Draining n (Event.Complete c) h = absurd (cc h)
+read-open Phase.Draining n (Event.Partial c) h = absurd (cc h)
+read-open Phase.Draining n Event.Invalid h = absurd (cc h)
+read-open Phase.Draining n Event.Eof h = absurd (cc h)
+read-open Phase.Draining n Event.Flushed h = absurd (cc h)
+read-open Phase.Draining n Event.Idle h = absurd (cc h)
+read-open Phase.Done n (Event.Complete c) h = absurd (cc h)
+read-open Phase.Done n (Event.Partial c) h = absurd (cc h)
+read-open Phase.Done n Event.Invalid h = absurd (cc h)
+read-open Phase.Done n Event.Eof h = absurd (cc h)
+read-open Phase.Done n Event.Flushed h = absurd (cc h)
+read-open Phase.Done n Event.Idle h = absurd (cc h)
+
+-- Once closing, the connection never opens again.
+pub stays-closed : (p : Phase) (n : ℕ) (e : Event) → is_open p ≡ false → is_open (next p n e) ≡ false
+stays-closed Phase.Open n (Event.Complete c) h = absurd (cc h)
+stays-closed Phase.Open n (Event.Partial c) h = absurd (cc h)
+stays-closed Phase.Open n Event.Invalid h = absurd (cc h)
+stays-closed Phase.Open n Event.Eof h = absurd (cc h)
+stays-closed Phase.Open n Event.Flushed h = absurd (cc h)
+stays-closed Phase.Open n Event.Idle h = absurd (cc h)
+stays-closed Phase.Closing n (Event.Complete c) h = refl
+stays-closed Phase.Closing n (Event.Partial c) h = refl
+stays-closed Phase.Closing n Event.Invalid h = refl
+stays-closed Phase.Closing n Event.Eof h = refl
+stays-closed Phase.Closing n Event.Flushed h = refl
+stays-closed Phase.Closing n Event.Idle h = refl
+stays-closed Phase.Draining n (Event.Complete c) h = refl
+stays-closed Phase.Draining n (Event.Partial c) h = refl
+stays-closed Phase.Draining n Event.Invalid h = refl
+stays-closed Phase.Draining n Event.Eof h = refl
+stays-closed Phase.Draining n Event.Flushed h = refl
+stays-closed Phase.Draining n Event.Idle h = refl
+stays-closed Phase.Done n (Event.Complete c) h = refl
+stays-closed Phase.Done n (Event.Partial c) h = refl
+stays-closed Phase.Done n Event.Invalid h = refl
+stays-closed Phase.Done n Event.Eof h = refl
+stays-closed Phase.Done n Event.Flushed h = refl
+stays-closed Phase.Done n Event.Idle h = refl
+
+-- The time limit always ends the connection.
+pub idle-ends : (p : Phase) (n : ℕ) → next p n Event.Idle ≡ Phase.Done
+idle-ends Phase.Open n = refl
+idle-ends Phase.Closing n = refl
+idle-ends Phase.Draining n = refl
+idle-ends Phase.Done n = refl
+
+-- Closed is closed.
+pub done-stays : (n : ℕ) (e : Event) → next Phase.Done n e ≡ Phase.Done
+done-stays n e = refl
+
+pub done-quiet : (n : ℕ) (e : Event) → action Phase.Done n e ≡ Action.Wait
+done-quiet n e = refl
+
+-- An answer that asks to close leaves the connection closing.
+pub close-closes : (n : ℕ) → next Phase.Open n (Event.Complete true) ≡ Phase.Closing
+close-closes n = refl
+
+-- The last allowed request is answered with a close.
+pub last-closes : (n : ℕ) (c : Bool) → last n ≡ true → action Phase.Open n (Event.Complete c) ≡ Action.Answer true
+last-closes n true h = refl
+last-closes n false h = rw h refl
+
+-- When `last n` is false, `n + 1 < max_requests`.
+below-b : (n : ℕ) (b : Bool) → leb max_requests (n + 1) ≡ b → n < max_requests
+  → is_open (cond b Phase.Closing Phase.Open) ≡ true → n + 1 < max_requests
+below-b n true e h o = absurd (cc o)
+below-b n false e h o = grind e
+
+below : (n : ℕ) → n < max_requests → is_open (cond (leb max_requests (n + 1)) Phase.Closing Phase.Open) ≡ true
+  → n + 1 < max_requests
+below n h o = below-b n (leb max_requests (n + 1)) refl h o
+
+
+-- While open, fewer than `max_requests` are answered: so `served` never
+-- passes `max_requests`.
+pub open-below : (n : ℕ) (c : Bool) → n < max_requests → is_open (next Phase.Open n (Event.Complete c)) ≡ true
+  → served Phase.Open n (Event.Complete c) < max_requests
+open-below n true h o = absurd (cc o)
+open-below n false h o = below n h o
+
+pub served-bound : (p : Phase) (n : ℕ) (e : Event) → n < max_requests → served p n e ≤ max_requests
+served-bound Phase.Open n (Event.Complete c) h = omega
+served-bound Phase.Open n (Event.Partial c) h = omega
+served-bound Phase.Open n Event.Invalid h = omega
+served-bound Phase.Open n Event.Eof h = omega
+served-bound Phase.Open n Event.Flushed h = omega
+served-bound Phase.Open n Event.Idle h = omega
+served-bound Phase.Closing n (Event.Complete c) h = omega
+served-bound Phase.Closing n (Event.Partial c) h = omega
+served-bound Phase.Closing n Event.Invalid h = omega
+served-bound Phase.Closing n Event.Eof h = omega
+served-bound Phase.Closing n Event.Flushed h = omega
+served-bound Phase.Closing n Event.Idle h = omega
+served-bound Phase.Draining n (Event.Complete c) h = omega
+served-bound Phase.Draining n (Event.Partial c) h = omega
+served-bound Phase.Draining n Event.Invalid h = omega
+served-bound Phase.Draining n Event.Eof h = omega
+served-bound Phase.Draining n Event.Flushed h = omega
+served-bound Phase.Draining n Event.Idle h = omega
+served-bound Phase.Done n (Event.Complete c) h = omega
+served-bound Phase.Done n (Event.Partial c) h = omega
+served-bound Phase.Done n Event.Invalid h = omega
+served-bound Phase.Done n Event.Eof h = omega
+served-bound Phase.Done n Event.Flushed h = omega
+served-bound Phase.Done n Event.Idle h = omega

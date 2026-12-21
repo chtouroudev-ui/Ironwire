@@ -4,9 +4,9 @@
 //! accepts what it can, and serves its connections without blocking. The
 //! proven crates are called exactly as in the thread-per-connection mode.
 
-use super::{closes, handle, respond, CAPACITY};
+use super::{answer_one, respond, see, step, CAPACITY};
+use lifecycle::{Action, Phase};
 use ironwire::Response;
-use request::{parse_request, Request};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
@@ -70,8 +70,11 @@ struct Connection {
     filled: usize,
     out: Vec<u8>,
     sent: usize,
-    /// No more requests: send what is left, then stop writing.
-    closing: bool,
+    /// Where the connection is, by the proven machine of `lifecycle`; not
+    /// `Open` once no more requests are answered.
+    phase: Phase,
+    /// Requests answered.
+    served: usize,
     /// Writing has stopped; waiting for the client to hang up.
     draining: bool,
     /// EPOLLOUT is on the list.
@@ -104,35 +107,28 @@ fn flush(c: &mut Connection) -> bool {
     true
 }
 
-/// Answers every complete request in the buffer.
+/// Answers every complete request in the buffer, as the proven machine
+/// of `lifecycle` decides.
 fn answer(c: &mut Connection, index: &[usize]) {
-    while !c.closing {
-        match parse_request(&c.buf[..c.filled]) {
-            Request::Complete(e, kind, end) => {
-                let (close, keep) = closes(&c.buf[..end]);
-                handle(&mut c.out, index, &c.buf[..end], e, kind, close, keep);
-                let mut i = 0;
-                while end + i < c.filled {
-                    c.buf[i] = c.buf[end + i];
-                    i += 1;
-                }
-                c.filled -= end;
-                if close {
-                    c.closing = true;
-                }
+    while c.phase == Phase::Open {
+        let (seen, keep) = see(&c.buf, c.filled);
+        match step(&mut c.phase, &mut c.served, seen) {
+            Action::Answer(close) => {
+                c.filled = answer_one(&mut c.out, index, &mut c.buf, c.filled, close, keep);
             }
-            Request::Partial => {
-                if c.filled == CAPACITY {
-                    respond(&mut c.out, Response::new(413, b"Content Too Large", b"text/plain", b"request too large\n"), true, false);
-                    c.closing = true;
-                }
+            Action::TooLarge => {
+                respond(&mut c.out, Response::new(413, b"Content Too Large", b"text/plain", b"request too large\n"), true, false);
                 return;
             }
-            Request::Invalid(_) => {
+            Action::BadRequest => {
                 respond(&mut c.out, Response::bad_request(b"bad request\n"), true, false);
-                c.closing = true;
                 return;
             }
+            Action::Read => return,
+            Action::Wait => return,
+            Action::Shutdown => return,
+            Action::Drain => return,
+            Action::Close => return,
         }
     }
 }
@@ -163,7 +159,7 @@ fn progress(c: &mut Connection, events: u32, index: &[usize]) -> Next {
             }
         }
     }
-    while !c.closing && c.filled < CAPACITY && c.out.len() == 0 {
+    while c.phase == Phase::Open && c.filled < CAPACITY && c.out.len() == 0 {
         match c.stream.read(&mut c.buf[c.filled..]) {
             Ok(0) => {
                 hung_up = true;
@@ -188,7 +184,7 @@ fn progress(c: &mut Connection, events: u32, index: &[usize]) -> Next {
     if !flush(c) {
         return Next::Close;
     }
-    if c.closing && c.out.len() == 0 {
+    if c.phase != Phase::Open && !c.draining && c.out.len() == 0 {
         let _ = c.stream.shutdown(Shutdown::Write);
         c.draining = true;
     }
@@ -250,7 +246,8 @@ fn worker(listener: TcpListener) {
                                 filled: 0,
                                 out: Vec::new(),
                                 sent: 0,
-                                closing: false,
+                                phase: Phase::Open,
+                                served: 0,
                                 draining: false,
                                 waiting_out: false,
                                 last: Instant::now(),

@@ -3,7 +3,8 @@
 //! to the proven crates, and writes the answer. One thread per connection,
 //! keep-alive, pipelining, read and write time limits.
 //!
-//! Usage: server [ADDRESS] [threads | epoll WORKERS]
+//! Usage: server [ADDRESS] [threads | epoll WORKERS], or
+//! server --config FILE (see server/ironwire.conf)
 //! (default 127.0.0.1:8080, threads). `threads` serves each connection on
 //! its own thread; `epoll` runs WORKERS event loops (see events.rt).
 
@@ -15,8 +16,11 @@ use connection::persistent;
 use request::{parse_head, parse_request, Head, Kind, Request};
 use request_line::{path_len, Version};
 use ironwire::{write, Response};
+use lifecycle::{action, next, served, Action, Event, Phase, MAX_REQUESTS};
 use router::{compile, dispatch_indexed, Dispatch};
+use config::{check, get, Setting};
 use std::env;
+use std::fs;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::thread;
@@ -127,8 +131,51 @@ fn finish(stream: &mut TcpStream, out: &[u8]) {
     }
 }
 
-/// Serves one connection until the client closes it, an error, or a bad
-/// request.
+/// What the buffer holds, for the connection machine: a complete request
+/// (whether it asks to close, and the `keep-alive` flag), part of one, or
+/// one that cannot be read.
+fn see(buf: &[u8], filled: usize) -> (Event, bool) {
+    match parse_request(&buf[..filled]) {
+        Request::Complete(_, _, end) => {
+            let (close, keep) = closes(&buf[..end]);
+            (Event::Complete(close), keep)
+        }
+        Request::Partial => (Event::Partial(filled == CAPACITY), false),
+        Request::Invalid(_) => (Event::Invalid, false),
+    }
+}
+
+/// Moves the machine on: the action for `e`, and the new phase and count.
+pub fn step(phase: &mut Phase, n: &mut usize, e: Event) -> Action {
+    let a = action(*phase, *n, e);
+    let p = next(*phase, *n, e);
+    if *n < MAX_REQUESTS {
+        *n = served(*phase, *n, e);
+    }
+    *phase = p;
+    a
+}
+
+/// Answers the complete request at the start of `buf`, closing after it
+/// if `close`, and moves the rest of the buffer to its start. Returns the
+/// new fill.
+pub fn answer_one(out: &mut Vec<u8>, index: &[usize], buf: &mut [u8], filled: usize, close: bool, keep: bool) -> usize {
+    match parse_request(&buf[..filled]) {
+        Request::Complete(e, kind, end) => {
+            handle(out, index, &buf[..end], e, kind, close, keep && !close);
+            let mut i = 0;
+            while end + i < filled {
+                buf[i] = buf[end + i];
+                i += 1;
+            }
+            filled - end
+        }
+        _ => filled,
+    }
+}
+
+/// Serves one connection. What it does next is decided by the proven
+/// machine of `crates/lifecycle`; this loop only does the I/O.
 #[unconfined]
 fn serve(mut stream: TcpStream) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
@@ -138,12 +185,14 @@ fn serve(mut stream: TcpStream) {
     let mut filled = 0;
     let mut out: Vec<u8> = Vec::new();
     let index = compile(ROUTES);
+    let mut phase = Phase::Open;
+    let mut n = 0;
     loop {
-        match parse_request(&buf[..filled]) {
-            Request::Complete(e, kind, end) => {
-                let (close, keep) = closes(&buf[..end]);
+        let (seen, keep) = see(&buf, filled);
+        match step(&mut phase, &mut n, seen) {
+            Action::Answer(close) => {
                 out.clear();
-                handle(&mut out, &index, &buf[..end], e, kind, close, keep);
+                filled = answer_one(&mut out, &index, &mut buf, filled, close, keep);
                 if close {
                     finish(&mut stream, &out);
                     return;
@@ -151,45 +200,100 @@ fn serve(mut stream: TcpStream) {
                 if stream.write_all(&out).is_err() {
                     return;
                 }
-                let mut i = 0;
-                while end + i < filled {
-                    buf[i] = buf[end + i];
-                    i += 1;
-                }
-                filled -= end;
             }
-            Request::Partial => {
-                if filled == CAPACITY {
-                    out.clear();
-                    respond(&mut out, Response::new(413, b"Content Too Large", b"text/plain", b"request too large\n"), true, false);
-                    finish(&mut stream, &out);
+            Action::Read => match stream.read(&mut buf[filled..]) {
+                Ok(0) => {
+                    step(&mut phase, &mut n, Event::Eof);
                     return;
                 }
-                match stream.read(&mut buf[filled..]) {
-                    Ok(0) => return,
-                    Ok(n) => filled += n,
-                    Err(_) => return,
+                Ok(k) => filled += k,
+                Err(_) => {
+                    step(&mut phase, &mut n, Event::Idle);
+                    return;
                 }
+            },
+            Action::TooLarge => {
+                out.clear();
+                respond(&mut out, Response::new(413, b"Content Too Large", b"text/plain", b"request too large\n"), true, false);
+                finish(&mut stream, &out);
+                return;
             }
-            Request::Invalid(_) => {
+            Action::BadRequest => {
                 out.clear();
                 respond(&mut out, Response::bad_request(b"bad request\n"), true, false);
                 finish(&mut stream, &out);
                 return;
             }
+            Action::Wait => return,
+            Action::Shutdown => return,
+            Action::Drain => return,
+            Action::Close => return,
         }
     }
 }
 
+/// The value of `key` in the configuration file, if it sets it.
+fn setting(file: &[u8], key: &[u8]) -> Option<String> {
+    match get(key, file) {
+        Setting::Value(a, l) => match file.get(a..) {
+            Some(rest) => match rest.get(..l) {
+                Some(v) => Some(String::from_utf8_lossy(v).into_owned()),
+                None => None,
+            },
+            None => None,
+        },
+        Setting::Missing => None,
+        Setting::Invalid => None,
+    }
+}
+
+/// Address, mode and workers: from `--config FILE`, read by the proven
+/// parser of `crates/config`, or from the arguments.
+#[unconfined]
+fn settings() -> (String, String, usize) {
+    let arguments: Vec<String> = env::args().skip(1).collect();
+    if arguments.len() == 2 && arguments[0] == "--config" {
+        let file = match fs::read(arguments[1].as_str()) {
+            Ok(bytes) => bytes,
+            Err(_) => {
+                eprintln!("cannot read {}", arguments[1]);
+                std::process::exit(2);
+            }
+        };
+        if !check(&file) {
+            eprintln!("{}: a line is not `key = value`, a comment or blank", arguments[1]);
+            std::process::exit(2);
+        }
+        let address = setting(&file, b"address").unwrap_or(String::from("127.0.0.1:8080"));
+        let mode = setting(&file, b"mode").unwrap_or(String::from("threads"));
+        let workers = match setting(&file, b"workers") {
+            Some(w) => match w.parse() {
+                Ok(n) => n,
+                Err(_) => {
+                    eprintln!("workers: not a number");
+                    std::process::exit(2);
+                }
+            },
+            None => 4,
+        };
+        if mode != "threads" && mode != "epoll" {
+            eprintln!("mode: threads or epoll");
+            std::process::exit(2);
+        }
+        return (address, mode, workers);
+    }
+    let address = arguments.get(0).cloned().unwrap_or(String::from("127.0.0.1:8080"));
+    let mode = arguments.get(1).cloned().unwrap_or(String::from("threads"));
+    let workers = arguments.get(2).and_then(|w| w.parse().ok()).unwrap_or(4);
+    (address, mode, workers)
+}
+
 #[unconfined]
 fn main() {
-    let mut arguments = env::args().skip(1);
-    let address = arguments.next().unwrap_or(String::from("127.0.0.1:8080"));
-    let mode = arguments.next().unwrap_or(String::from("threads"));
+    let (address, mode, workers) = settings();
     let listener = TcpListener::bind(address.as_str()).unwrap();
     println!("listening on {} ({})", listener.local_addr().unwrap(), mode);
     if mode == "epoll" {
-        let workers = arguments.next().and_then(|w| w.parse().ok()).unwrap_or(4);
         events::run(listener, workers);
         return;
     }
