@@ -1,0 +1,18 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# Phase 7: whether a connection stays open after a request (RFC 9112, 9.3).
+rattle_library(
+    name = "connection",
+    deps = [
+        "//crates/body",
+        "//crates/headers",
+        "//crates/request_line",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "tests",
+    size = "small",
+    crate = ":connection",
+)

@@ -1,0 +1,72 @@
+-- The specification of the `Connection` field and of persistence
+-- (RFC 9110, section 7.6.1; RFC 9112, section 9.3).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, List, [], cond, drop, eqb, false, length, ltb, take, true, ℕ, ◌||◌, ◌&&◌, ◌∷◌
+from Rattle.body.specs use same_ci
+from Rattle.headers.specs use is_ows, ows_len, parse_field
+from Rattle.headers.types use Field
+from Rattle.request_line.types use Version
+
+-- The bytes before the first comma.
+abbrev pub comma_len : List ℕ → ℕ
+comma_len [] = 0
+comma_len (c ∷ cs) = cond (eqb c 44) 0 (suc (comma_len cs))
+
+-- The length without the white space at the end. `last` is the end of
+-- the last byte that is not white space, among the first `i`.
+abbrev pub vis_from : ℕ → ℕ → List ℕ → ℕ
+vis_from i last [] = last
+vis_from i last (c ∷ cs) = vis_from (suc i) (cond (is_ows c) last (suc i)) cs
+
+abbrev pub vis_len : List ℕ → ℕ
+vis_len buf = vis_from 0 0 buf
+
+-- Whether one item of a list is `pat`, with white space around it and
+-- case ignored. `pat` is lower case.
+abbrev pub item_is : List ℕ → List ℕ → Bool
+item_is pat item = same_ci pat (take (vis_len (drop (ows_len item) item)) (drop (ows_len item) item))
+
+-- Whether a comma-separated list (`#token`, RFC 9110, section 5.6.1)
+-- holds `pat`. Each turn reads one item; there are at most
+-- `length value + 1` of them.
+abbrev pub list_go : ℕ → List ℕ → List ℕ → Bool
+list_go zero pat v = false
+list_go (suc f) pat v =
+  item_is pat (take (comma_len v) v)
+  || cond (ltb (comma_len v) (length v)) (list_go f pat (drop (suc (comma_len v)) v)) false
+
+abbrev pub list_has : List ℕ → List ℕ → Bool
+list_has pat value = list_go (suc (length value)) pat value
+
+abbrev pub connection : List ℕ
+connection = [ 99, 111, 110, 110, 101, 99, 116, 105, 111, 110 ]   -- "connection"
+
+abbrev pub close : List ℕ
+close = [ 99, 108, 111, 115, 101 ]   -- "close"
+
+abbrev pub keep_alive : List ℕ
+keep_alive = [ 107, 101, 101, 112, 45, 97, 108, 105, 118, 101 ]   -- "keep-alive"
+
+-- Whether one of the first `left` fields of a block is a `Connection`
+-- field whose list holds `pat`.
+abbrev pub opt_go : ℕ → List ℕ → List ℕ → Bool
+opt_go zero pat buf = false
+opt_go (suc left) pat buf = elim (parse_field buf) [
+  | Field.Complete m s v e ↦
+      (same_ci connection (take m buf) && list_has pat (take v (drop s buf))) || opt_go left pat (drop e buf)
+  | Field.Partial ↦ false
+  | Field.Invalid _ ↦ false ]
+
+abbrev pub has_option : List ℕ → ℕ → List ℕ → Bool
+has_option block count pat = opt_go count pat block
+
+-- Whether the connection stays open after this request (RFC 9112,
+-- section 9.3): never with `close`; for HTTP/1.1 otherwise always; for
+-- HTTP/1.0 only with `keep-alive`.
+abbrev pub persistent : Version → List ℕ → ℕ → Bool
+persistent v block count =
+  cond (has_option block count close) false
+    (elim v [
+      | Version.Http11 ↦ true
+      | Version.Http10 ↦ has_option block count keep_alive ])

@@ -11,11 +11,13 @@ is not.
 | Accept, read, write, time limits, threads | `server/src/main.rt` | no |
 | Is the request complete, partial or invalid? Where does it end? | `request::parse_request` | yes |
 | Method, target, path | `request::parse_head`, `request_line::path_len` | yes |
-| Which route? 404 or 405? | `router::dispatch` | yes |
+| Which route? 404 or 405? | `router::dispatch_indexed`, with the index `router::compile` builds once per connection or worker | yes |
 | Path parameter, number | `router::param`, `router::parse_number` | yes |
 | Query value, percent-encoding | `router::query_value`, `router::check_value` | yes |
 | Chunked data | `body::chunk_size` | yes |
-| The handlers and the response bytes | `server/src/main.rt` | no |
+| Keep the connection open? (`Connection: close`, `keep-alive`, HTTP/1.0) | `connection::persistent` | yes |
+| Status line, header fields, `Content-Length`, numbers in bodies | `response::push_status`, `push_field`, `push_content_length`, `push_decimal` | yes: no CR or LF can get into a field, and lengths read back as written |
+| The handlers, and which response they choose | `server/src/main.rt` | no |
 
 ## Behaviour
 
@@ -31,8 +33,11 @@ is not.
 - An invalid request (including every ambiguous framing) gets 400 and the
   connection closes, after the server stops writing and drains what the
   client still sends, so that the client can read the 400.
-- HTTP/1.0 requests are answered with
-  `Connection: close`; the `Connection` field itself is not read yet.
+- Persistence follows RFC 9112, section 9.3, by `connection::persistent`:
+  a `close` option in a `Connection` field closes the connection after the
+  answer (with `Connection: close`); HTTP/1.1 stays open otherwise;
+  HTTP/1.0 stays open only with `keep-alive`, and is then answered with
+  `Connection: keep-alive`.
 
 ## Demo routes
 
@@ -57,6 +62,6 @@ is not.
   for up to 10 s each, with no cap. The `epoll` mode caps connections and
   costs no thread per connection, but a slow client still holds a 64 KiB
   buffer until it is idle for 10 s.
-- No TLS, no `Connection: close` from the client, no `Expect: 100-continue`,
+- No TLS, no `Expect: 100-continue`,
   no response streaming. This is a demo of the proven parts, not a
   production server.

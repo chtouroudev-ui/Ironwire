@@ -275,3 +275,22 @@ exchange each connection keeps a 64 KiB buffer on the heap, so the
 resident memory grew to 13 MB, against under 1 MB for the threads whose
 buffers go away with them. Under abuse both modes behaved the same, and
 `/health` answered after every run. One run each, same caveats as above.
+
+### Phase 7: the server on proven responses
+
+From phase 7 the server routes with the route index (`dispatch_indexed`),
+decides whether to keep a connection with `connection::persistent`, and
+writes every status line, header field and `Content-Length` with
+`crates/response`. Same load test, 64 connections, one run each; raw
+output in [`benchmarks/2026-12-21-load-phase7/`](benchmarks/2026-12-21-load-phase7/).
+
+| Mode | Run | Requests/s | p50 | p99 | Wrong |
+|---|---|---|---|---|---|
+| a thread per connection | first | 1,026,310 | 52 µs | 118 µs | 0 |
+| a thread per connection | after abuse | 1,006,781 | 52 µs | 145 µs | 0 |
+| `epoll`, 4 workers | first | 673,154 | 72 µs | 182 µs | 0 |
+| `epoll`, 4 workers | after abuse | 764,008 | 74 µs | 162 µs | 0 |
+
+The proven writers cost nothing visible next to the earlier runs; with
+the load generator on the same machine, differences of this size are
+within the noise.
