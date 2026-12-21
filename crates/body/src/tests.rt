@@ -1,0 +1,44 @@
+use super::*;
+
+fn check(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+fn valid(value: &[u8], n: usize) -> bool {
+    match parse_length(value) {
+        Length::Valid(m) => m == n,
+        Length::Invalid => false,
+    }
+}
+
+fn invalid(value: &[u8]) -> bool {
+    matches!(parse_length(value), Length::Invalid)
+}
+
+#[test]
+fn reads_lengths() {
+    check(valid(b"0", 0));
+    check(valid(b"5", 5));
+    check(valid(b"42", 42));
+    check(valid(b"007", 7));
+    check(valid(b"1048576", 1048576));
+    check(valid(b"999999999999999999", 999_999_999_999_999_999));
+    check(valid(b"0000000000000000000000000001", 1));
+}
+
+#[test]
+fn rejects_bad_lengths() {
+    check(invalid(b""));
+    check(invalid(b"-1"));
+    check(invalid(b"+1"));
+    check(invalid(b"1.0"));
+    check(invalid(b"1e3"));
+    check(invalid(b"0x10"));
+    check(invalid(b"1 2"));
+    check(invalid(b"5, 5"));
+    check(invalid(b"1000000000000000000"));
+    check(invalid(b"18446744073709551616"));
+    check(invalid(b"99999999999999999999999"));
+}
