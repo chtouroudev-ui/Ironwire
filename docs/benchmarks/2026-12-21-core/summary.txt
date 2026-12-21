@@ -1,0 +1,22 @@
+date: 2026-12-21T23:46:29Z
+cpu: 12th Gen Intel(R) Core(TM) i5-12400F
+kernel: 7.0.0-48-generic
+rustc: rustc 1.99.0-nightly (d453bdd8f 2026-08-14)
+rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+mode: head
+inputs: 120 inputs, 50578 bytes per round, 20000 rounds
+rattle 1     median    74.9 ns/call  p99   100.2 ns/call
+rattle 2     median    75.0 ns/call  p99    83.7 ns/call
+rattle 3     median    74.7 ns/call  p99   102.4 ns/call
+core 1       median    88.6 ns/call  p99   101.0 ns/call
+core 2       median    89.3 ns/call  p99    99.2 ns/call
+core 3       median    88.3 ns/call  p99   161.9 ns/call
+empty 1      median    15.2 ns/call  p99    16.8 ns/call
+empty 2      median    15.2 ns/call  p99    16.9 ns/call
+empty 3      median    15.3 ns/call  p99    16.7 ns/call
+httparse 1   median   167.3 ns/call  p99   198.8 ns/call
+httparse 2   median   170.1 ns/call  p99   185.5 ns/call
+httparse 3   median   162.1 ns/call  p99   177.2 ns/call
+ 1 threads   mean      88.3 ns/call on each thread
+ 4 threads   mean      96.9 ns/call on each thread
+12 threads   mean     164.0 ns/call on each thread

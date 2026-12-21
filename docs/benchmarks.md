@@ -313,3 +313,60 @@ run each; raw output in
 
 The rates match phase 7 within the noise, with a new connection every
 1,000 requests.
+
+## 2026-12-21, the head parser called from Rust
+
+What it costs to call `parse_head` from Rust through `libironwire_core.so`
+(`ffi/`, `framework/ironwire-core`), instead of from Rattle.
+`scripts/bench-core.sh 20000`, on the 120 heads of `corpus/heads/`. Native
+Rattle, the library and httparse take turns, three times. Raw data and the
+summary: [`benchmarks/2026-12-21-core/`](benchmarks/2026-12-21-core/).
+
+| Call | Median per call, each turn | p99, each turn |
+|---|---|---|
+| native Rattle | 74.9, 75.0, 74.7 ns | 100, 84, 102 ns |
+| from Rust, through the library | 88.6, 89.3, 88.3 ns | 101, 99, 162 ns |
+| from Rust, with an empty slice | 15.2, 15.2, 15.3 ns | 17, 17, 17 ns |
+| httparse 1.10.1 | 167.3, 170.1, 162.1 ns | 199, 186, 177 ns |
+
+So crossing into Rattle costs about 14 ns per call, 18% more on these heads.
+A call looks up the thread's record, changes stacks and comes back. On short
+inputs that is most of the time: exporting many small functions, each called
+once per field, would cost more than one call that does the whole work.
+
+On several threads at once, the mean per call on each thread is 88 ns with
+1 thread, 97 ns with 4 and 164 ns with 12. The machine has 6 cores that run
+two threads each; we did not measure how much of the last number is that and
+how much is the library.
+
+**Under load.** `scripts/load-core.sh 64 200000 10`: a Tokio server on
+loopback answered 128,000,000 requests, each answer compared with
+`expected.tsv`, and 640,000 abusive connections (invalid heads, random
+bytes, cut heads, heads sent byte by byte, heads over the limits). None was
+wrong. The server's memory was 7.4 MB after the first pass and 7.6 MB after
+the tenth. The output is in `load.txt`. Its 1.5 to 2.9 million requests per
+second say little: the requests are pipelined, the server does nothing but
+parse, and the load generator runs on the same machine.
+
+### What short-lived threads cost
+
+At its first call, a thread that Rattle did not start gets a Rattle stack:
+8 MiB of address space and about two memory mappings, which go when the
+thread ends. We found no leak: after 40,000 threads the process has as many
+mappings as before (`tests/memory.rs`). But threads take longer to end. In
+one experiment, Tokio's blocking threads ended after 1 ms without work while
+other threads also came and went; up to about 1,600 threads were then
+waiting to end, with up to 24,000 mappings, against about 600 with the same
+threads and no call. All of it was given back at the end. With Tokio's
+default of 10 s, or with one of the two loads alone, this did not happen.
+
+If a stack cannot be mapped, Rattle ends the process rather than give an
+error. So a server should call from threads that live long, such as Tokio's
+workers.
+
+### Caveats
+
+- The machine runs other services. An earlier run, right after the load
+  test, was much noisier (native Rattle's own median went from 82 to 165 ns),
+  so we ran it again once the load average was under 1.
+- The first two numbers include the wrapper's checks of the answer's ranges.
