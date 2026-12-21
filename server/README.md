@@ -30,8 +30,20 @@ is not `threads` or `epoll`, or if `workers` is not a number. Keys:
 `address` (default `127.0.0.1:8080`), `mode` (default `threads`),
 `workers` (default 4, for `epoll`), `access_log` (`on` or `off`, default
 `off`), `idle_seconds` (1 to 3600, default 10: a connection without a
-byte for this long is closed). The arguments `server [ADDRESS]
+byte for this long is closed), `static_dir` (an absolute folder; see
+below). The arguments `server [ADDRESS]
 [threads | epoll WORKERS]` still work.
+
+## Static files
+
+With `static_dir = /srv/site`, `GET /static/NAME` answers the file
+`/srv/site/NAME`, and `GET /static/DIR/` the file `DIR/index.html`. NAME
+must pass `paths::safe`, proven to hold no `.` or `..` segment, no hidden
+file (`.env`, `.git`) and only letters, digits, `.`, `-`, `_` and `/`;
+anything else, a folder, a missing file or one over 16 MiB is a 404. The
+media type comes from the extension, with `X-Content-Type-Options:
+nosniff`. The folder is the operator's: a symbolic link inside it is
+followed.
 
 ## Access log
 

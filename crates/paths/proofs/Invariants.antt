@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.paths.crate.given use safe-given
+use Rattle.paths.specs as specs
+from RattleGenerated.Prelude use eqb, false, ◌≡◌
+
+-- The rest of the path, read from state `st`, decides as the whole.
+abbrev pub safe {𝓁} : safe-given {𝓁, _}
+safe = record {
+  loop-c = λ now.
+    (specs.safe_go now.st now.c-iterator ≡ specs.safe now.path.now)
+    × (eqb now.st 9 ≡ false);
+}

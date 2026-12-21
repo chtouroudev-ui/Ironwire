@@ -1,0 +1,47 @@
+// Which request paths may name a file under a folder (phase 12): proven
+// to hold no "." or ".." segment, no hidden file and no byte outside
+// letters, digits, ".", "-", "_" and "/" (`proofs/Safe.antt`).
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+#[total]
+pub fn name_byte(c: u8) -> bool
+    ensures { result ≡ specs.name_byte c }
+{
+    (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9') || c == b'.' || c == b'-' || c == b'_'
+}
+
+#[total]
+pub fn step(st: usize, c: u8) -> usize
+    ensures { result ≡ specs.step st c }
+{
+    if st == 0 {
+        if name_byte(c) && c != b'.' { 1 } else { 9 }
+    } else if st == 1 {
+        if c == b'/' { 0 } else if name_byte(c) { 1 } else { 9 }
+    } else {
+        9
+    }
+}
+
+/// Whether `path` may name a file under a folder: see `specs/Lib.antt`.
+#[total]
+pub fn safe(path: &[u8]) -> bool
+    ensures { result ≡ specs.safe path.now }
+{
+    if path.len() == 0 || path[0] != b'/' {
+        return false;
+    }
+    let mut st = 0;
+    for &c in &path[1..] {
+        let next = step(st, c);
+        if next == 9 {
+            return false;
+        }
+        st = next;
+    }
+    true
+}

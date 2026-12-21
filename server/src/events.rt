@@ -111,12 +111,13 @@ fn flush(c: &mut Connection) -> bool {
 
 /// Answers every complete request in the buffer, as the proven machine
 /// of `lifecycle` decides.
-fn answer(c: &mut Connection, index: &[usize], stopping: bool) {
+fn answer(c: &mut Connection, index: &[usize], shared: &Shared) {
+    let stopping = shared.stopping();
     while c.phase == Phase::Open {
         let (seen, keep) = see(&c.buf, c.filled);
         match step(&mut c.phase, &mut c.served, closing_if(seen, stopping)) {
             Action::Answer(close) => {
-                c.filled = answer_one(&mut c.out, index, &mut c.buf, c.filled, close, keep, &mut c.log, stopping);
+                c.filled = answer_one(&mut c.out, index, &mut c.buf, c.filled, close, keep, &mut c.log, shared);
             }
             Action::TooLarge => {
                 let start = c.out.len();
@@ -141,7 +142,7 @@ fn answer(c: &mut Connection, index: &[usize], stopping: bool) {
 
 /// Moves a connection on after an event.
 #[unconfined]
-fn progress(c: &mut Connection, events: u32, index: &[usize], stopping: bool) -> Next {
+fn progress(c: &mut Connection, events: u32, index: &[usize], shared: &Shared) -> Next {
     c.last = Instant::now();
     if events & EPOLLERR != 0 {
         return Next::Close;
@@ -173,7 +174,7 @@ fn progress(c: &mut Connection, events: u32, index: &[usize], stopping: bool) ->
             }
             Ok(n) => {
                 c.filled += n;
-                answer(c, index, stopping);
+                answer(c, index, shared);
                 c.log.flush();
                 if !flush(c) {
                     return Next::Close;
@@ -187,7 +188,7 @@ fn progress(c: &mut Connection, events: u32, index: &[usize], stopping: bool) ->
             }
         }
     }
-    answer(c, index, stopping);
+    answer(c, index, shared);
     c.log.flush();
     if !flush(c) {
         return Next::Close;
@@ -309,7 +310,7 @@ fn worker(listener: TcpListener, logging: bool, number: usize, shared: &Shared) 
                 continue;
             }
             let Some(mut c) = connections[fd].take() else { continue };
-            match progress(&mut c, flags, &index, stopping) {
+            match progress(&mut c, flags, &index, shared) {
                 Next::Keep => {
                     let pending = c.out.len() > 0;
                     if pending != c.waiting_out {
