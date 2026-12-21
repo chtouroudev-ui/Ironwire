@@ -4,6 +4,7 @@ load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 rattle_library(
     name = "response",
     deps = [
+        "//crates/body",
         "//crates/headers",
         "@rattle//library/std",
     ],

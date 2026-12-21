@@ -91,3 +91,56 @@ pub fn push_field(out: &mut Vec<u8>, name: &[u8], value: &[u8]) -> bool
     out.push(b'\n');
     true
 }
+
+/// Appends the status line `HTTP/1.1 <code> <reason>` and its CRLF to
+/// `out`, if the code is from 100 to 599 and the reason holds only bytes
+/// a field value may hold; otherwise leaves `out` as it was and returns
+/// false.
+pub fn push_status(out: &mut Vec<u8>, code: u16, reason: &[u8]) -> bool
+    ensures { result ≡ specs.status_ok code reason.now }
+    ensures written { out.new ≡ cond result (out.old ++ specs.encode_status code reason.now) out.old }
+{
+    if !(code >= 100 && code <= 599 && all_value(reason)) {
+        return false;
+    }
+    push_all(out, b"HTTP/1.1 ");
+    out.push(b'0' + (code / 100) as u8);
+    out.push(b'0' + (code / 10 % 10) as u8);
+    out.push(b'0' + (code % 10) as u8);
+    out.push(b' ');
+    push_all(out, reason);
+    out.push(b'\r');
+    out.push(b'\n');
+    true
+}
+
+/// Appends `n` in decimal to `out`.
+pub fn push_decimal(out: &mut Vec<u8>, n: usize)
+    ensures { out.new ≡ out.old ++ specs.decimal n }
+{
+    let mut digits: Vec<u8> = Vec::new();
+    let mut m = n;
+    let mut fuel: usize = 20;
+    let mut more = true;
+    while more && fuel > 0 {
+        if m < 10 {
+            digits.insert(0, b'0' + m as u8);
+            more = false;
+        } else {
+            digits.insert(0, b'0' + (m % 10) as u8);
+            m = m / 10;
+        }
+        fuel -= 1;
+    }
+    push_all(out, &digits);
+}
+
+/// Appends the field line `Content-Length: <n>` and its CRLF to `out`.
+pub fn push_content_length(out: &mut Vec<u8>, n: usize)
+    ensures { out.new ≡ out.old ++ specs.encode_length n }
+{
+    push_all(out, b"Content-Length: ");
+    push_decimal(out, n);
+    out.push(b'\r');
+    out.push(b'\n');
+}

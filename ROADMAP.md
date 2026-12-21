@@ -216,13 +216,11 @@ up to date as each phase lands.
 
 ### Phase 7: responses and the handler API
 
-- **Response encoding, proven:** started: header fields are done
-  (`crates/response`, with the round-trip theorem against our own header
-  parser). Still to do: status line, header fields (names and
-  values checked as for requests, so no header injection through CR or LF),
-  `Content-Length`, and chunked encoding on the way out. Proven: the bytes
-  written parse back, with our own request-side parsers' rules, to exactly
-  the status, fields and body given.
+- **Response encoding, proven:** header fields, the status line and
+  `Content-Length` are done (`crates/response`): what is written is
+  proven to read back, with our own header and length parsers, as exactly
+  the field or number given, so no CR or LF can be injected. Still to do:
+  chunked encoding on the way out, and a whole response head.
 - **The `Connection` field**, proven: `close` and `keep-alive` tokens read
   from the header block, and the rule of RFC 9112 section 9.3 for HTTP/1.0
   and 1.1.

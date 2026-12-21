@@ -1,9 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.response.crate.given use all_tchar-given, all_value-given, ends_vchar-given, push_all-given
+from Rattle.response.crate.given use all_tchar-given, all_value-given, ends_vchar-given, push_all-given, push_decimal-given
 use Rattle.response.specs as specs
-from RattleGenerated.Prelude use true, ℕ, ◌++◌, ◌≡◌
+from RattleGenerated.Prelude use cond, true, ℕ, ◌++◌, ◌≡◌
 
 -- Every byte read so far was a tchar.
 abbrev pub all_tchar {𝓁} : all_tchar-given {𝓁, _}
@@ -26,4 +26,11 @@ ends_vchar = record {
 abbrev pub push_all {𝓁} : push_all-given {𝓁, _}
 push_all = record {
   loop-b = λ now. now.out.old ++ now.b-iterator ≡ now.args.out.old ++ now.bytes.now;
+}
+
+-- The digits still to come, put in front of those written, give the
+-- whole number.
+abbrev pub push_decimal {𝓁} : push_decimal-given {𝓁, _}
+push_decimal = record {
+  loop-more = λ now. cond now.more (specs.decimal_go now.fuel now.m now.digits) now.digits ≡ specs.decimal now.n;
 }

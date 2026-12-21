@@ -57,3 +57,51 @@ fn reads_back_what_it_writes() {
         _ => abort(),
     }
 }
+
+#[test]
+fn writes_status_lines() {
+    let mut out: Vec<u8> = Vec::new();
+    check(push_status(&mut out, 200, b"OK"));
+    check(push_status(&mut out, 404, b"Not Found"));
+    check(push_status(&mut out, 599, b""));
+    check(same(&out, b"HTTP/1.1 200 OK\r\nHTTP/1.1 404 Not Found\r\nHTTP/1.1 599 \r\n"));
+    check(!push_status(&mut out, 99, b"x"));
+    check(!push_status(&mut out, 600, b"x"));
+    check(!push_status(&mut out, 200, b"OK\r\nX: y"));
+    check(out.len() == 56);
+}
+
+#[test]
+fn writes_numbers() {
+    let mut out: Vec<u8> = Vec::new();
+    push_decimal(&mut out, 0);
+    out.push(b',');
+    push_decimal(&mut out, 7);
+    out.push(b',');
+    push_decimal(&mut out, 10);
+    out.push(b',');
+    push_decimal(&mut out, 1234567890);
+    out.push(b',');
+    push_decimal(&mut out, 18446744073709551615);
+    check(same(&out, b"0,7,10,1234567890,18446744073709551615"));
+}
+
+#[test]
+fn content_length_reads_back() {
+    let lengths: [usize; 5] = [0, 9, 10, 65536, 999999999999999999];
+    for &n in &lengths {
+        let mut out: Vec<u8> = Vec::new();
+        push_content_length(&mut out, n);
+        match headers::parse_field(&out) {
+            headers::Field::Complete(m, s, v, e) => {
+                check(same(&out[..m], b"Content-Length"));
+                check(e == out.len());
+                match body::parse_length(&out[s..s + v]) {
+                    body::Length::Valid(k) => check(k == n),
+                    _ => abort(),
+                }
+            }
+            _ => abort(),
+        }
+    }
+}
