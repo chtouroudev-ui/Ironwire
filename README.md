@@ -52,9 +52,12 @@ between proven, tested and assumed is in [docs/trust.md](docs/trust.md).
 
 ## Status
 
-Phase 0: tooling and repository setup. Milestone 1 will be an in-memory
-HTTP/1.1 request-line parser. There is no networking, and there will be
-none before phase 5. See [ROADMAP.md](ROADMAP.md).
+Milestone 1 (`v0.1.0`) is done: an in-memory HTTP/1.1 request-line parser,
+proven total and equal to its specification, with the four contracts of the
+roadmap (the fourth without the 8 KiB limit, see
+[docs/spec-request-line.md](docs/spec-request-line.md)). Next is milestone 2,
+headers. There is no networking, and there will be none before phase 5.
+See [ROADMAP.md](ROADMAP.md).
 
 ## Repository layout
 
