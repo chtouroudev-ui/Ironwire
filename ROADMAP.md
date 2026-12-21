@@ -240,6 +240,8 @@ up to date as each phase lands.
   grammar of RFC 8259, sections 6 and 7, and strict UTF-8 (RFC 3629: no
   overlong form, no surrogate), as machines over bytes, proven total and
   equal to their spec.
+- **Validation:** done (`valid`): one whole document, nesting at most 32
+  deep, proven total and equal to its spec.
 - **Parser, proven** total and equal to a spec of RFC 8259, with limits on
   depth, size and number length; strings checked for valid UTF-8 and
   escapes. Values read without copying where possible (offsets into the

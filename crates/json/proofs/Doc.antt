@@ -1,0 +1,54 @@
+-- Facts about prefixes, and one turn of the document machine.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, List, [], drop, eqb, false, length, true, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌∷◌, ◌≡◌, refl
+from std.Path use sym
+from native.List use drop-drop
+from Rattle.json.specs use adv, doc_go, head, nd, ns, nst, starts
+
+and-l : (a b : Bool) → (a && b) ≡ true → a ≡ true
+and-l true b h = refl
+and-l false b h = absurd (cc h)
+
+and-r : (a b : Bool) → (a && b) ≡ true → b ≡ true
+and-r true b h = h
+and-r false b h = absurd (cc h)
+
+-- A prefix is no longer than what it starts.
+pub starts-len : (p r : List ℕ) → starts p r ≡ true → length p ≤ length r
+starts-len [] r h = omega
+starts-len (x ∷ xs) [] h = absurd (cc h)
+starts-len (x ∷ xs) (c ∷ cs) h =
+  let k = starts-len xs cs (and-r (eqb x c) (starts xs cs) h) in omega
+
+-- A longer list is not a prefix.
+pub starts-short : (p r : List ℕ) → length r < length p → starts p r ≡ false
+starts-short [] r h = absurd (omega h)
+starts-short (x ∷ xs) [] h = refl
+starts-short (x ∷ xs) (c ∷ cs) h =
+  let k : length cs < length xs = omega in
+  rw (starts-short xs cs k) (grind)
+
+pub doc-end : (f st d s : ℕ) (r : List ℕ) → 0 < f → length r ≡ 0
+  → doc_go f st d s r ≡ (eqb st 5 && eqb d 0)
+doc-end zero st d s r h e = absurd (omega h)
+doc-end (suc g) st d s r h e = rw e refl
+
+pub doc-stop : (f st d s : ℕ) (r : List ℕ) → 0 < f → ¬ (length r ≡ 0) → adv st d s (head r) r ≡ 0
+  → doc_go f st d s r ≡ false
+doc-stop zero st d s r h n a = absurd (omega h)
+doc-stop (suc g) st d s r h n a =
+  let e : eqb (length r) 0 ≡ false = grind n in
+  rw (e, a) refl
+
+pub doc-next-at : (f st d s : ℕ) (buf : List ℕ) (pos : ℕ) → 0 < f → ¬ (length (drop pos buf) ≡ 0)
+  → ¬ (adv st d s (head (drop pos buf)) (drop pos buf) ≡ 0)
+  → doc_go (f - 1) (nst st s (head (drop pos buf))) (nd st d (head (drop pos buf))) (ns st s (head (drop pos buf)))
+      (drop (pos + adv st d s (head (drop pos buf)) (drop pos buf)) buf)
+    ≡ doc_go f st d s (drop pos buf)
+doc-next-at zero st d s buf pos h n a = absurd (omega h)
+doc-next-at (suc g) st d s buf pos h n a =
+  let e : eqb (length (drop pos buf)) 0 ≡ false = grind n in
+  let e2 : eqb (adv st d s (head (drop pos buf)) (drop pos buf)) 0 ≡ false = grind a in
+  let b : suc g - 1 ≡ g = omega in
+  rw (b, e, e2, sym (drop-drop (adv st d s (head (drop pos buf)) (drop pos buf)) pos buf)) refl
