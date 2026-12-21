@@ -306,6 +306,10 @@ up to date as each phase lands.
 
 ### Phase 12: deployment and the rest
 
+- **HTTPS and a container image:** done (`deploy/`): the server in an
+  image `FROM scratch` (449 kB, run as `nobody`, read-only), behind Caddy
+  for TLS, health-checked on `/ready`; published on 127.0.0.1 unless you
+  choose otherwise.
 - **HTTPS:** Rattle has no TLS, so the documented setup puts a reverse
   proxy (Caddy or nginx) in front, which terminates TLS and forwards to
   the server on loopback. Writing TLS in Rattle is out of scope.

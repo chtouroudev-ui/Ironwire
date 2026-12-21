@@ -111,6 +111,8 @@ See [docs/architecture.md](docs/architecture.md). In short: proven Rattle
 crates live in `crates/` (`crates/ironwire`, the handler API, is thin
 unproven glue over them), the unproven server lives in `server/`,
 unproven comparison code lives in `bench/`, and they never mix.
+[`deploy/`](deploy/README.md) runs the server in a container behind
+Caddy for HTTPS.
 
 ## Build
 
