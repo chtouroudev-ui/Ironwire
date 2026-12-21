@@ -1,0 +1,48 @@
+//! Prints the answer of `request::parse_head`, called from Rattle with no
+//! foreign code, for every prefix of every given file, the whole file included.
+//!
+//! Usage: native FILE...
+//! One line per call: FILE, the prefix's length, then
+//!   complete METHOD_LEN TARGET_LEN VERSION FIELD_COUNT END | partial | invalid ERROR
+
+use headers::BlockError;
+use request::{parse_head, Head, HeadError};
+use request_line::{Reason, Version};
+use std::env;
+use std::fs::File;
+use std::io::Read;
+
+fn error_name(error: HeadError) -> &'static str {
+    match error {
+        HeadError::BadLine(Reason::BadMethod) => "BadMethod",
+        HeadError::BadLine(Reason::BadTarget) => "BadTarget",
+        HeadError::BadLine(Reason::BadVersion) => "BadVersion",
+        HeadError::BadLine(Reason::TooLong) => "LineTooLong",
+        HeadError::BadHeaders(BlockError::BadField) => "BadField",
+        HeadError::BadHeaders(BlockError::TooMany) => "TooManyFields",
+        HeadError::BadHeaders(BlockError::TooLong) => "BlockTooLong",
+    }
+}
+
+#[unconfined]
+fn main() {
+    for path in env::args().skip(1) {
+        let mut bytes = Vec::new();
+        File::open(&path).unwrap().read_to_end(&mut bytes).unwrap();
+        let mut k = 0;
+        while k <= bytes.len() {
+            match parse_head(&bytes[..k]) {
+                Head::Complete(m, t, v, n, e) => {
+                    let version = match v {
+                        Version::Http10 => 10,
+                        Version::Http11 => 11,
+                    };
+                    println!("{path}\t{k}\tcomplete {m} {t} {version} {n} {e}");
+                }
+                Head::Partial => println!("{path}\t{k}\tpartial"),
+                Head::Invalid(error) => println!("{path}\t{k}\tinvalid {}", error_name(error)),
+            }
+            k += 1;
+        }
+    }
+}

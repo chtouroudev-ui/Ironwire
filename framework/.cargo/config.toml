@@ -1,0 +1,4 @@
+# Where scripts/build-core.sh puts libironwire_core.so. A variable set in the
+# shell wins over this one.
+[env]
+IRONWIRE_CORE_LIB_DIR = { value = "core-lib", relative = true }

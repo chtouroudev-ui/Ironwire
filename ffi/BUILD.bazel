@@ -1,0 +1,44 @@
+load("@rattle//bazel:rules.bzl", "rattle_exports", "rattle_join", "rattle_library")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+
+# The proven head parser as a shared object with a C interface. UNPROVEN: the
+# exported function is glue around proven code, and no verdict covers the
+# joined library. See ffi/README.md.
+rattle_library(
+    name = "ironwire_core",
+    # No library but libc and what Rattle links by itself.
+    cc_deps = [],
+    proved = False,
+    deps = [
+        "//crates/headers",
+        "//crates/request",
+        "//crates/request_line",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_exports(
+    name = "exports",
+    crate = ":ironwire_core",
+)
+
+# The image that the Rattle code is joined to. Do not load this file.
+cc_binary(
+    name = "image",
+    linkopts = [
+        "-Wl,-soname,libironwire_core.so",
+        # It has to stay loaded.
+        "-Wl,-z,nodelete",
+    ],
+    linkshared = True,
+    tags = ["manual"],
+    deps = [":exports"],
+)
+
+# The file to load. scripts/build-core.sh copies it as libironwire_core.so.
+rattle_join(
+    name = "joined",
+    crate = ":ironwire_core",
+    image = ":image",
+    o3 = True,
+)

@@ -27,6 +27,8 @@ added axiom.
 | `accesslog` | `plain` and `hex` are total and equal to their spec; `push_escaped` appends exactly `specs.escape bytes`; `proofs/Safe.antt` proves `escape-printable`: an escaped field holds only bytes 0x20 to 0x7E and no `"`, so a client cannot end a field or a line | 8 example inputs in `src/tests.rt`, among them a path with LF and a forged second request | `push_line` (the line around the fields) is checked by tests, not proven; the status and length come from the unproven server |
 | `ironwire` | nothing of its own: it builds, type-checks and proves memory-safe like every crate, but states no contract; what it reads (parameters, queries) and writes (status line, fields, length) is done by the proven functions of `router` and `response` | 2 tests in `src/tests.rt` | that the glue passes the right slices; see the code, about 200 lines |
 | `server/` | nothing: it is the unproven I/O layer (`server/README.md` lists which steps call proven code); since phase 9 both modes take every decision on a connection from `lifecycle` (a stop only turns the next complete request into one that asks to close); since phase 7 it routes with `dispatch_indexed`, decides persistence with `connection::persistent` and writes every status line and header field with `crates/response` | `scripts/load.sh`: 56 million requests with checked answers, abusive clients, `/health` after each run | Rattle's `std::net` and threads, and Linux, behave as documented; which response a handler chooses is only tested |
+| `ffi/` | nothing: `ironwire_parse_head` is unproven glue over the proven `request::parse_head`, and `libironwire_core.so` is a joined library, for which Rattle gives no verdict | through `framework/` | Rattle's adapters between the two calling conventions, its linker, and libc behave as documented; the caller passes a valid pointer and length |
+| `framework/` | nothing: it is Rust | `ironwire-core`: the answers for the 120 heads of `corpus/heads/` and for each of their 50,698 prefixes equal native Rattle's, at 65 alignments and right before an unreadable page; calls from Tokio workers, blocking threads and threads with 32 KiB stacks; `scripts/load-core.sh` | rustc and Tokio; that both sides declare the same struct (the wrapper checks the ranges of an answer, and panics on an impossible one) |
 
 For `request_line`, roadmap contract 4 is proven only without the length
 limit (`proofs/Partial.antt`): a `Partial` buffer is the start of a line
@@ -60,6 +62,9 @@ These hold for every module and are outside what any Ironwire proof covers:
 - Timing: there is no constant-time guarantee.
 - Performance is measured, never proven.
 - Anything in `bench/`, and any future network layer, is unproven code.
+- Calls across `ffi/`. The parser's theorem is about the Rattle crate; it
+  says nothing of the same code called from Rust. There, a bug in unsafe
+  foreign code anywhere in the process can break it.
 
 ## Known Rattle limitations, and what Ironwire does about them
 

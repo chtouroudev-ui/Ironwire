@@ -10,7 +10,7 @@
 #
 # Usage, from the repository root: scripts/check_patterns.sh
 set -euo pipefail
-found=$(grep -rnE '^\s*(\|\s*)?[a-z][a-z0-9_]*\s*(if .*)?=>' --include='*.rt' crates server bench/rattle \
+found=$(grep -rnE '^\s*(\|\s*)?[a-z][a-z0-9_]*\s*(if .*)?=>' --include='*.rt' crates server ffi bench/rattle \
   | grep -v '// catch-all:' || true)
 if [ -n "$found" ]; then
   echo "match arms that bind everything, without a '// catch-all:' comment:"

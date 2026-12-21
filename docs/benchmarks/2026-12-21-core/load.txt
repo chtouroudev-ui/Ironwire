@@ -1,0 +1,57 @@
+date: 2026-12-21T23:29:09Z
+cpu: 12th Gen Intel(R) Core(TM) i5-12400F
+kernel: 7.0.0-48-generic
+library: 61a91dd94447ce23
+server: VmHWM: 2908 kB  VmRSS: 2908 kB  Threads: 13   mappings: 114
+pass 1
+normal: 64 connections x 200000: 12800000 answered right, 0 not, 4.4 s, 2904795 per second
+server: VmHWM: 5968 kB  VmRSS: 5968 kB  Threads: 13   mappings: 190
+abuse: 64 connections x 1000: 64000 answered right, 0 not, 3.4 s, 18711 per second
+server: VmHWM: 7796 kB  VmRSS: 7428 kB  Threads: 13   mappings: 190
+pass 2
+normal: 64 connections x 200000: 12800000 answered right, 0 not, 4.4 s, 2922955 per second
+server: VmHWM: 7796 kB  VmRSS: 7392 kB  Threads: 13   mappings: 190
+abuse: 64 connections x 1000: 64000 answered right, 0 not, 3.5 s, 18074 per second
+server: VmHWM: 7796 kB  VmRSS: 7556 kB  Threads: 13   mappings: 190
+pass 3
+normal: 64 connections x 200000: 12800000 answered right, 0 not, 4.9 s, 2600671 per second
+server: VmHWM: 7796 kB  VmRSS: 7492 kB  Threads: 13   mappings: 190
+abuse: 64 connections x 1000: 64000 answered right, 0 not, 3.6 s, 17775 per second
+server: VmHWM: 8012 kB  VmRSS: 7660 kB  Threads: 13   mappings: 190
+pass 4
+normal: 64 connections x 200000: 12800000 answered right, 0 not, 4.7 s, 2700578 per second
+server: VmHWM: 8012 kB  VmRSS: 7540 kB  Threads: 13   mappings: 190
+abuse: 64 connections x 1000: 64000 answered right, 0 not, 3.6 s, 17606 per second
+server: VmHWM: 8012 kB  VmRSS: 7484 kB  Threads: 13   mappings: 190
+pass 5
+normal: 64 connections x 200000: 12800000 answered right, 0 not, 8.3 s, 1543750 per second
+server: VmHWM: 8012 kB  VmRSS: 7452 kB  Threads: 13   mappings: 198
+abuse: 64 connections x 1000: 64000 answered right, 0 not, 3.6 s, 17610 per second
+server: VmHWM: 8012 kB  VmRSS: 7604 kB  Threads: 13   mappings: 198
+pass 6
+normal: 64 connections x 200000: 12800000 answered right, 0 not, 4.8 s, 2687408 per second
+server: VmHWM: 8012 kB  VmRSS: 7548 kB  Threads: 13   mappings: 198
+abuse: 64 connections x 1000: 64000 answered right, 0 not, 3.6 s, 17574 per second
+server: VmHWM: 8012 kB  VmRSS: 7640 kB  Threads: 13   mappings: 198
+pass 7
+normal: 64 connections x 200000: 12800000 answered right, 0 not, 7.5 s, 1712500 per second
+server: VmHWM: 8012 kB  VmRSS: 7660 kB  Threads: 13   mappings: 210
+abuse: 64 connections x 1000: 64000 answered right, 0 not, 4.5 s, 14376 per second
+server: VmHWM: 8012 kB  VmRSS: 7712 kB  Threads: 13   mappings: 210
+pass 8
+normal: 64 connections x 200000: 12800000 answered right, 0 not, 4.8 s, 2651239 per second
+server: VmHWM: 8012 kB  VmRSS: 7704 kB  Threads: 13   mappings: 210
+abuse: 64 connections x 1000: 64000 answered right, 0 not, 3.7 s, 17386 per second
+server: VmHWM: 8012 kB  VmRSS: 7788 kB  Threads: 13   mappings: 210
+pass 9
+normal: 64 connections x 200000: 12800000 answered right, 0 not, 7.1 s, 1809553 per second
+server: VmHWM: 8100 kB  VmRSS: 7540 kB  Threads: 13   mappings: 210
+abuse: 64 connections x 1000: 64000 answered right, 0 not, 4.4 s, 14645 per second
+server: VmHWM: 8268 kB  VmRSS: 7416 kB  Threads: 13   mappings: 210
+pass 10
+normal: 64 connections x 200000: 12800000 answered right, 0 not, 5.1 s, 2505226 per second
+server: VmHWM: 8268 kB  VmRSS: 7516 kB  Threads: 13   mappings: 210
+abuse: 64 connections x 1000: 64000 answered right, 0 not, 4.4 s, 14410 per second
+server: VmHWM: 8268 kB  VmRSS: 7628 kB  Threads: 13   mappings: 210
+server: VmHWM: 8268 kB  VmRSS: 7628 kB  Threads: 13   mappings: 210
+the server still runs, and every answer was right
