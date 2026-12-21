@@ -25,6 +25,9 @@ guarantees cost, not to win a race.
 2. Do the proofs catch bugs that tests and fuzzing miss?
 3. Can these blocks serve as the base of a future backend engine?
 
+The answers so far, with their evidence and limits:
+[docs/findings.md](docs/findings.md).
+
 ## What is proven
 
 **The whole request line.** `parse_request_line` is proven total and equal
@@ -82,9 +85,10 @@ requests with no wrong answer, and kept answering after abusive clients
 (see [docs/benchmarks.md](docs/benchmarks.md)). Earlier milestones: the
 router (`v0.4.0`), the request body with no ambiguous request accepted
 (`v0.3.0`), the request head (`v0.2.0`) and the request line (`v0.1.0`).
-Phase 6 is under way: the server has an `epoll` mode, and the header
-parser skips values with SIMD. Next are a faster router and the write-up of
-the three research questions. See [ROADMAP.md](ROADMAP.md).
+Phase 6 is under way: the server has an `epoll` mode, the header parser
+skips values with SIMD, the router finds line ends with SIMD, and the three
+research questions are written up in [docs/findings.md](docs/findings.md).
+Next is a proven route tree or index. See [ROADMAP.md](ROADMAP.md).
 
 ## Repository layout
 
