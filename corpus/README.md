@@ -23,3 +23,7 @@ line) in the same layout: 62 valid, 58 invalid, and `heads/expected.tsv`.
 `chunked/` holds 51 valid chunked bodies (no trailers, no extensions) for
 `scripts/bench.sh ROUNDS chunked`, written by `scripts/gen_chunked.py` with a
 fixed seed.
+
+`routes/` holds a route table of 25 routes (`table.txt`) and 200 requests
+(`requests.txt`) for `scripts/bench.sh ROUNDS route`, written by
+`scripts/gen_routes.py` with a fixed seed.

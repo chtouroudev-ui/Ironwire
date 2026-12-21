@@ -1,15 +1,17 @@
-//! Times `parse_request_line`, `parse_head` or `parse_chunked` over the
-//! given files.
+//! Times `parse_request_line`, `parse_head`, `parse_chunked` or `dispatch`
+//! over the given files.
 //!
 //! Usage: bench ROUNDS MODE FILE...
-//! MODE is `line` (parse_request_line), `head` (parse_head) or `chunked`
-//! (parse_chunked). Each round
+//! MODE is `line` (parse_request_line), `head` (parse_head), `chunked`
+//! (parse_chunked) or `route` (dispatch). In `route` mode the files are a
+//! route table and a list of requests, one `METHOD /path` per line. Each round
 //! parses every file once. It prints one line per round, the round's time in
 //! nanoseconds, then a checksum so that no work is skipped.
 
 use body::{parse_chunked, Body};
 use request::{parse_head, Head};
 use request_line::{parse_request_line, Line};
+use router::{dispatch, Dispatch};
 use std::env;
 use std::fs::File;
 use std::io::Read;
@@ -39,11 +41,69 @@ fn chunked(input: &[u8]) -> usize {
     }
 }
 
+fn route(table: &[u8], method: &[u8], path: &[u8]) -> usize {
+    match dispatch(table, method, path) {
+        Dispatch::Found(i, _, _) => i,
+        Dispatch::MethodNotAllowed => 1_000_000,
+        Dispatch::NotFound => 2_000_000,
+    }
+}
+
+#[unconfined]
+fn read_file(path: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    File::open(path).unwrap().read_to_end(&mut bytes).unwrap();
+    bytes
+}
+
+#[unconfined]
+fn routes(rounds: usize, table: &[u8], requests: &[u8]) {
+    let mut methods: Vec<Vec<u8>> = Vec::new();
+    let mut paths: Vec<Vec<u8>> = Vec::new();
+    let mut method: Vec<u8> = Vec::new();
+    let mut path: Vec<u8> = Vec::new();
+    let mut in_path = false;
+    for &b in requests {
+        if b == b'\n' {
+            methods.push(method);
+            paths.push(path);
+            method = Vec::new();
+            path = Vec::new();
+            in_path = false;
+        } else if b == b' ' && !in_path {
+            in_path = true;
+        } else if in_path {
+            path.push(b);
+        } else {
+            method.push(b);
+        }
+    }
+    let mut checksum: usize = 0;
+    let mut round = 0;
+    while round < rounds {
+        let start = Instant::now();
+        let mut k = 0;
+        while k < methods.len() {
+            checksum = checksum.wrapping_add(route(table, &methods[k], &paths[k]));
+            k += 1;
+        }
+        println!("{}", start.elapsed().as_nanos());
+        round += 1;
+    }
+    println!("checksum {checksum}");
+}
+
 #[unconfined]
 fn main() {
     let mut arguments = env::args().skip(1);
     let rounds: usize = arguments.next().unwrap().parse().unwrap();
     let mode = arguments.next().unwrap();
+    if mode == "route" {
+        let table = read_file(&arguments.next().unwrap());
+        let requests = read_file(&arguments.next().unwrap());
+        routes(rounds, &table, &requests);
+        return;
+    }
     let heads = mode == "head";
     let chunks = mode == "chunked";
     let mut inputs: Vec<Vec<u8>> = Vec::new();
