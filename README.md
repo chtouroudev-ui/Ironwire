@@ -64,14 +64,13 @@ between proven, tested and assumed is in [docs/trust.md](docs/trust.md).
 
 ## Status
 
-Milestone 1 (`v0.1.0`) is done: an in-memory HTTP/1.1 request-line parser,
-proven total and equal to its specification, with the four contracts of the
-roadmap (the fourth without the 8 KiB limit, see
-[docs/spec-request-line.md](docs/spec-request-line.md)). Milestone 2, headers,
-is close to done: field lines, the header block and the whole request
-head are proven (see
-[docs/spec-headers.md](docs/spec-headers.md)). There is no networking, and there will be none before phase 5.
-See [ROADMAP.md](ROADMAP.md).
+Milestone 2 (`v0.2.0`) is done: a whole HTTP/1.1 request head (request
+line, then header fields) is parsed by proven code, total, equal to its
+specification, in bounds and stable once decided, with limits of 100 fields
+and 16 KiB of headers. Milestone 1 (`v0.1.0`) was the request line alone.
+Next is phase 3: the request body (`Content-Length`, chunked encoding) and
+the rejection of ambiguous requests. There is no networking, and there will
+be none before phase 5. See [ROADMAP.md](ROADMAP.md).
 
 ## Repository layout
 

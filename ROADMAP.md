@@ -77,7 +77,9 @@ with no admitted proof and no added axiom; all tests pass; measurements are
 published as they are, even if Rattle is slower. An honest "20% slower but
 proven" is a success for this project.
 
-## Milestone 2: HTTP headers (in progress)
+## Milestone 2: HTTP headers (done, `v0.2.0`)
+
+Done on 2026-12-21: the gate of phase 2 is met.
 
 **Scope.** A new crate, `crates/headers`, reads the header section of an
 HTTP/1.1 request from an in-memory buffer (RFC 9112, section 5). The body is
