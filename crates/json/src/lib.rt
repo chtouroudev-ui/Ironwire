@@ -15,6 +15,15 @@ pub enum Number {
     Invalid,
 }
 
+/// How a JSON string at the start of a buffer reads.
+#[derive(Copy, Clone, Drop)]
+pub enum Str {
+    /// A string of this many bytes, both quotes included.
+    Complete(usize),
+    /// No string, a byte that is not allowed, or no closing quote.
+    Invalid,
+}
+
 /// Whether `c` is an ASCII digit.
 #[total]
 pub fn is_digit(c: u8) -> bool
@@ -78,4 +87,123 @@ pub fn number(buf: &[u8]) -> Number
         i += 1;
     }
     if accepting(st) { Number::Complete(i) } else { Number::Invalid }
+}
+
+/// Whether `lo <= c <= hi`.
+#[total]
+pub fn in_range(lo: u8, hi: u8, c: u8) -> bool
+    ensures { result ≡ specs.in_range lo hi c }
+{
+    c >= lo && c <= hi
+}
+
+/// Whether `c` is a hex digit.
+#[total]
+pub fn is_hex(c: u8) -> bool
+    ensures { result ≡ specs.is_hex c }
+{
+    in_range(b'0', b'9', c) || in_range(b'A', b'F', c) || in_range(b'a', b'f', c)
+}
+
+/// Whether `\c` is one of the one-letter escapes.
+#[total]
+pub fn is_escape(c: u8) -> bool
+    ensures { result ≡ specs.is_escape c }
+{
+    c == b'"' || c == b'\\' || c == b'/' || c == b'b' || c == b'f' || c == b'n' || c == b'r' || c == b't'
+}
+
+/// The state after the first byte of a character (see the spec).
+#[total]
+pub fn first_byte(c: u8) -> usize
+    ensures { result ≡ specs.first_byte c }
+{
+    if c == b'"' {
+        20
+    } else if c == b'\\' {
+        2
+    } else if c < 32 {
+        99
+    } else if c < 128 {
+        1
+    } else if in_range(194, 223, c) {
+        7
+    } else if c == 224 {
+        10
+    } else if in_range(225, 236, c) {
+        8
+    } else if c == 237 {
+        11
+    } else if in_range(238, 239, c) {
+        8
+    } else if c == 240 {
+        12
+    } else if in_range(241, 243, c) {
+        9
+    } else if c == 244 {
+        13
+    } else {
+        99
+    }
+}
+
+/// The next state of the string machine (see `specs/Lib.antt`).
+#[total]
+pub fn str_step(st: usize, c: u8) -> usize
+    ensures { result ≡ specs.str_step st c }
+{
+    if st == 0 {
+        if c == b'"' { 1 } else { 99 }
+    } else if st == 1 {
+        first_byte(c)
+    } else if st == 2 {
+        if is_escape(c) { 1 } else if c == b'u' { 3 } else { 99 }
+    } else if st == 3 {
+        if is_hex(c) { 4 } else { 99 }
+    } else if st == 4 {
+        if is_hex(c) { 5 } else { 99 }
+    } else if st == 5 {
+        if is_hex(c) { 6 } else { 99 }
+    } else if st == 6 {
+        if is_hex(c) { 1 } else { 99 }
+    } else if st == 7 {
+        if in_range(128, 191, c) { 1 } else { 99 }
+    } else if st == 8 {
+        if in_range(128, 191, c) { 7 } else { 99 }
+    } else if st == 9 {
+        if in_range(128, 191, c) { 8 } else { 99 }
+    } else if st == 10 {
+        if in_range(160, 191, c) { 7 } else { 99 }
+    } else if st == 11 {
+        if in_range(128, 159, c) { 7 } else { 99 }
+    } else if st == 12 {
+        if in_range(144, 191, c) { 8 } else { 99 }
+    } else if st == 13 {
+        if in_range(128, 143, c) { 8 } else { 99 }
+    } else {
+        99
+    }
+}
+
+/// Reads the JSON string at the start of `buf`: `Complete(n)` if its first
+/// `n` bytes are a string, both quotes included.
+#[total]
+pub fn string(buf: &[u8]) -> Str
+    ensures { result ≡ specs.string buf.now }
+    ensures within { (n : ℕ) → result ≡ types.Str.Complete n → n ≤ length buf.now }
+{
+    let mut st = 0;
+    let mut i = 0;
+    for &b in buf {
+        let next = str_step(st, b);
+        if next == 20 {
+            return Str::Complete(i + 1);
+        }
+        if next == 99 {
+            return Str::Invalid;
+        }
+        st = next;
+        i += 1;
+    }
+    Str::Invalid
 }

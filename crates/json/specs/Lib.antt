@@ -12,8 +12,8 @@
 -- A number may end in states 2, 3, 5 and 8.
 
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use Bool, List, [], cond, eqb, leb, ℕ, ◌&&◌, ◌||◌, ◌∷◌
-from Rattle.json.types use Number
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, leb, ltb, ℕ, ◌&&◌, ◌||◌, ◌∷◌
+from Rattle.json.types use Number, Str
 
 abbrev pub is_digit : ℕ → Bool
 is_digit c = leb 48 c && leb c 57
@@ -43,3 +43,59 @@ number_from st i (c ∷ cs) = cond (eqb (step st c) 9) (finish st i) (number_fro
 
 abbrev pub number : List ℕ → Number
 number buf = number_from 0 0 buf
+
+-- Strings (RFC 8259, sections 7 and 8.1): a quote, then characters, then a
+-- quote. A character is an escape (\" \\ \/ \b \f \n \r \t or \u and
+-- four hex digits), or a UTF-8 sequence of a code point other than a
+-- control character, a quote or a backslash. UTF-8 is checked strictly
+-- (RFC 3629): no overlong form, no surrogate, nothing above U+10FFFF.
+-- The states:
+--   0 before the opening quote, 1 between characters, 2 after "\",
+--   3, 4, 5, 6 waiting for the 1st, 2nd, 3rd, 4th hex digit of \u,
+--   7, 8, 9 waiting for 1, 2, 3 more continuation bytes (80-BF),
+--   10 after E0 (next A0-BF), 11 after ED (next 80-9F),
+--   12 after F0 (next 90-BF), 13 after F4 (next 80-8F);
+--   20 means the closing quote was read, 99 that the byte is not allowed.
+
+abbrev pub in_range : ℕ → ℕ → ℕ → Bool
+in_range lo hi c = leb lo c && leb c hi
+
+abbrev pub is_hex : ℕ → Bool
+is_hex c = in_range 48 57 c || in_range 65 70 c || in_range 97 102 c
+
+abbrev pub is_escape : ℕ → Bool
+is_escape c = eqb c 34 || eqb c 92 || eqb c 47 || eqb c 98 || eqb c 102 || eqb c 110 || eqb c 114 || eqb c 116
+
+abbrev pub first_byte : ℕ → ℕ
+first_byte c =
+  cond (eqb c 34) 20 (cond (eqb c 92) 2 (cond (ltb c 32) 99 (cond (ltb c 128) 1
+  (cond (in_range 194 223 c) 7 (cond (eqb c 224) 10 (cond (in_range 225 236 c) 8
+  (cond (eqb c 237) 11 (cond (in_range 238 239 c) 8 (cond (eqb c 240) 12
+  (cond (in_range 241 243 c) 9 (cond (eqb c 244) 13 99)))))))))))
+
+abbrev pub str_step : ℕ → ℕ → ℕ
+str_step st c =
+  cond (eqb st 0) (cond (eqb c 34) 1 99)
+  (cond (eqb st 1) (first_byte c)
+  (cond (eqb st 2) (cond (is_escape c) 1 (cond (eqb c 117) 3 99))
+  (cond (eqb st 3) (cond (is_hex c) 4 99)
+  (cond (eqb st 4) (cond (is_hex c) 5 99)
+  (cond (eqb st 5) (cond (is_hex c) 6 99)
+  (cond (eqb st 6) (cond (is_hex c) 1 99)
+  (cond (eqb st 7) (cond (in_range 128 191 c) 1 99)
+  (cond (eqb st 8) (cond (in_range 128 191 c) 7 99)
+  (cond (eqb st 9) (cond (in_range 128 191 c) 8 99)
+  (cond (eqb st 10) (cond (in_range 160 191 c) 7 99)
+  (cond (eqb st 11) (cond (in_range 128 159 c) 7 99)
+  (cond (eqb st 12) (cond (in_range 144 191 c) 8 99)
+  (cond (eqb st 13) (cond (in_range 128 143 c) 8 99) 99)))))))))))))
+
+-- `i` bytes read, in state `st`.
+abbrev pub string_from : ℕ → ℕ → List ℕ → Str
+string_from st i [] = Str.Invalid
+string_from st i (c ∷ cs) =
+  cond (eqb (str_step st c) 20) (Str.Complete (suc i))
+    (cond (eqb (str_step st c) 99) Str.Invalid (string_from (str_step st c) (suc i) cs))
+
+abbrev pub string : List ℕ → Str
+string buf = string_from 0 0 buf

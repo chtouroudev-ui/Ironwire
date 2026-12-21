@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.json.crate.given use number-given
+from Rattle.json.crate.given use number-given, string-given
 use Rattle.json.specs as specs
 from RattleGenerated.Prelude use length, ℕ, ◌+◌, ◌≡◌
 
@@ -10,5 +10,12 @@ abbrev pub number {𝓁} : number-given {𝓁, _}
 number = record {
   loop-b = λ now.
     (specs.number_from now.st now.i now.b-iterator ≡ specs.number now.buf.now)
+    × (now.i + length now.b-iterator ≡ length now.buf.now);
+}
+
+abbrev pub string {𝓁} : string-given {𝓁, _}
+string = record {
+  loop-b = λ now.
+    (specs.string_from now.st now.i now.b-iterator ≡ specs.string now.buf.now)
     × (now.i + length now.b-iterator ≡ length now.buf.now);
 }
