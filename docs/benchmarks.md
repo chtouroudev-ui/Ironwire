@@ -1,6 +1,6 @@
 # Benchmarks
 
-Measured with `scripts/bench.sh` (`line`, `head` or `chunked` mode). Raw numbers, one line per round, are in
+Measured with `scripts/bench.sh` (`line`, `head`, `chunked` or `route` mode). Raw numbers, one line per round, are in
 `docs/benchmarks/<date>/`. A result is only as good as its caveats, so read
 them before quoting a number.
 
@@ -129,4 +129,45 @@ nothing here and is left out.
   Neither shows up in this corpus.
 - **The Rust loop is ours**, about 25 lines in `bench/rust/src/main.rs`; a
   real server's loop may be slower or faster.
+- Shared machine, no CPU pinning, one run published as it came out.
+
+## 2026-12-21, routing
+
+Same machine and toolchains, `scripts/bench.sh 20000 route`, 20,000
+rounds. Raw data: [`benchmarks/2026-12-21-route/`](benchmarks/2026-12-21-route/).
+
+The table is a small REST API of 25 routes, 0 to 3 parameters each
+(`corpus/routes/table.txt`); the inputs are 200 requests
+(`corpus/routes/requests.txt`, `scripts/gen_routes.py`, fixed seed): 150
+that hit a route, 25 whose path matches only with another method (405) and
+25 that match nothing (404). Rattle runs `router::dispatch` (proven) on the
+table as text; the Rust side runs [matchit](https://github.com/ibraheemdev/matchit)
+0.9.2, the radix-tree router used by axum, with the methods of each pattern
+kept in a small list beside it.
+
+| Router | Median per request | p99 per request |
+|---|---|---|
+| Rattle `dispatch` (proven) | 349.2 ns | 393.7 ns |
+| matchit 0.9.2 | 23.7 ns | 25.1 ns |
+
+**The proven router is about 15 times slower.** That is the cost of its
+design, not of the proof: `dispatch` reads the table line by line for every
+request, and compares each pattern segment by segment, so its time grows
+with the number of routes and with where the matching route is. matchit
+builds a radix tree once and walks it in time that depends on the path
+only. A proven tree (or a table compiled once into an index) is work for
+phase 6; for a table of 25 routes, 0.35 µs per request is still small next
+to a network round trip.
+
+### Caveats
+
+- **Not the same rule for methods**, and the two answered one request in
+  200 differently. Rattle takes the first line whose pattern *and* method
+  match, reading on past a route whose method differs; matchit picks the
+  most specific pattern, then looks at its methods. For `PUT /users/me`,
+  Rattle reads past `GET /users/me` and finds `PUT /users/:id`; matchit
+  stops at `/users/me` and answers 405. The checksums differ by exactly
+  that request.
+- matchit also returns the parameters, which costs a little; `dispatch`
+  returns where the pattern is, and the caller calls `param` for each one.
 - Shared machine, no CPU pinning, one run published as it came out.

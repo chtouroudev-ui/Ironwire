@@ -13,4 +13,11 @@ name = "httparse-bench"
 version = "0.0.0"
 dependencies = [
  "httparse",
+ "matchit",
 ]
+
+[[package]]
+name = "matchit"
+version = "0.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8863b587001c1b9a8a4e36008cebc6b3612cb1226fe2de94858e06092687b608"

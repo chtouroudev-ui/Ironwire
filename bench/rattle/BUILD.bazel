@@ -1,6 +1,6 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary")
 
-# Measures parse_request_line, parse_head or parse_chunked. Unproven driver code: see bench/README.md.
+# Measures parse_request_line, parse_head, parse_chunked or dispatch. Unproven driver code: see bench/README.md.
 rattle_binary(
     name = "bench",
     o3 = True,
@@ -10,6 +10,7 @@ rattle_binary(
         "//crates/body",
         "//crates/request",
         "//crates/request_line",
+        "//crates/router",
         "@rattle//library/std",
     ],
 )

@@ -125,7 +125,9 @@ no ambiguous request is accepted, proven.
    about 6% slower, see `docs/benchmarks.md`.)
 
 
-## Phase 4: router and validation (in progress)
+## Milestone 4: router and validation (done, `v0.4.0`)
+
+Done on 2026-12-21.
 
 **Gate.** Met on 2026-12-21: Rattle's sockets, threads and raw `epoll`
 calls are enough for phase 5. See `docs/rattle-networking.md`.
@@ -149,6 +151,7 @@ and the query, all on in-memory buffers.
 4. The query string: `key=value` pairs split on `&`, and a look-up by key.
    (Done.)
 5. Tests, corpus and a benchmark against a simple Rust router on the same
-   routes.
+   routes. (Done: about 15 times slower than matchit, which uses a radix
+   tree; a proven tree is work for phase 6.)
 
 A JSON module is left out until a handler needs one.

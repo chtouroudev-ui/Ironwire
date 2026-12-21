@@ -146,6 +146,13 @@ proven total, equal to the spec, and in bounds.
 | `a=1=2` | `a` | `1=2` |
 | `page=2` | `Page` | `Missing` |
 
-## Still to come
+## Measured
 
-- A corpus and a benchmark against a simple Rust router on the same routes.
+`dispatch` is about 15 times slower than matchit, the router of axum, on a
+table of 25 routes (0.35 µs against 0.024 µs per request): it reads the
+table line by line. See `docs/benchmarks.md`.
+
+Note how methods are handled: `dispatch` reads on past a route whose
+pattern matches but whose method does not, so `PUT /users/me` can reach
+`PUT /users/:id` after `GET /users/me`. Routers that pick the pattern first
+(matchit) answer 405 there. Put the routes in the order you mean.
