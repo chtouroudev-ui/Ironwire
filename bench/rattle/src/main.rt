@@ -11,7 +11,7 @@
 use body::{parse_chunked, Body};
 use request::{parse_head, Head};
 use request_line::{parse_request_line, Line};
-use router::{dispatch, Dispatch};
+use router::{compile, dispatch, dispatch_indexed, Dispatch};
 use std::env;
 use std::fs::File;
 use std::io::Read;
@@ -41,8 +41,8 @@ fn chunked(input: &[u8]) -> usize {
     }
 }
 
-fn route(table: &[u8], method: &[u8], path: &[u8]) -> usize {
-    match dispatch(table, method, path) {
+fn code(answer: Dispatch) -> usize {
+    match answer {
         Dispatch::Found(i, _, _) => i,
         Dispatch::MethodNotAllowed => 1_000_000,
         Dispatch::NotFound => 2_000_000,
@@ -78,13 +78,26 @@ fn routes(rounds: usize, table: &[u8], requests: &[u8]) {
             method.push(b);
         }
     }
+    // The index is built once, as a server would at start. Before timing,
+    // each request is checked to get the same answer with and without it.
+    let index = compile(table);
+    let mut k = 0;
+    while k < methods.len() {
+        let a = code(dispatch(table, &methods[k], &paths[k]));
+        let b = code(dispatch_indexed(table, index.as_slice(), &methods[k], &paths[k]));
+        if a != b {
+            println!("index disagrees on request {k}");
+            return;
+        }
+        k += 1;
+    }
     let mut checksum: usize = 0;
     let mut round = 0;
     while round < rounds {
         let start = Instant::now();
         let mut k = 0;
         while k < methods.len() {
-            checksum = checksum.wrapping_add(route(table, &methods[k], &paths[k]));
+            checksum = checksum.wrapping_add(code(dispatch_indexed(table, index.as_slice(), &methods[k], &paths[k])));
             k += 1;
         }
         println!("{}", start.elapsed().as_nanos());

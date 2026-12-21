@@ -1,9 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.router.crate.given use seg_len-given, same-given, match_route-given, param-given, until_bytes-given, until-given, dispatch-given, parse_number-given, check_value-given, query_value-given
+from Rattle.router.crate.given use seg_len-given, same-given, match_route-given, param-given, until_bytes-given, until-given, dispatch-given, slashes-given, compile-given, dispatch_indexed-given, parse_number-given, check_value-given, query_value-given
 use Rattle.router.specs as specs
-from RattleGenerated.Prelude use drop, length, ℕ, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use drop, length, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
 
 -- `i` bytes of the segment were read, none of them `/`.
 abbrev pub seg_len {𝓁} : seg_len-given {𝓁, _}
@@ -70,6 +70,36 @@ dispatch = record {
   loop-left = λ now.
     (specs.lookup now.left now.idx now.seen now.pos (drop now.pos now.table.now) now.method.now now.path.now
       ≡ specs.dispatch now.table.now now.method.now now.path.now)
+    × (now.pos ≤ length now.table.now)
+    × (now.idx ≤ now.pos);
+  loop-left-measure = λ now. now.left;
+}
+
+-- `n` of the bytes read were `/`.
+abbrev pub slashes {𝓁} : slashes-given {𝓁, _}
+slashes = record {
+  loop-b = λ now.
+    (now.n + specs.slashes now.b-iterator ≡ specs.slashes now.buf.now)
+    × (now.n + length now.b-iterator ≤ length now.buf.now);
+}
+
+-- The lines before `pos` are indexed in `out`, the rest will follow.
+abbrev pub compile {𝓁} : compile-given {𝓁, _}
+compile = record {
+  loop-left = λ now.
+    (now.out ++ specs.index now.left (drop now.pos now.table.now) ≡ specs.compile now.table.now)
+    × (now.pos ≤ length now.table.now);
+}
+
+-- As in `dispatch`, and the index from `k` describes the lines from `pos`.
+abbrev pub dispatch_indexed {𝓁} : dispatch_indexed-given {𝓁, _}
+dispatch_indexed = record {
+  loop-left = λ now.
+    (specs.lookup now.left now.idx now.seen now.pos (drop now.pos now.table.now) now.method.now now.path.now
+      ≡ specs.dispatch now.table.now now.method.now now.path.now)
+    × (drop now.k now.index.now ≡ specs.index now.left (drop now.pos now.table.now))
+    × (now.k ≤ length now.index.now)
+    × (now.want ≡ specs.slashes now.path.now)
     × (now.pos ≤ length now.table.now)
     × (now.idx ≤ now.pos);
   loop-left-measure = λ now. now.left;

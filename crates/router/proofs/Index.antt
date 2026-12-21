@@ -1,0 +1,157 @@
+-- Why the index may skip a route: a pattern only matches a path with as
+-- many `/`. And one line of the index, as the spec builds it.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, drop, eqb, false, length, take, true, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌∷◌, ◌≡◌, refl
+from Rattle.router.specs use index, line, match_route, mlen, next, same, seg_len, slashes, starts_with, until, walk
+from Rattle.router.types use Route
+from native.List use drop-drop, length-drop
+from std.Path use sym, ◌∙◌
+
+-- Dropping a segment drops no `/`.
+drop-seg : (r : List ℕ) → slashes (drop (seg_len r) r) ≡ slashes r
+drop-seg [] = refl
+drop-seg (c ∷ cs) = step (eqb c 47) refl (drop-seg cs)
+  where
+    step : (b : Bool) → eqb c 47 ≡ b → slashes (drop (seg_len cs) cs) ≡ slashes cs
+      → slashes (drop (seg_len (c ∷ cs)) (c ∷ cs)) ≡ slashes (c ∷ cs)
+    step true e ih = rw (e, e) refl
+    step false e ih = rw e ih
+
+-- One turn of `walk` reads exactly one `/`.
+slash-step : (p : List ℕ) → starts_with p 47 ≡ true
+  → slashes p ≡ suc (slashes (drop (1 + seg_len (drop 1 p)) p))
+slash-step [] h = absurd (cc h)
+slash-step (c ∷ cs) h =
+  let a : 1 + seg_len cs ≡ suc (seg_len cs) = omega in
+  rw (h, a, drop-seg cs) refl
+
+empty-slashes : (p : List ℕ) → eqb (length p) 0 ≡ true → slashes p ≡ 0
+empty-slashes [] h = refl
+empty-slashes (c ∷ cs) h = absurd (grind h)
+
+and-left : (a b : Bool) → (a && b) ≡ true → a ≡ true
+and-left true b h = refl
+and-left false b h = absurd (cc h)
+
+and-right : (a b : Bool) → (a && b) ≡ true → b ≡ true
+and-right true b h = h
+and-right false b h = absurd (cc h)
+
+-- A match reads as many `/` from the pattern as from the path.
+walk-slashes : (left n : ℕ) (p q : List ℕ) (m : ℕ) → walk left n p q ≡ Route.Match m → slashes p ≡ slashes q
+walk-slashes zero n p q m h = absurd (cc h)
+walk-slashes (suc l) n p q m h = go (eqb (length p) 0) refl (λ n2 p2 q2. walk-slashes l n2 p2 q2 m)
+  where
+    go : (b : Bool) → eqb (length p) 0 ≡ b
+      → ((n2 : ℕ) (p2 q2 : List ℕ) → walk l n2 p2 q2 ≡ Route.Match m → slashes p2 ≡ slashes q2)
+      → slashes p ≡ slashes q
+    go true e ih = go-empty (eqb (length q) 0) refl
+      where
+        go-empty : (b : Bool) → eqb (length q) 0 ≡ b → slashes p ≡ slashes q
+        go-empty true e2 = rw (empty-slashes p e, empty-slashes q e2) refl
+        go-empty false e2 = absurd (cc (rw (e, e2) at h))
+    go false e ih = go-both (starts_with p 47 && starts_with q 47) refl
+      where
+        go-both : (b : Bool) → (starts_with p 47 && starts_with q 47) ≡ b → slashes p ≡ slashes q
+        go-both false e2 = absurd (cc (rw (e, e2) at h))
+        go-both true e2 = go-param (starts_with (drop 1 p) 58) refl
+          where
+            go-param : (b : Bool) → starts_with (drop 1 p) 58 ≡ b → slashes p ≡ slashes q
+            go-param true e3 = go-seg (eqb (seg_len (drop 1 q)) 0) refl
+              where
+                go-seg : (b : Bool) → eqb (seg_len (drop 1 q)) 0 ≡ b → slashes p ≡ slashes q
+                go-seg true e4 = absurd (cc (rw (e, e2, e3, e4) at h))
+                go-seg false e4 =
+                  let r = ih (suc n) (drop (1 + seg_len (drop 1 p)) p) (drop (1 + seg_len (drop 1 q)) q) (rw (e, e2, e3, e4) at h) in
+                  rw (slash-step p (and-left (starts_with p 47) (starts_with q 47) e2), slash-step q (and-right (starts_with p 47) (starts_with q 47) e2), r) refl
+            go-param false e3 = go-same (same (take (seg_len (drop 1 p)) (drop 1 p)) (take (seg_len (drop 1 q)) (drop 1 q))) refl
+              where
+                go-same : (b : Bool) → same (take (seg_len (drop 1 p)) (drop 1 p)) (take (seg_len (drop 1 q)) (drop 1 q)) ≡ b → slashes p ≡ slashes q
+                go-same false e4 = absurd (cc (rw (e, e2, e3, e4) at h))
+                go-same true e4 =
+                  let r = ih n (drop (1 + seg_len (drop 1 p)) p) (drop (1 + seg_len (drop 1 q)) q) (rw (e, e2, e3, e4) at h) in
+                  rw (slash-step p (and-left (starts_with p 47) (starts_with q 47) e2), slash-step q (and-right (starts_with p 47) (starts_with q 47) e2), r) refl
+
+-- So a route whose number of `/` differs from the path's does not match.
+pub skip-route : (p q : List ℕ) (s w : ℕ) → s ≡ slashes p → w ≡ slashes q → ¬ (s ≡ w)
+  → match_route p q ≡ Route.NoMatch
+skip-route p q s w hs hw d = step (match_route p q) refl
+  where
+    step : (r : Route) → match_route p q ≡ r → match_route p q ≡ Route.NoMatch
+    step (Route.Match m) e = absurd (d (rw (hs, hw) (walk-slashes (suc (length p)) 0 p q m e)))
+    step Route.NoMatch e = e
+
+-- With at least one turn left, the index reads one line.
+pub index-unfold : (left : ℕ) (t : List ℕ) → 0 < left
+  → index left t ≡ cond (eqb (length t) 0) []
+      (next t ∷ until t 10 ∷ mlen t ∷ slashes (drop (mlen t + 1) (line t)) ∷ index (left - 1) (drop (next t) t))
+index-unfold zero t h = absurd (omega h)
+index-unfold (suc l) t h =
+  let a : suc l - 1 ≡ l = omega in
+  rw a refl
+
+-- Four pushes, then the rest of the index.
+pub push4 : (o r : List ℕ) (a b c d : ℕ)
+  → ((((o ++ (a ∷ [])) ++ (b ∷ [])) ++ (c ∷ [])) ++ (d ∷ [])) ++ r ≡ o ++ (a ∷ b ∷ c ∷ d ∷ r)
+push4 [] r a b c d = refl
+push4 (x ∷ xs) r a b c d = rw (push4 xs r a b c d) refl
+
+pub until-le : (t : List ℕ) (stop : ℕ) → until t stop ≤ length t
+until-le [] stop = omega
+until-le (c ∷ cs) stop = step (eqb c stop) refl (until-le cs stop)
+  where
+    step : (b : Bool) → eqb c stop ≡ b → until cs stop ≤ length cs → until (c ∷ cs) stop ≤ length (c ∷ cs)
+    step true e ih = rw e omega
+    step false e ih = rw e (omega ih)
+
+pub app-nil : (o : List ℕ) → o ++ [] ≡ o
+app-nil [] = refl
+app-nil (x ∷ xs) = rw (app-nil xs) refl
+
+pub index-nil : (left : ℕ) → index left [] ≡ []
+index-nil zero = refl
+index-nil (suc l) = refl
+
+-- When the table is read to its end, or the turns run out, `out` is the
+-- whole index.
+pub done-empty : (o t c : List ℕ) (left : ℕ) → length t ≡ 0 → o ++ index left t ≡ c → o ≡ c
+done-empty o [] c left h e = rw (index-nil left, app-nil o) at e
+done-empty o (x ∷ xs) c left h e = absurd (grind h)
+
+pub done-fuel : (o t c : List ℕ) (left : ℕ) → left ≤ 0 → o ++ index left t ≡ c → o ≡ c
+done-fuel o t c zero h e = rw (app-nil o) at e
+done-fuel o t c (suc l) h e = absurd (omega h)
+
+pub index-fuel : (left : ℕ) (t : List ℕ) → left ≤ 0 → index left t ≡ []
+index-fuel zero t h = refl
+index-fuel (suc l) t h = absurd (omega h)
+
+-- One line of the index, when there is a line and a turn left.
+pub index-step : (left : ℕ) (t : List ℕ) → 0 < left → ¬ (length t ≡ 0)
+  → index left t ≡ next t ∷ until t 10 ∷ mlen t ∷ slashes (drop (mlen t + 1) (line t)) ∷ index (left - 1) (drop (next t) t)
+index-step zero t h d = absurd (omega h)
+index-step (suc l) [] h d = absurd (d refl)
+index-step (suc l) (x ∷ xs) h d =
+  let a : suc l - 1 ≡ l = omega in
+  let b : eqb (length (x ∷ xs)) 0 ≡ false = grind in
+  rw (a, b) refl
+
+pub index-empty : (left : ℕ) (t : List ℕ) → length t ≡ 0 → index left t ≡ []
+index-empty left [] h = index-nil left
+index-empty left (x ∷ xs) h = absurd (grind h)
+
+-- Past one line of the index.
+pub idx-advance : (xs t : List ℕ) (k left : ℕ) → 0 < left → ¬ (length t ≡ 0) → drop k xs ≡ index left t
+  → drop (k + 4) xs ≡ index (left - 1) (drop (next t) t)
+idx-advance xs t k left h d e =
+  let p : drop (k + 4) xs ≡ drop 4 (drop k xs) = sym (drop-drop 4 k xs) in
+  let q : drop 4 (drop k xs) ≡ index (left - 1) (drop (next t) t) = rw (e, index-step left t h d) refl in
+  p ∙ q
+
+pub idx-room : (xs t : List ℕ) (k left : ℕ) → 0 < left → ¬ (length t ≡ 0) → drop k xs ≡ index left t
+  → k + 4 ≤ length xs
+idx-room xs t k left h d e =
+  let f : length (drop k xs) ≡ suc (suc (suc (suc (length (index (left - 1) (drop (next t) t)))))) = rw (e, index-step left t h d) refl in
+  omega (f, length-drop k xs)
