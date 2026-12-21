@@ -230,7 +230,7 @@ the buffer: `m + t + 12 ≤ length buf`.
 
 ## Once decided, always decided (roadmap contract 3, done)
 
-`proofs/Stable.antt` proves, for every buffer `buf` and every `more`:
+`specs/Stable.antt` proves, for every buffer `buf` and every `more`:
 
     ¬ (parse_request_line buf ≡ Partial)
       → parse_request_line (buf ++ more) ≡ parse_request_line buf

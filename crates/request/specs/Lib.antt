@@ -1,0 +1,21 @@
+-- The specification of an HTTP/1.1 request head: the request line, then the
+-- header block (RFC 9112, section 2.1). docs/spec-headers.md explains it.
+
+from RattleGenerated.Prelude use List, drop, ℕ, ◌+◌
+from Rattle.request_line.specs use parse_request_line
+from Rattle.headers.specs use parse_block
+from Rattle.request_line.types use Line
+from Rattle.headers.types use Block
+from Rattle.request.types use Head, HeadError
+
+-- Complete(m, t, v, n, e): the request line is read as
+-- `Line.Complete m t v` and takes the first m + t + 12 bytes; the header
+-- block after it holds `n` fields; the whole head is the first `e` bytes.
+abbrev pub parse_head : List ℕ → Head
+parse_head buf = elim (parse_request_line buf) [
+  | Line.Complete m t v ↦ elim (parse_block (drop (m + t + 12) buf)) [
+      | Block.Complete n e ↦ Head.Complete m t v n (m + t + 12 + e)
+      | Block.Partial ↦ Head.Partial
+      | Block.Invalid r ↦ Head.Invalid (HeadError.BadHeaders r) ]
+  | Line.Partial ↦ Head.Partial
+  | Line.Invalid r ↦ Head.Invalid (HeadError.BadLine r) ]

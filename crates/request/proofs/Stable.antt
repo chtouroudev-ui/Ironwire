@@ -1,0 +1,45 @@
+-- A request head that is complete or invalid stays so whatever bytes follow.
+-- It is built from the same fact for its two parts.
+
+from RattleGenerated.Prelude use List, [], drop, length, ℕ, ◌++◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, refl
+from native.List use drop-append_of_le, drop_of_length-le
+from std.Logic use inl, inr, ◌⊎◌
+from Rattle.request_line.specs.Stable use parse_request_line-append
+from Rattle.headers.specs.Stable use parse_block-append
+from Rattle.request_line.specs use parse_request_line
+from Rattle.headers.specs use parse_block
+from Rattle.request.specs use parse_head
+from Rattle.request_line.types use Line
+from Rattle.headers.types use Block
+from Rattle.request.types use Head
+
+pub parse_head-append : (buf more : List ℕ)
+  → ¬ (parse_head buf ≡ Head.Partial)
+  → parse_head (buf ++ more) ≡ parse_head buf
+parse_head-append buf more h = go (parse_request_line buf) refl
+  where
+    go : (pl : Line) → parse_request_line buf ≡ pl → parse_head (buf ++ more) ≡ parse_head buf
+    go (Line.Complete m t v) el =
+      let cases : (m + t + 12 ≤ length buf) ⊎ (length buf < m + t + 12) = omega in
+      elim cases [
+        | inl le ↦ go2 le (parse_block (drop (m + t + 12) buf)) refl
+        -- If the line took every byte, the block is empty, so `Partial`.
+        | inr lt ↦
+            let d : drop (m + t + 12) buf ≡ [] = drop_of_length-le buf (omega lt) in
+            let pb : parse_block (drop (m + t + 12) buf) ≡ Block.Partial = rw d refl in
+            absurd (h (rw (el, pb))) ]
+      where
+        rl : parse_request_line (buf ++ more) ≡ parse_request_line buf
+        rl = parse_request_line-append buf more (λ r. cc (el, r))
+        go2 : m + t + 12 ≤ length buf
+          → (pb : Block) → parse_block (drop (m + t + 12) buf) ≡ pb
+          → parse_head (buf ++ more) ≡ parse_head buf
+        go2 le Block.Partial eb = absurd (h (rw (el, eb)))
+        go2 le (Block.Complete n e) eb =
+          rw (rl, el, drop-append_of_le (m + t + 12) buf more le,
+              parse_block-append (drop (m + t + 12) buf) more (λ r. cc (eb, r)), eb) refl
+        go2 le (Block.Invalid r) eb =
+          rw (rl, el, drop-append_of_le (m + t + 12) buf more le,
+              parse_block-append (drop (m + t + 12) buf) more (λ q. cc (eb, q)), eb) refl
+    go Line.Partial el = absurd (h (rw el))
+    go (Line.Invalid r) el = rw (parse_request_line-append buf more (λ q. cc (el, q)), el) refl

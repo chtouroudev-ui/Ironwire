@@ -7,14 +7,13 @@ from native.List use drop_of_length-le, take_of_length-le
 from Rattle.request_line.crate.needs use
     parse_request_line-returns-clause-can_finish-goal, parse_request_line-returns-clause-settled-goal
 from Rattle.request_line.crate.proofs.Partial use partial-completes
-from Rattle.request_line.crate.proofs.Stable use parse_request_line-append
+from Rattle.request_line.specs.Stable use parse_request_line-append
 
-pub mod Stable
 pub mod Partial
 
 pub ruleset default_tactic = (auto, drop_next, drop_of_length-le, take_of_length-le)
 
--- Roadmap contract 3: see proofs/Stable.antt.
+-- Roadmap contract 3: see specs/Stable.antt.
 pub parse_request_line-returns-clause-settled {𝓁} : parse_request_line-returns-clause-settled-goal {𝓁}
 parse_request_line-returns-clause-settled known = λ np more. parse_request_line-append known.args.buf.now more np
 

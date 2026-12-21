@@ -32,7 +32,8 @@ ironwire/
 ├── user.bazelrc.example     # where your Rattle checkout is
 ├── crates/
 │   ├── request_line/        # milestone 1: the request line
-│   └── headers/             # milestone 2: header fields
+│   ├── headers/             # milestone 2: header fields
+│   └── request/             # milestone 2: the whole request head
 │       ├── BUILD.bazel      # rattle_library + tests
 │       ├── src/lib.rt       # the parser
 │       ├── specs/Lib.antt   # what a valid request line is

@@ -113,7 +113,7 @@ of the loop is one step of the spec.
 
 ## Once decided, always decided (done)
 
-`proofs/Stable.antt` proves, for every buffer `buf` and every bytes `more`:
+`specs/Stable.antt` proves, for every buffer `buf` and every bytes `more`:
 
     parse_block buf ≠ Partial  →  parse_block (buf ++ more) ≡ parse_block buf
 
@@ -123,6 +123,39 @@ change it: no field line or block is rejected early and accepted later, or
 the reverse. On the way, the same is proven for `parse_field`, and that a
 complete field line and a complete block end inside the buffer.
 
+## The whole request head (done: the gate of phase 2)
+
+The crate `crates/request` puts the two parts together:
+
+    request-head = request-line header-block
+
+`parse_head` returns `Complete(m, t, v, n, e)`: the request line as
+`parse_request_line` reads it (method `buf[..m]`, target
+`buf[m + 1..m + 1 + t]`, version `v`), then a header block of `n` fields
+that starts at `m + t + 12`, and the whole head is `buf[..e]`. The body, if
+any, starts at `e`. Errors say which part is wrong: `BadLine(reason)` or
+`BadHeaders(reason)`.
+
+Proven, with no axiom:
+
+- total, and equal to `specs.parse_head`, which is the request line's spec
+  followed by the block's spec;
+- `m + t + 12 ≤ e ≤ length buf`;
+- a head that is complete or invalid stays so whatever bytes follow
+  (`proofs/Stable.antt`, built from the same law for each part).
+
+So a full GET request such as
+
+    GET /index.html HTTP/1.1\r\nHost: example.com\r\nAccept: */*\r\n\r\n
+
+is parsed by proven code end to end. The limits add up: at most 8 KiB for
+the line and 16 KiB for the block.
+
+The laws "decided stays decided" of `request_line` and `headers` now live in
+their `specs/Stable.antt`, not in `proofs/`, because a crate can only use
+the specs of the crates it depends on.
+
 ## Still to come
 
-- A full request: the request line, then the header block.
+- Tests and a corpus of whole request heads, and a benchmark against
+  httparse on whole heads, which is a fair comparison this time.

@@ -10,7 +10,7 @@ from native.List use
 from std.Logic use inl, inr, ◌⊎◌
 from std.List use append_assoc
 from std.Path use ap, ◌∙◌
-from Rattle.request_line.crate.proofs.Stable use against-append, until_space-append, until_space-bound
+from Rattle.request_line.specs.Stable use against-append, until_space-append, until_space-bound
 from Rattle.request_line.specs use
     against, http10_line_end, http11_line_end, is_tchar, is_target_byte, max_line,
     parse_request_line, parse_unlimited, parse_version, until_space
