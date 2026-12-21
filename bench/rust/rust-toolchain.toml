@@ -1,0 +1,4 @@
+[toolchain]
+# The same compiler that builds Rattle's AnTT, so no other toolchain is needed.
+channel = "nightly-2026-08-15"
+profile = "minimal"

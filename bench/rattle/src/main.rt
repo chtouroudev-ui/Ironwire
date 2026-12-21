@@ -1,0 +1,38 @@
+//! Times `parse_request_line` over the given files.
+//!
+//! Usage: bench ROUNDS FILE...
+//! Each round parses every file once. It prints one line per round, the
+//! round's time in nanoseconds, then a checksum so that no work is skipped.
+
+use request_line::{parse_request_line, Line};
+use std::env;
+use std::fs::File;
+use std::io::Read;
+use std::time::Instant;
+
+#[unconfined]
+fn main() {
+    let mut arguments = env::args().skip(1);
+    let rounds: usize = arguments.next().unwrap().parse().unwrap();
+    let mut inputs: Vec<Vec<u8>> = Vec::new();
+    for path in arguments {
+        let mut bytes = Vec::new();
+        File::open(&path).unwrap().read_to_end(&mut bytes).unwrap();
+        inputs.push(bytes);
+    }
+    let mut checksum: usize = 0;
+    let mut round = 0;
+    while round < rounds {
+        let start = Instant::now();
+        for input in &inputs {
+            checksum = checksum.wrapping_add(match parse_request_line(input) {
+                Line::Complete(m, t, _) => m + t,
+                Line::Partial => 1,
+                Line::Invalid(_) => 2,
+            });
+        }
+        println!("{}", start.elapsed().as_nanos());
+        round += 1;
+    }
+    println!("checksum {checksum}");
+}
