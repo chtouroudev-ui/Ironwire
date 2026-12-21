@@ -6,7 +6,7 @@
 #[cfg(test)]
 mod tests;
 
-use headers::{parse_field, Field};
+use headers::{crlf_start, parse_block, parse_field, Block, End, Field};
 
 /// What a `Content-Length` value says.
 #[derive(Copy, Clone, Drop)]
@@ -148,4 +148,123 @@ pub fn framing(block: &[u8], count: usize) -> Framing
         }
     }
     acc
+}
+
+/// Whether `b` is a hexadecimal digit.
+#[total]
+pub fn is_hex(b: u8) -> bool
+    ensures { result ≡ specs.is_hex b }
+{
+    (b >= b'0' && b <= b'9') || (b >= b'A' && b <= b'F') || (b >= b'a' && b <= b'f')
+}
+
+/// The value of a hexadecimal digit.
+#[total]
+pub fn hex_value(b: u8) -> u8
+    requires { specs.is_hex b ≡ true }
+    ensures { result ≡ specs.hex_value b }
+    ensures small { result < 16 }
+{
+    if b <= b'9' {
+        b - b'0'
+    } else if b <= b'F' {
+        b - b'A' + 10
+    } else {
+        b - b'a' + 10
+    }
+}
+
+/// What the start of a buffer says about a chunk-size line.
+#[derive(Copy, Clone, Drop)]
+pub enum Size {
+    /// `Complete(n, h)`: the chunk has `n` bytes of data, and its size line,
+    /// CRLF included, is `buf[..h]`.
+    Complete(usize, usize),
+    /// More bytes are needed.
+    Partial,
+    /// Not hex digits then CRLF, a chunk extension, or a size of 2^64 or
+    /// more.
+    Invalid,
+}
+
+/// Reads a chunk-size line at the start of `buf`.
+#[total]
+pub fn chunk_size(buf: &[u8]) -> Size
+    ensures { result ≡ specs.chunk_size buf.now }
+    ensures in_bounds { (n h : ℕ) → result ≡ types.Size.Complete n h → (3 ≤ h) × (h ≤ length buf.now) }
+{
+    let mut i = 0;
+    let mut acc = 0;
+    let mut cr = false;
+    for &b in buf {
+        if cr {
+            if b == b'\n' {
+                return Size::Complete(acc, i + 1);
+            }
+            return Size::Invalid;
+        }
+        if is_hex(b) && acc <= 0x0FFF_FFFF_FFFF_FFFF {
+            acc = acc * 16 + hex_value(b) as usize;
+        } else if b == b'\r' && i > 0 {
+            cr = true;
+        } else {
+            return Size::Invalid;
+        }
+        i += 1;
+    }
+    Size::Partial
+}
+
+/// What the start of a buffer says about a chunked body.
+#[derive(Copy, Clone, Drop)]
+pub enum Body {
+    /// `Complete(t, e)`: the chunks hold `t` bytes of data in all, and the
+    /// chunked body, last chunk and trailers included, is `buf[..e]`. To
+    /// get the data, read the chunks again with `chunk_size`.
+    Complete(usize, usize),
+    /// More bytes are needed.
+    Partial,
+    /// No more bytes can make this a valid chunked body.
+    Invalid,
+}
+
+/// Reads a chunked body at the start of `buf`.
+#[total]
+pub fn parse_chunked(buf: &[u8]) -> Body
+    ensures { result ≡ specs.parse_chunked buf.now }
+    ensures in_bounds { (t e : ℕ) → result ≡ types.Body.Complete t e → (t ≤ e) × (e ≤ length buf.now) }
+{
+    let mut left = buf.len() + 1;
+    let mut total = 0;
+    let mut pos = 0;
+    while left > 0 {
+        let rest = &buf[pos..];
+        match chunk_size(rest) {
+            Size::Complete(n, h) => {
+                if n == 0 {
+                    let trailers = &rest[h..];
+                    return match parse_block(trailers) {
+                        Block::Complete(_, e) => Body::Complete(total, pos + h + e),
+                        Block::Partial => Body::Partial,
+                        Block::Invalid(_) => Body::Invalid,
+                    };
+                }
+                if n > rest.len() - h {
+                    return Body::Partial;
+                }
+                match crlf_start(&rest[h + n..]) {
+                    End::Found => {
+                        total += n;
+                        pos += h + n + 2;
+                        left -= 1;
+                    }
+                    End::NeedMore => return Body::Partial,
+                    End::Other => return Body::Invalid,
+                }
+            }
+            Size::Partial => return Body::Partial,
+            Size::Invalid => return Body::Invalid,
+        }
+    }
+    Body::Partial
 }

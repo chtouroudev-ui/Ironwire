@@ -1,0 +1,27 @@
+-- One turn of the chunk loop, as the spec says it.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, cond, drop, eqb, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, refl
+from Rattle.body.specs use chunk_size, chunks
+from Rattle.body.types use Size, Body
+from Rattle.headers.specs use crlf_start, parse_block
+from Rattle.headers.types use End, Block
+
+-- With at least one chunk allowed, `chunks` reads one chunk.
+pub chunks-unfold : (left total pos : ℕ) (buf : List ℕ) → 0 < left
+  → chunks left total pos buf ≡ elim (chunk_size buf) [
+      | Size.Complete n h ↦ cond (eqb n 0)
+          (elim (parse_block (drop h buf)) [
+            | Block.Complete _ e ↦ Body.Complete total (pos + h + e)
+            | Block.Partial ↦ Body.Partial
+            | Block.Invalid _ ↦ Body.Invalid ])
+          (elim (crlf_start (drop (h + n) buf)) [
+            | End.Found ↦ chunks (left - 1) (total + n) (pos + (h + n + 2)) (drop (h + n + 2) buf)
+            | End.NeedMore ↦ Body.Partial
+            | End.Other ↦ Body.Invalid ])
+      | Size.Partial ↦ Body.Partial
+      | Size.Invalid ↦ Body.Invalid ]
+chunks-unfold zero total pos buf h = absurd (omega h)
+chunks-unfold (suc l) total pos buf h =
+  let a : suc l - 1 ≡ l = omega in
+  rw a refl

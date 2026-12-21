@@ -125,7 +125,57 @@ The proof follows the fold: once a framing field was seen, the answer can
 only stay the same or become `Invalid` (`frame-stuck`), and the two field
 names cannot both match one name, as their lengths differ (`not_both`).
 
+## Chunked bodies (done)
+
+    chunked-body = *chunk last-chunk trailer-section CRLF
+    chunk        = chunk-size CRLF chunk-data CRLF
+    last-chunk   = 1*"0" CRLF
+
+`chunk_size` reads one size line and returns `Complete(n, h)`: `n` bytes of
+data follow a size line of `h` bytes. `parse_chunked` reads a whole chunked
+body and returns `Complete(t, e)`: `t` bytes of data in all, and the body,
+last chunk and trailers included, is `buf[..e]`. To get the data, read the
+chunks again with `chunk_size`. Both are proven total, equal to their spec,
+and in bounds (`3 ≤ h ≤ length buf`, `t ≤ e ≤ length buf`). The sizes and
+the positions never overflow; the proof checks each addition.
+
+The spec reads at most `length buf + 1` chunks with a counter that goes down
+(`specs.chunks`), which is enough since every chunk takes at least one byte;
+`proofs/Chunks.antt` unfolds one turn of it for the loop.
+
+### Choices
+
+- **No chunk extensions.** `5;name=value` is `Invalid`. RFC 9112 allows
+  extensions, but almost nothing uses them, and differences in how servers
+  and proxies skip them (bare LF, quoted strings) are a known smuggling
+  path. Accepting them is possible later, with a proof.
+- **Sizes are hex digits then CRLF**: no spaces, no sign, no `0x`, and at
+  most 2^64 - 1 (a 17th significant digit is `Invalid`). Leading zeros are
+  allowed (`000` is a last chunk).
+- **The data must be followed by CRLF.** Anything else after `n` bytes is
+  `Invalid`, so a wrong size cannot slide into the next request.
+- **Trailers are read with `parse_block`**, with the same rules and limits
+  as the header block (at most 100 fields, 16 KiB). They are checked, not
+  merged into the headers.
+- **No total limit in this function.** `t` can be large; a server compares
+  it with its own body limit. A chunk that is announced but not yet
+  received is `Partial`.
+
+### Examples (from `src/tests.rt`)
+
+| Body | Result |
+|---|---|
+| `0\r\n\r\n` | 0 bytes of data, 5 bytes |
+| `5\r\nhello\r\n0\r\n\r\n` | 5 bytes of data, 15 bytes |
+| `5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n` | 11 bytes of data |
+| `0\r\nExpires: never\r\n\r\n` | a trailer field, 21 bytes |
+| `5\r\nhello\r\n` | `Partial` |
+| `5\r\nhelloX\r\n…` | `Invalid` (no CRLF after the data) |
+| `5;a=b\r\nhello…` | `Invalid` (extension) |
+| `0\r\nBad Trailer: x\r\n\r\n` | `Invalid` |
+
 ## Still to come
 
-- The framing of a whole request, with its version.
-- A chunked body decoder.
+- The framing of a whole request, with its version (HTTP/1.0 with
+  `Transfer-Encoding` is faulty), and a body reader that uses it.
+- A corpus and a benchmark against httparse's chunked decoder.

@@ -124,3 +124,87 @@ fn rejects_counts_that_do_not_match() {
     check(matches!(framing(b"", 1), Framing::Invalid));
     check(matches!(framing(b"Content-Length: 3\r\n", 0), Framing::NoBody));
 }
+
+fn size(buf: &[u8], n: usize, h: usize) -> bool {
+    match chunk_size(buf) {
+        Size::Complete(n2, h2) => n2 == n && h2 == h,
+        _ => false,
+    }
+}
+
+#[test]
+fn reads_chunk_sizes() {
+    check(size(b"0\r\n", 0, 3));
+    check(size(b"5\r\nhello", 5, 3));
+    check(size(b"1a\r\n", 26, 4));
+    check(size(b"1A\r\n", 26, 4));
+    check(size(b"FF\r\n", 255, 4));
+    check(size(b"000010\r\n", 16, 8));
+    check(size(b"fffffffffffffff\r\n", 0xfff_ffff_ffff_ffff, 17));
+    check(size(b"ffffffffffffffff\r\n", 0xffff_ffff_ffff_ffff, 18));
+    check(matches!(chunk_size(b""), Size::Partial));
+    check(matches!(chunk_size(b"1f"), Size::Partial));
+    check(matches!(chunk_size(b"1f\r"), Size::Partial));
+    check(matches!(chunk_size(b"\r\n"), Size::Invalid));
+    check(matches!(chunk_size(b"g\r\n"), Size::Invalid));
+    check(matches!(chunk_size(b"5;ext=1\r\n"), Size::Invalid));
+    check(matches!(chunk_size(b"5 \r\n"), Size::Invalid));
+    check(matches!(chunk_size(b" 5\r\n"), Size::Invalid));
+    check(matches!(chunk_size(b"5\n"), Size::Invalid));
+    check(matches!(chunk_size(b"5\rx"), Size::Invalid));
+    check(matches!(chunk_size(b"-5\r\n"), Size::Invalid));
+    check(matches!(chunk_size(b"0x5\r\n"), Size::Invalid));
+    check(matches!(chunk_size(b"10000000000000000\r\n"), Size::Invalid));
+}
+
+fn body(buf: &[u8], t: usize, e: usize) -> bool {
+    match parse_chunked(buf) {
+        Body::Complete(t2, e2) => t2 == t && e2 == e,
+        _ => false,
+    }
+}
+
+fn body_partial(buf: &[u8]) -> bool {
+    matches!(parse_chunked(buf), Body::Partial)
+}
+
+fn body_invalid(buf: &[u8]) -> bool {
+    matches!(parse_chunked(buf), Body::Invalid)
+}
+
+#[test]
+fn reads_chunked_bodies() {
+    check(body(b"0\r\n\r\n", 0, 5));
+    check(body(b"5\r\nhello\r\n0\r\n\r\n", 5, 15));
+    check(body(b"5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n", 11, 26));
+    check(body(b"3\r\n\r\n\r\r\n0\r\n\r\n", 3, 13));
+    check(body(b"0\r\nExpires: never\r\n\r\n", 0, 21));
+    check(body(b"2\r\nhi\r\n0\r\n\r\nGET / HTTP/1.1\r\n", 2, 12));
+    check(body(b"000\r\n\r\n", 0, 7));
+}
+
+#[test]
+fn waits_for_the_end_of_a_chunked_body() {
+    check(body_partial(b""));
+    check(body_partial(b"5\r\nhel"));
+    check(body_partial(b"5\r\nhello"));
+    check(body_partial(b"5\r\nhello\r"));
+    check(body_partial(b"5\r\nhello\r\n"));
+    check(body_partial(b"5\r\nhello\r\n0\r\n"));
+    check(body_partial(b"5\r\nhello\r\n0\r\n\r"));
+    check(body_partial(b"0\r\nExpires: never\r\n"));
+    check(body_partial(b"ffffffffffffffff\r\nabc"));
+}
+
+#[test]
+fn rejects_bad_chunked_bodies() {
+    check(body_invalid(b"5\r\nhelloX\r\n0\r\n\r\n"));
+    check(body_invalid(b"5\r\nhello\n0\r\n\r\n"));
+    check(body_invalid(b"5\r\nhell\r\n0\r\n\r\n"));
+    check(body_invalid(b"5;a=b\r\nhello\r\n0\r\n\r\n"));
+    check(body_invalid(b"0;a=b\r\n\r\n"));
+    check(body_invalid(b"0\r\nBad Trailer: x\r\n\r\n"));
+    check(body_invalid(b"0\r\n\n"));
+    check(body_invalid(b"x\r\n"));
+    check(body_invalid(b"\r\n"));
+}
