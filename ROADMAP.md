@@ -18,7 +18,11 @@ networking library. Everything before that works on in-memory buffers.
 | 5 | Experimental HTTP server | Accept, read, write loop on a socket, with the unproven part isolated and documented. Public demo. Go or Java added to comparisons only if useful. | Server stable under local load |
 | 6 | Optimisation and concurrency | Multiple threads, SIMD in the parsers, latency measurements. Public write-up of the three research questions. | n/a |
 
-## Milestone 1: HTTP request-line parser
+## Milestone 1: HTTP request-line parser (done, `v0.1.0`)
+
+Done on 2026-12-21. Every step below is done; contract 4 holds without the
+length limit only, as `docs/spec-request-line.md` explains. The plan as
+written before the work started:
 
 Milestone 1 delivers a Rattle function that reads the first line of an
 HTTP/1.1 request from an in-memory buffer, with three proven properties: no
