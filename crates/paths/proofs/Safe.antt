@@ -1,0 +1,75 @@
+-- A safe path cannot leave its folder: no "/" is followed by "." (so no
+-- "." or ".." segment and no hidden file), and every byte is a name
+-- byte or "/" (so no "%", no backslash, no NUL).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, leb, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌≡◌, refl
+from Rattle.paths.specs use name_byte, odd_byte, safe, safe_go, slash_dot, step
+
+cond-l : (b x : Bool) → cond b false x ≡ true → b ≡ false
+cond-l true x h = absurd (cc h)
+cond-l false x h = refl
+
+cond-r : (b x : Bool) → cond b false x ≡ true → x ≡ true
+cond-r true x h = absurd (cc h)
+cond-r false x h = h
+
+and-l : (a b : Bool) → (a && b) ≡ true → a ≡ true
+and-l true b h = refl
+and-l false b h = absurd (cc h)
+
+and-r : (a b : Bool) → (a && b) ≡ true → b ≡ true
+and-r true b h = h
+and-r false b h = absurd (cc h)
+
+-- One step that is not refused keeps the machine in state 0 or 1, and
+-- in state 0 exactly after a "/".
+next-state : (st c : ℕ) → eqb (step st c) 9 ≡ false → (eqb st 0 || eqb st 1) ≡ true
+  → (eqb (step st c) 0 || eqb (step st c) 1) ≡ true
+next-state st c n s = grind (n, s)
+
+next-slash : (st c : ℕ) → eqb (step st c) 9 ≡ false → (eqb st 0 || eqb st 1) ≡ true
+  → eqb c 47 ≡ eqb (step st c) 0
+next-slash st c n s = grind (n, s)
+
+-- After a "/" (state 0), a byte that is not refused is not ".".
+no-dot : (st prev c : ℕ) → eqb (step st c) 9 ≡ false → (eqb st 0 || eqb st 1) ≡ true
+  → eqb prev 47 ≡ eqb st 0 → (eqb prev 47 && eqb c 46) ≡ false
+no-dot st prev c n s p = grind (n, s, p)
+
+go-safe : (st prev : ℕ) (r : List ℕ) → safe_go st r ≡ true → (eqb st 0 || eqb st 1) ≡ true
+  → eqb prev 47 ≡ eqb st 0 → slash_dot (prev ∷ r) ≡ false
+go-safe st prev [] h s p = refl
+go-safe st prev (c ∷ cs) h s p =
+  let n : eqb (step st c) 9 ≡ false = cond-l (eqb (step st c) 9) (safe_go (step st c) cs) h in
+  let t : safe_go (step st c) cs ≡ true = cond-r (eqb (step st c) 9) (safe_go (step st c) cs) h in
+  let ih : slash_dot (c ∷ cs) ≡ false = go-safe (step st c) c cs t (next-state st c n s) (next-slash st c n s) in
+  rw (no-dot st prev c n s p, ih) refl
+
+-- A safe path holds no "/" followed by ".".
+pub safe-no-dot-segment : (p : List ℕ) → safe p ≡ true → slash_dot p ≡ false
+safe-no-dot-segment [] h = absurd (cc h)
+safe-no-dot-segment (c ∷ cs) h =
+  let a : eqb c 47 ≡ true = and-l (eqb c 47) (safe_go 0 cs) h in
+  let b : safe_go 0 cs ≡ true = and-r (eqb c 47) (safe_go 0 cs) h in
+  go-safe 0 c cs b refl (rw a refl)
+
+name-or-slash : (st c : ℕ) → eqb (step st c) 9 ≡ false
+  → ((leb 97 c && leb c 122) || (leb 65 c && leb c 90) || (leb 48 c && leb c 57)
+     || eqb c 46 || eqb c 45 || eqb c 95 || eqb c 47) ≡ true
+name-or-slash st c n = grind n
+
+go-odd : (st : ℕ) (r : List ℕ) → safe_go st r ≡ true → odd_byte r ≡ false
+go-odd st [] h = refl
+go-odd st (c ∷ cs) h =
+  let n : eqb (step st c) 9 ≡ false = cond-l (eqb (step st c) 9) (safe_go (step st c) cs) h in
+  let t : safe_go (step st c) cs ≡ true = cond-r (eqb (step st c) 9) (safe_go (step st c) cs) h in
+  rw (name-or-slash st c n, go-odd (step st c) cs t) refl
+
+-- Every byte of a safe path is a name byte or "/".
+pub safe-plain-bytes : (p : List ℕ) → safe p ≡ true → odd_byte p ≡ false
+safe-plain-bytes [] h = absurd (cc h)
+safe-plain-bytes (c ∷ cs) h =
+  let a : eqb c 47 ≡ true = and-l (eqb c 47) (safe_go 0 cs) h in
+  let b : safe_go 0 cs ≡ true = and-r (eqb c 47) (safe_go 0 cs) h in
+  rw (a, go-odd 0 cs b) (grind a)

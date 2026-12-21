@@ -313,6 +313,8 @@ up to date as each phase lands.
 - **HTTPS:** Rattle has no TLS, so the documented setup puts a reverse
   proxy (Caddy or nginx) in front, which terminates TLS and forwards to
   the server on loopback. Writing TLS in Rattle is out of scope.
+- **Static files:** done (`crates/paths`, `static_dir`): paths proven to
+  hold no `.` or `..` segment, no hidden file, plain bytes only.
 - **CORS**, **static files** (with proven path checks: no `..` escapes),
   **request validation** helpers, **database migrations**, a container
   image and a sample app that uses every part.

@@ -1,0 +1,44 @@
+-- Which paths may name a file under a folder (phase 12). A safe path is
+-- "/" and segments separated by "/": each segment is not empty, holds only
+-- letters, digits, ".", "-" and "_", and does not start with ".". So no
+-- segment is "." or "..", no file is hidden, and nothing is percent-encoded,
+-- a backslash or a NUL: the path cannot leave the folder
+-- (`proofs/Safe.antt`). A final "/" is allowed (a folder's index).
+--
+-- The machine: 0 just after a "/", 1 inside a segment; 9 refused.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, leb, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌
+
+abbrev pub name_byte : ℕ → Bool
+name_byte c = (leb 97 c && leb c 122) || (leb 65 c && leb c 90) || (leb 48 c && leb c 57)
+  || eqb c 46 || eqb c 45 || eqb c 95
+
+abbrev pub step : ℕ → ℕ → ℕ
+step st c =
+  cond (eqb st 0) (cond (name_byte c && cond (eqb c 46) false true) 1 9)
+  (cond (eqb st 1) (cond (eqb c 47) 0 (cond (name_byte c) 1 9)) 9)
+
+abbrev pub safe_go : ℕ → List ℕ → Bool
+safe_go st [] = cond (eqb st 9) false true
+safe_go st (c ∷ cs) = cond (eqb (step st c) 9) false (safe_go (step st c) cs)
+
+abbrev pub safe : List ℕ → Bool
+safe [] = false
+safe (c ∷ cs) = eqb c 47 && safe_go 0 cs
+
+-- Whether a "/" is followed by "." somewhere: the start of every ".",
+-- ".." or hidden segment.
+abbrev pub slash_dot : List ℕ → Bool
+slash_dot [] = false
+slash_dot (a ∷ []) = false
+slash_dot (a ∷ b ∷ rest) = (eqb a 47 && eqb b 46) || slash_dot (b ∷ rest)
+
+-- Whether there is a byte other than a-z, A-Z, 0-9, ".", "-", "_" and
+-- "/". Written apart from `name_byte` on purpose: the theorem that a safe
+-- path has none checks the machine against this list.
+abbrev pub odd_byte : List ℕ → Bool
+odd_byte [] = false
+odd_byte (c ∷ cs) =
+  cond ((leb 97 c && leb c 122) || (leb 65 c && leb c 90) || (leb 48 c && leb c 57)
+        || eqb c 46 || eqb c 45 || eqb c 95 || eqb c 47) (odd_byte cs) true
