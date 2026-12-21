@@ -1,0 +1,46 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.config.crate.given use parse_line-given, line_end-given, starts-given, get-given, check-given
+use Rattle.config.specs as specs
+from RattleGenerated.Prelude use drop, length, ℕ, ◌+◌, ◌≡◌, ◌≤◌
+
+-- The machine has read `i` bytes of the line.
+abbrev pub parse_line {𝓁} : parse_line-given {𝓁, _}
+parse_line = record {
+  loop-c = λ now.
+    (specs.line_go now.st now.i now.ks now.kl now.vs now.vl now.c-iterator ≡ specs.parse_line now.line.now)
+    × (now.i + length now.c-iterator ≡ length now.line.now)
+    × (now.ks + now.kl ≤ now.i) × (now.vs + now.vl ≤ now.i);
+}
+
+abbrev pub line_end {𝓁} : line_end-given {𝓁, _}
+line_end = record {
+  loop-c = λ now.
+    (specs.line_end now.c-iterator + now.n ≡ specs.line_end now.r.now)
+    × (now.n + length now.c-iterator ≡ length now.r.now);
+}
+
+abbrev pub starts {𝓁} : starts-given {𝓁, _}
+starts = record {
+  loop-b = λ now.
+    (specs.starts now.b-iterator (drop now.i now.r.now) ≡ specs.starts now.p.now now.r.now)
+    × (now.i + length now.b-iterator ≡ length now.p.now)
+    × (length now.p.now ≤ length now.r.now);
+}
+
+abbrev pub get {𝓁} : get-given {𝓁, _}
+get = record {
+  loop-fuel = λ now.
+    (specs.get_go now.fuel now.key.now now.pos (drop now.pos now.buf.now) ≡ specs.get now.key.now now.buf.now)
+    × (now.pos ≤ length now.buf.now);
+  loop-fuel-measure = λ now. now.fuel;
+}
+
+abbrev pub check {𝓁} : check-given {𝓁, _}
+check = record {
+  loop-fuel = λ now.
+    (specs.check_go now.fuel (drop now.pos now.buf.now) ≡ specs.check now.buf.now)
+    × (now.pos ≤ length now.buf.now);
+  loop-fuel-measure = λ now. now.fuel;
+}
