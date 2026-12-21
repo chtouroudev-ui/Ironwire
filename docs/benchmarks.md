@@ -207,3 +207,29 @@ load), with these caveats:
   routing and the socket loop, not an application.
 - One run of each, published as it came out; no comparison with another
   server yet.
+
+### Threads or an event loop
+
+The server has a second mode, `server ADDRESS epoll WORKERS`
+(`server/src/events.rt`): a few worker threads, each with its own `epoll`
+list, nonblocking sockets, at most 4,096 connections per worker, and idle
+connections closed after 10 s by a sweep instead of a time limit per
+socket. Same load test, `scripts/load.sh CONNECTIONS REQUESTS epoll
+WORKERS`; raw output in the same folder (`summary-epoll-*.txt`).
+
+| Mode | Connections | Requests/s | p50 | p99 | Worst | Wrong |
+|---|---|---|---|---|---|---|
+| a thread per connection | 64 | 992,456 | 52 µs | 145 µs | 8.5 ms | 0 |
+| `epoll`, 4 workers | 64 | 721,952 | 74 µs | 177 µs | 2.2 ms | 0 |
+| `epoll`, 8 workers | 64 | 926,893 | 40 µs | 133 µs | 69 ms | 0 |
+| a thread per connection | 512 | 722,858 | 651 µs | 1,186 µs | 258 ms | 0 |
+| `epoll`, 4 workers | 512 | 641,660 | 734 µs | 1,005 µs | 24 ms | 0 |
+
+With the load generator on the same machine, the two modes are close: the
+event loop does not make the proven parsers faster, it changes what a
+connection costs. With 512 connections it holds 4 threads instead of 512,
+and its worst latency was ten times lower (24 ms against 258 ms); in
+exchange each connection keeps a 64 KiB buffer on the heap, so the
+resident memory grew to 13 MB, against under 1 MB for the threads whose
+buffers go away with them. Under abuse both modes behaved the same, and
+`/health` answered after every run. One run each, same caveats as above.

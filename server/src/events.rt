@@ -1,0 +1,318 @@
+//! The event-loop mode of the server (phase 6). UNPROVEN, like the rest of
+//! server/. A few worker threads, each with its own `epoll` list; every
+//! worker waits on the listening socket (EPOLLEXCLUSIVE wakes only one),
+//! accepts what it can, and serves its connections without blocking. The
+//! proven crates are called exactly as in the thread-per-connection mode.
+
+use super::{closes, handle, respond, CAPACITY};
+use request::{parse_request, Request};
+use std::io::{ErrorKind, Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::os::fd::AsRawFd;
+use std::os::linux::{epoll_create1, epoll_ctl_add, epoll_ctl_del, epoll_ctl_mod, epoll_wait};
+use std::thread;
+use std::time::Instant;
+
+const EPOLLIN: u32 = 0x1;
+const EPOLLOUT: u32 = 0x4;
+const EPOLLERR: u32 = 0x8;
+const EPOLLHUP: u32 = 0x10;
+const EPOLLRDHUP: u32 = 0x2000;
+const EPOLLEXCLUSIVE: u32 = 0x1000_0000;
+const EPOLL_CLOEXEC: u32 = 0x80000;
+
+/// The event of the listening socket carries this instead of a descriptor.
+const LISTENER: u64 = 0xFFFF_FFFF_FFFF_FFFF;
+
+/// The most connections one worker serves at once; more are closed at once.
+const MAX_CONNECTIONS: usize = 4096;
+
+/// A connection idle this long is closed (10 s), and one that is closing
+/// is given this long to hang up (1 s).
+const IDLE_MS: u128 = 10_000;
+const DRAIN_MS: u128 = 1_000;
+
+/// One `struct epoll_event`, packed as on x86-64: the events, then the data.
+fn event(events: u32, data: u64) -> [u8; 12] {
+    let mut bytes = [0u8; 12];
+    let mut i = 0;
+    while i < 4 {
+        bytes[i] = (events >> (8 * i)) as u8;
+        i += 1;
+    }
+    i = 0;
+    while i < 8 {
+        bytes[4 + i] = (data >> (8 * i)) as u8;
+        i += 1;
+    }
+    bytes
+}
+
+fn read_u32(bytes: &[u8]) -> u32 {
+    (bytes[0] as u32) | ((bytes[1] as u32) << 8) | ((bytes[2] as u32) << 16) | ((bytes[3] as u32) << 24)
+}
+
+fn read_u64(bytes: &[u8]) -> u64 {
+    let mut value = 0u64;
+    let mut i = 0;
+    while i < 8 {
+        value |= (bytes[i] as u64) << (8 * i);
+        i += 1;
+    }
+    value
+}
+
+#[derive(Drop)]
+struct Connection {
+    stream: TcpStream,
+    buf: Vec<u8>,
+    filled: usize,
+    out: Vec<u8>,
+    sent: usize,
+    /// No more requests: send what is left, then stop writing.
+    closing: bool,
+    /// Writing has stopped; waiting for the client to hang up.
+    draining: bool,
+    /// EPOLLOUT is on the list.
+    waiting_out: bool,
+    last: Instant,
+}
+
+enum Next {
+    Keep,
+    Close,
+}
+
+/// Sends what `out` still holds. False if the connection broke.
+#[unconfined]
+fn flush(c: &mut Connection) -> bool {
+    while c.sent < c.out.len() {
+        match c.stream.write(&c.out[c.sent..]) {
+            Ok(0) => return false,
+            Ok(n) => c.sent += n,
+            Err(e) => {
+                if e.kind() == ErrorKind::WouldBlock {
+                    return true;
+                }
+                return false;
+            }
+        }
+    }
+    c.out.clear();
+    c.sent = 0;
+    true
+}
+
+/// Answers every complete request in the buffer.
+fn answer(c: &mut Connection) {
+    while !c.closing {
+        match parse_request(&c.buf[..c.filled]) {
+            Request::Complete(e, kind, end) => {
+                let close = closes(&c.buf[..end]);
+                handle(&mut c.out, &c.buf[..end], e, kind, close);
+                let mut i = 0;
+                while end + i < c.filled {
+                    c.buf[i] = c.buf[end + i];
+                    i += 1;
+                }
+                c.filled -= end;
+                if close {
+                    c.closing = true;
+                }
+            }
+            Request::Partial => {
+                if c.filled == CAPACITY {
+                    respond(&mut c.out, b"413 Content Too Large", b"text/plain", b"request too large\n", true);
+                    c.closing = true;
+                }
+                return;
+            }
+            Request::Invalid(_) => {
+                respond(&mut c.out, b"400 Bad Request", b"text/plain", b"bad request\n", true);
+                c.closing = true;
+                return;
+            }
+        }
+    }
+}
+
+/// Moves a connection on after an event.
+#[unconfined]
+fn progress(c: &mut Connection, events: u32) -> Next {
+    c.last = Instant::now();
+    if events & EPOLLERR != 0 {
+        return Next::Close;
+    }
+    if !flush(c) {
+        return Next::Close;
+    }
+    let mut hung_up = false;
+    if c.draining {
+        let mut sink = [0u8; 4096];
+        loop {
+            match c.stream.read(&mut sink) {
+                Ok(0) => return Next::Close,
+                Ok(_) => {}
+                Err(e) => {
+                    if e.kind() == ErrorKind::WouldBlock {
+                        return Next::Keep;
+                    }
+                    return Next::Close;
+                }
+            }
+        }
+    }
+    while !c.closing && c.filled < CAPACITY && c.out.len() == 0 {
+        match c.stream.read(&mut c.buf[c.filled..]) {
+            Ok(0) => {
+                hung_up = true;
+                break;
+            }
+            Ok(n) => {
+                c.filled += n;
+                answer(c);
+                if !flush(c) {
+                    return Next::Close;
+                }
+            }
+            Err(e) => {
+                if e.kind() != ErrorKind::WouldBlock {
+                    return Next::Close;
+                }
+                break;
+            }
+        }
+    }
+    answer(c);
+    if !flush(c) {
+        return Next::Close;
+    }
+    if c.closing && c.out.len() == 0 {
+        let _ = c.stream.shutdown(Shutdown::Write);
+        c.draining = true;
+    }
+    if hung_up && c.out.len() == 0 {
+        return Next::Close;
+    }
+    if events & EPOLLHUP != 0 {
+        return Next::Close;
+    }
+    Next::Keep
+}
+
+/// Serves connections from `listener` until the process ends.
+#[unconfined]
+fn worker(listener: TcpListener) {
+    let list = epoll_create1(EPOLL_CLOEXEC);
+    if list < 0 {
+        return;
+    }
+    let list = list as u32;
+    let listening = event(EPOLLIN | EPOLLEXCLUSIVE, LISTENER);
+    if epoll_ctl_add(list, 1, listener.as_raw_fd() as u32, Some(&listening)) < 0 {
+        return;
+    }
+    let mut connections: Vec<Option<Connection>> = Vec::new();
+    let mut live = 0;
+    let mut events = [0u8; 12 * 256];
+    let mut last_sweep = Instant::now();
+    loop {
+        let count = epoll_wait(list, &mut events, 256, 1000);
+        let mut k = 0;
+        while count > 0 && k < count as usize {
+            let at = 12 * k;
+            let flags = read_u32(&events[at..at + 4]);
+            let data = read_u64(&events[at + 4..at + 12]);
+            k += 1;
+            if data == LISTENER {
+                loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => {
+                            if live >= MAX_CONNECTIONS || stream.set_nonblocking(true).is_err() {
+                                continue;
+                            }
+                            let _ = stream.set_nodelay(true);
+                            let fd = stream.as_raw_fd() as usize;
+                            while connections.len() <= fd {
+                                connections.push(None);
+                            }
+                            let mut buf = Vec::new();
+                            buf.resize(CAPACITY, 0u8);
+                            let interest = event(EPOLLIN | EPOLLRDHUP, fd as u64);
+                            if epoll_ctl_add(list, 1, fd as u32, Some(&interest)) < 0 {
+                                continue;
+                            }
+                            connections[fd] = Some(Connection {
+                                stream,
+                                buf,
+                                filled: 0,
+                                out: Vec::new(),
+                                sent: 0,
+                                closing: false,
+                                draining: false,
+                                waiting_out: false,
+                                last: Instant::now(),
+                            });
+                            live += 1;
+                        }
+                        Err(_) => break,
+                    }
+                }
+                continue;
+            }
+            let fd = data as usize;
+            if fd >= connections.len() {
+                continue;
+            }
+            let Some(mut c) = connections[fd].take() else { continue };
+            match progress(&mut c, flags) {
+                Next::Keep => {
+                    let pending = c.out.len() > 0;
+                    if pending != c.waiting_out {
+                        let wanted = if pending { EPOLLIN | EPOLLOUT | EPOLLRDHUP } else { EPOLLIN | EPOLLRDHUP };
+                        let interest = event(wanted, fd as u64);
+                        let _ = epoll_ctl_mod(list, 3, fd as u32, Some(&interest));
+                        c.waiting_out = pending;
+                    }
+                    connections[fd] = Some(c);
+                }
+                Next::Close => {
+                    let _ = epoll_ctl_del(list, 2, fd as u32);
+                    live -= 1;
+                }
+            }
+        }
+        if last_sweep.elapsed().as_millis() >= 1000 {
+            last_sweep = Instant::now();
+            let mut fd = 0;
+            while fd < connections.len() {
+                let stale = match &connections[fd] {
+                    Some(c) => {
+                        let idle = c.last.elapsed().as_millis();
+                        idle >= IDLE_MS || (c.draining && idle >= DRAIN_MS)
+                    }
+                    None => false,
+                };
+                if stale {
+                    let _ = epoll_ctl_del(list, 2, fd as u32);
+                    connections[fd] = None;
+                    live -= 1;
+                }
+                fd += 1;
+            }
+        }
+    }
+}
+
+/// Starts `workers` event loops on `listener` and never returns.
+#[unconfined]
+pub fn run(listener: TcpListener, workers: usize) {
+    listener.set_nonblocking(true).unwrap();
+    let mut n = 1;
+    while n < workers {
+        let copy = listener.try_clone().unwrap();
+        thread::spawn_detached(move || worker(copy));
+        n += 1;
+    }
+    worker(listener);
+}

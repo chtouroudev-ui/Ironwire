@@ -3,7 +3,11 @@
 //! to the proven crates, and writes the answer. One thread per connection,
 //! keep-alive, pipelining, read and write time limits.
 //!
-//! Usage: server [ADDRESS]   (default 127.0.0.1:8080)
+//! Usage: server [ADDRESS] [threads | epoll WORKERS]
+//! (default 127.0.0.1:8080, threads). `threads` serves each connection on
+//! its own thread; `epoll` runs WORKERS event loops (see events.rt).
+
+mod events;
 
 use body::{chunk_size, Size};
 use request::{parse_head, parse_request, Head, Kind, Request};
@@ -234,9 +238,16 @@ fn serve(mut stream: TcpStream) {
 
 #[unconfined]
 fn main() {
-    let address = env::args().skip(1).next().unwrap_or(String::from("127.0.0.1:8080"));
+    let mut arguments = env::args().skip(1);
+    let address = arguments.next().unwrap_or(String::from("127.0.0.1:8080"));
+    let mode = arguments.next().unwrap_or(String::from("threads"));
     let listener = TcpListener::bind(address.as_str()).unwrap();
-    println!("listening on {}", listener.local_addr().unwrap());
+    println!("listening on {} ({})", listener.local_addr().unwrap(), mode);
+    if mode == "epoll" {
+        let workers = arguments.next().and_then(|w| w.parse().ok()).unwrap_or(4);
+        events::run(listener, workers);
+        return;
+    }
     loop {
         match listener.accept() {
             Ok((stream, _)) => thread::spawn_detached(move || serve(stream)),
