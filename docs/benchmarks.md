@@ -1,6 +1,6 @@
 # Benchmarks
 
-Measured with `scripts/bench.sh`. Raw numbers, one line per round, are in
+Measured with `scripts/bench.sh` (`line` or `head` mode). Raw numbers, one line per round, are in
 `docs/benchmarks/<date>/`. A result is only as good as its caveats, so read
 them before quoting a number.
 
@@ -48,3 +48,48 @@ Intel Core i5-12400F, Linux 7.0.0, rustc 1.99.0-nightly (2026-08-14), Rattle
   Expect a few percent of noise between runs.
 - **One run.** These are the numbers of one run of the script, published as
   they came out.
+
+## 2026-12-21, whole request heads
+
+Same machine and toolchains, `scripts/bench.sh 20000 head`, 20,000 rounds.
+Raw data: [`benchmarks/2026-12-21-heads/`](benchmarks/2026-12-21-heads/).
+
+This time both parsers do the same work: each input is a whole request head
+(request line, header block, empty line), from `corpus/heads/`: 62 valid
+and 58 invalid heads, 50,578 bytes per round, 421 bytes per input on
+average. The valid ones range from a bare `GET / HTTP/1.1` to browser-like
+heads with 10 fields, a head with 100 fields and one with a 4 KB value.
+Rattle runs `parse_head` (`crates/request`, proven); httparse runs
+`Request::parse` with 100 header slots, the same limit as Rattle.
+
+| Parser | Median per input | p99 per input | Throughput (median) |
+|---|---|---|---|
+| Rattle `parse_head` (proven) | 165.8 ns | 183.6 ns | 2,542 MB/s |
+| httparse 1.10.1 | 158.8 ns | 173.5 ns | 2,655 MB/s |
+
+**The proven parser is about 4% slower than httparse on whole heads.** That
+is the honest number for now. The Rattle parser reads each byte one at a
+time, with no SIMD; httparse uses SIMD (SSE4.2/AVX2) to skip over header
+values. Phase 6 of the roadmap is where SIMD comes in.
+
+### Caveats
+
+- **Still not exactly the same rules.** httparse accepts some inputs that
+  Rattle rejects, and the reverse (for example, the 8 KiB and 16 KiB limits
+  are Rattle's). On invalid inputs they may stop at different bytes. This run
+  did not compare their answers input by input.
+- httparse returns the header names and values in an array; Rattle returns
+  counts and positions, and the caller calls `parse_field` again to get each
+  field. A caller that wants every field pays that second pass on top.
+- Shared machine (load average about 1.5 on 12 threads), no CPU pinning, one
+  run.
+
+### The request-line run again
+
+The same script in `line` mode, run right after with the new drivers,
+gave 9.8 ns (Rattle) and 18.0 ns (httparse, 16 slots) per input, against
+10.4 and 14.1 in the first run above. The Rattle number is stable; the
+httparse number moved by more than a quarter with only a change of driver
+code (the slot count became a const generic parameter). That is a reminder
+that the line-only comparison measures little. Raw data:
+[`benchmarks/2026-12-21-line-rerun/`](benchmarks/2026-12-21-line-rerun/).

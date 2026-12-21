@@ -1,22 +1,31 @@
 #!/bin/bash
-# Benchmarks parse_request_line (Rattle, O3) against httparse (Rust) on the
-# same bytes: every file of corpus/, each followed by an empty header block.
+# Benchmarks the Rattle parsers (O3) against httparse (Rust) on the same
+# bytes.
+#   line: parse_request_line on every file of corpus/valid and
+#         corpus/invalid, each followed by an empty header block.
+#   head: parse_head on every file of corpus/heads, as they are.
 #
-# Usage, from the repository root: scripts/bench.sh [ROUNDS]
+# Usage, from the repository root: scripts/bench.sh [ROUNDS] [line|head]
 # Needs bazel (with user.bazelrc set up), cargo, and awk. Writes the raw
 # round times to bench/results/ and prints a summary.
 
 set -euo pipefail
 rounds=${1:-20000}
-out=bench/results
+mode=${2:-line}
+out=bench/results/$mode
 mkdir -p "$out"
 inputs=$(mktemp -d)
 trap 'rm -rf "$inputs"' EXIT
 
-for f in corpus/valid/*.bin corpus/invalid/*.bin; do
-  name=$(echo "$f" | tr / _)
-  { cat "$f"; printf '\r\n'; } > "$inputs/$name"
-done
+if [ "$mode" = head ]; then
+  for f in corpus/heads/valid/*.bin corpus/heads/invalid/*.bin; do
+    cp "$f" "$inputs/$(echo "$f" | tr / _)"
+  done
+else
+  for f in corpus/valid/*.bin corpus/invalid/*.bin; do
+    { cat "$f"; printf '\r\n'; } > "$inputs/$(echo "$f" | tr / _)"
+  done
+fi
 files=("$inputs"/*)
 bytes=$(cat "${files[@]}" | wc -c)
 
@@ -31,18 +40,19 @@ rust=bench/rust/target/release/httparse-bench
   echo "kernel: $(uname -r)"
   echo "rustc: $(cd bench/rust && rustc --version)"
   echo "rattle: $(git -C "$(bazel info output_base 2>/dev/null)/external/rattle+" rev-parse HEAD 2>/dev/null || echo see MODULE.bazel)"
+  echo "mode: $mode"
   echo "inputs: ${#files[@]} files, $bytes bytes per round, $rounds rounds"
 } > "$out/machine.txt"
 
-"$rattle" "$rounds" "${files[@]}" > "$out/rattle.txt"
-"$rust" "$rounds" "${files[@]}" > "$out/httparse.txt"
+"$rattle" "$rounds" "$mode" "${files[@]}" > "$out/rattle.txt"
+"$rust" "$rounds" "$mode" "${files[@]}" > "$out/httparse.txt"
 
 summary() {
   grep -v checksum "$2" | sort -n | awk -v name="$1" -v bytes="$bytes" -v lines="${#files[@]}" '
     { t[NR] = $1 }
     END {
       median = t[int((NR + 1) / 2)]; p99 = t[int(NR * 0.99)]
-      printf "%-9s median %8.1f ns/line  p99 %8.1f ns/line  %8.1f MB/s (at the median)\n",
+      printf "%-9s median %8.1f ns/input  p99 %8.1f ns/input  %8.1f MB/s (at the median)\n",
         name, median / lines, p99 / lines, bytes / median * 1000
     }'
 }

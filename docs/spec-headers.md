@@ -155,7 +155,11 @@ The laws "decided stays decided" of `request_line` and `headers` now live in
 their `specs/Stable.antt`, not in `proofs/`, because a crate can only use
 the specs of the crates it depends on.
 
-## Still to come
+## Tests and benchmark (done)
 
-- Tests and a corpus of whole request heads, and a benchmark against
-  httparse on whole heads, which is a fair comparison this time.
+`scripts/gen_heads.py` writes `corpus/heads/` (62 valid and 58 invalid
+heads, with expected answers from an independent Python reading of these
+specs) and `crates/request/src/corpus.rt`, which checks the proven parser on
+every head and checks that every strict prefix of each valid head (31,941
+prefixes) is `Partial`. The benchmark on these heads is in
+`docs/benchmarks.md`.

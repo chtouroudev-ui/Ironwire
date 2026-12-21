@@ -1,0 +1,2 @@
+GET /search?q=proof&lang=en HTTP/1.1
+

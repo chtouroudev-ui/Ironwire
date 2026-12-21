@@ -1,0 +1,7 @@
+date: 2026-12-21T20:41:01Z
+cpu: 12th Gen Intel(R) Core(TM) i5-12400F
+kernel: 7.0.0-48-generic
+rustc: rustc 1.99.0-nightly (d453bdd8f 2026-08-14)
+rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+mode: head
+inputs: 120 files, 50578 bytes per round, 20000 rounds

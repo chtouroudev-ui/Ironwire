@@ -1,0 +1,3 @@
+HEAD /status HTTP/1.0
+Host: example.com
+
