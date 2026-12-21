@@ -1,7 +1,7 @@
 // The HTTP/1.1 request-line parser (milestone 1).
 //
-// So far it reads the method and the request target, each followed by a
-// single space, and the version followed by CRLF (RFC 9112, section 3).
+// request-line = method SP request-target SP HTTP-version CRLF
+// (RFC 9112, section 3), at most 8 KiB long.
 
 #![targets("x86_64-linux")]
 
@@ -34,6 +34,7 @@ pub enum Piece {
 #[total]
 pub fn parse_method(buf: &[u8]) -> Piece
     ensures { result ≡ specs.parse_method buf.now }
+    ensures in_bounds { (n : ℕ) → result ≡ types.Piece.Complete n → n < length buf.now }
 {
     let mut n = 0;
     for &b in buf {
@@ -61,6 +62,7 @@ pub fn is_target_byte(b: u8) -> bool
 #[total]
 pub fn parse_target(buf: &[u8]) -> Piece
     ensures { result ≡ specs.parse_target buf.now }
+    ensures in_bounds { (n : ℕ) → result ≡ types.Piece.Complete n → n < length buf.now }
 {
     let mut n = 0;
     for &b in buf {
@@ -90,6 +92,7 @@ pub enum Match {
 #[total]
 pub fn against(pat: &[u8], buf: &[u8]) -> Match
     ensures { result ≡ specs.against pat.now buf.now }
+    ensures in_bounds { result ≡ types.Match.Matched → length pat.now ≤ length buf.now }
 {
     let mut i = 0;
     for &p in pat {
@@ -127,6 +130,7 @@ pub enum Ending {
 #[total]
 pub fn parse_version(buf: &[u8]) -> Ending
     ensures { result ≡ specs.parse_version buf.now }
+    ensures in_bounds { (v : types.Version) → result ≡ types.Ending.Complete v → 10 ≤ length buf.now }
 {
     match against(b"HTTP/1.1\r\n", buf) {
         Match::Matched => Ending::Complete(Version::Http11),
@@ -136,5 +140,79 @@ pub fn parse_version(buf: &[u8]) -> Ending
             Match::NeedMore => Ending::Partial,
             Match::Mismatch => Ending::Invalid,
         },
+    }
+}
+
+/// The longest request line accepted, CRLF included.
+pub const MAX_LINE: usize = 8192;
+
+/// Why a request line is invalid.
+#[derive(Copy, Clone, Drop)]
+pub enum Reason {
+    BadMethod,
+    BadTarget,
+    BadVersion,
+    TooLong,
+}
+
+/// What the start of a buffer says about the request line.
+#[derive(Copy, Clone, Drop)]
+pub enum Line {
+    /// `Complete(m, t, v)`: the method is `buf[..m]`, the target is
+    /// `buf[m + 1..m + 1 + t]`, the version is `v`, and the line, CRLF
+    /// included, is the first `m + t + 12` bytes.
+    Complete(usize, usize, Version),
+    /// More bytes are needed.
+    Partial,
+    /// No more bytes can make this a valid request line.
+    Invalid(Reason),
+}
+
+/// Reads the request line at the start of `buf`, with no length limit.
+#[total]
+pub fn parse_unlimited(buf: &[u8]) -> Line
+    ensures { result ≡ specs.parse_unlimited buf.now }
+    ensures in_bounds {
+        (m t : ℕ) (v : types.Version) → result ≡ types.Line.Complete m t v → m + t + 12 ≤ length buf.now
+    }
+{
+    let m = match parse_method(buf) {
+        Piece::Complete(m) => m,
+        Piece::Partial => return Line::Partial,
+        Piece::Invalid => return Line::Invalid(Reason::BadMethod),
+    };
+    let after_method = &buf[m + 1..];
+    let t = match parse_target(after_method) {
+        Piece::Complete(t) => t,
+        Piece::Partial => return Line::Partial,
+        Piece::Invalid => return Line::Invalid(Reason::BadTarget),
+    };
+    let after_target = &after_method[t + 1..];
+    match parse_version(after_target) {
+        Ending::Complete(v) => Line::Complete(m, t, v),
+        Ending::Partial => Line::Partial,
+        Ending::Invalid => Line::Invalid(Reason::BadVersion),
+    }
+}
+
+/// Reads the request line at the start of `buf`. A line longer than
+/// `MAX_LINE` bytes, CRLF included, is `Invalid(TooLong)`.
+#[total]
+pub fn parse_request_line(buf: &[u8]) -> Line
+    ensures { result ≡ specs.parse_request_line buf.now }
+    ensures in_bounds {
+        (m t : ℕ) (v : types.Version) → result ≡ types.Line.Complete m t v → m + t + 12 ≤ length buf.now
+    }
+{
+    let limited = if buf.len() > MAX_LINE { &buf[..MAX_LINE] } else { buf };
+    match parse_unlimited(limited) {
+        Line::Partial => {
+            if buf.len() >= MAX_LINE {
+                Line::Invalid(Reason::TooLong)
+            } else {
+                Line::Partial
+            }
+        }
+        other => other,
     }
 }

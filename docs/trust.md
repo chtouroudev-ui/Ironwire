@@ -6,8 +6,7 @@ README disagree, treat the weaker claim as true and open an issue.
 
 ## Current state
 
-Only the three pieces of `request_line` (method, target, version) exist,
-not yet the function that assembles them. `bazel build
+`request_line` parses a whole request line. `bazel build
 //crates/request_line` checks its proofs with no admitted proof and no
 added axiom.
 
@@ -15,10 +14,11 @@ added axiom.
 
 | Module | Proven | Only tested | Assumed |
 |---|---|---|---|
-| `request_line` | `is_tchar`, `parse_method`, `is_target_byte`, `parse_target`, `against` and `parse_version` are total (always terminate, never panic) and return exactly the matching function of `specs` | 43 example inputs in `src/tests.rt` | the spec matches RFC 9112 sections 2.2, 2.3 and 3, and RFC 9110 section 5.6.2 (see `docs/spec-request-line.md`) |
+| `request_line` | every public function, `parse_request_line` included, is total (always terminates, never panics) and returns exactly the matching function of `specs`; a `Complete(m, t, v)` line is proven to fit in the buffer (`m + t + 12 ≤ length buf`) | 65 example inputs, including lines of 8191, 8192 and 8193 bytes, in `src/tests.rt` | the spec matches RFC 9112 sections 2.2, 2.3 and 3, and RFC 9110 section 5.6.2 (see `docs/spec-request-line.md`) |
 
-Not proven yet for `request_line`: that an `Invalid` piece stays invalid
-whatever bytes follow, the assembly of the full line, and the length limit.
+Not proven yet for `request_line`: that an `Invalid` line stays invalid
+whatever bytes follow, and that a `Partial` line is the start of some
+valid line (roadmap contracts 3 and 4).
 
 ## What a Rattle proof gives (when it exists)
 

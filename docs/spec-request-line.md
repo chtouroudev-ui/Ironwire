@@ -173,8 +173,63 @@ the spec's value, for every buffer, and to be total.
 | `HTTP/1.1\r\r` | `Invalid` |
 | `HTTP/0.9\r\n` | `Invalid` |
 
+## The whole line (done)
+
+`specs.parse_unlimited buf` chains the three pieces. Each piece starts right
+after the space that ends the one before:
+
+1. `parse_method buf`. `Partial` gives `Partial`, `Invalid` gives
+   `Invalid(BadMethod)`, `Complete(m)` goes on.
+2. `parse_target (drop (m + 1) buf)`. Same, with `Invalid(BadTarget)`;
+   `Complete(t)` goes on.
+3. `parse_version` on what follows the target's space. `Complete(v)` gives
+   `Complete(m, t, v)`; `Invalid` gives `Invalid(BadVersion)`.
+
+So `Complete(m, t, v)` means: the method is `buf[..m]`, the target is
+`buf[m + 1..m + 1 + t]`, the version is `v`, and the line, CRLF included,
+is exactly the first `m + t + 12` bytes. Nothing is copied.
+
+`specs.parse_request_line buf` adds the 8 KiB limit. It reads only the
+first 8192 bytes (`take 8192 buf`). If they hold a complete line, or an
+invalid one, that is the answer. If they are only the start of a line:
+`Invalid(TooLong)` when `buf` already has 8192 bytes or more, `Partial`
+otherwise.
+
+`parse_unlimited` and `parse_request_line` in `src/lib.rt` are proven to
+return exactly the spec's value, for every buffer, and to be total. They
+also prove, as a separate clause, that a `Complete(m, t, v)` line fits in
+the buffer: `m + t + 12 ≤ length buf`.
+
+### Choices
+
+- **8 KiB, CRLF included.** RFC 9112, section 3 only asks servers to support
+  lines of at least 8000 octets. A line of exactly 8192 bytes is accepted;
+  8193 bytes is `TooLong`, as soon as 8192 bytes have arrived without a
+  complete line.
+- **The first error wins.** A line with a bad method and a bad version is
+  `BadMethod`. A line cut by the limit inside a bad target is `BadTarget`,
+  since that is visible within the first 8192 bytes.
+- **No CRLF where a space is expected.** `GET /\r\n` (no version, as in
+  HTTP/0.9) is `BadTarget`: CR is not a target byte.
+
+### Examples (from `src/tests.rt`)
+
+| Input | Result |
+|---|---|
+| `GET / HTTP/1.1\r\n` | `Complete(3, 1, Http11)` |
+| `POST /users?id=42 HTTP/1.0\r\n` | `Complete(4, 12, Http10)` |
+| `OPTIONS * HTTP/1.1\r\nHost: a\r\n\r\n` | `Complete(7, 1, Http11)` |
+| `CONNECT example.com:443 HTTP/1.1\r\n` | `Complete(7, 15, Http11)` |
+| (empty), `GET`, `GET `, `GET /index.html`, `GET /index.html `, `GET /index.html HTTP/1.1`, `GET /index.html HTTP/1.1\r` | `Partial` |
+| `GET\t/ HTTP/1.1\r\n`, ` GET / HTTP/1.1\r\n` | `Invalid(BadMethod)` |
+| `GET  / HTTP/1.1\r\n`, `GET /a\0b HTTP/1.1\r\n`, `GET /\r\n` | `Invalid(BadTarget)` |
+| `GET / HTTP/2.0\r\n`, `GET / HTTP/1.1\n` | `Invalid(BadVersion)` |
+| a valid line of exactly 8192 bytes | `Complete(3, 8177, Http11)` |
+| the same line with 8193 bytes, whole or cut at 8192 | `Invalid(TooLong)` |
+| that 8193-byte line cut at 8191 bytes | `Partial` |
+
 ## Still to come
 
-The 8 KiB limit, the split of the target into path and query, and the
-assembly into `parse_request_line`, with the contracts listed in the
-milestone 1 section of [ROADMAP.md](../ROADMAP.md).
+- The split of the target into path and query.
+- Roadmap contracts 3 and 4: that `Invalid` stays invalid whatever bytes
+  follow, and that `Partial` is a prefix of some valid line.
