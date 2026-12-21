@@ -1,0 +1,14 @@
+date: 2026-12-21T23:39:09Z
+cpu: 12th Gen Intel(R) Core(TM) i5-12400F
+kernel: 7.0.0-48-generic
+server mode: threads
+server RSS: 356 kB, threads: 2
+normal: 64 connections x 20000 requests: 1280000 answered right, 0 wrong, 1.3 s, 959262 requests/s, latency p50 60.2 us, p99 159.2 us, max 12734.1 us
+health after: 200
+server RSS: 604 kB, threads: 2
+abuse: 64 connections x 200 rounds in 0.1 s: 10272 answered 400, 0 answered 413, 2528 closed without an answer, 0 other
+health after: 200
+server RSS: 652 kB, threads: 2
+normal: 64 connections x 20000 requests: 1280000 answered right, 0 wrong, 1.3 s, 1000799 requests/s, latency p50 59.7 us, p99 122.4 us, max 2951.8 us
+health after: 200
+server RSS: 1084 kB, threads: 2

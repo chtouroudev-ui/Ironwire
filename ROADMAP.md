@@ -258,11 +258,16 @@ up to date as each phase lands.
   (read, answer, close), with the rule "an answer is written only for a
   complete request, in order" and the limits (size, count, time).
 - **Configuration file:** done (`crates/config`, `server --config`):
-  address, mode and workers so far; limits and timeouts to come.
+  address, mode, workers, access log, idle time limit.
 - **Configuration:** a simple file format with a proven parser (address,
   workers, limits, timeouts, routes' files), checked at start.
+- **Access log:** done (`crates/accesslog`, `access_log = on`): escaped
+  fields, proven free of LF, CR and quotes; request IDs; refused requests
+  (400, 413) logged too.
 - **Logs:** an access log line per request and error logs, with values
   escaped (no log injection); request IDs.
+- **Graceful stop:** done (SIGTERM, SIGINT; `GET /ready` answers 503
+  while stopping), in both modes.
 - **Graceful shutdown** on a signal: stop accepting, finish what is in
   flight, then exit. Health and readiness routes.
 - **Unproven, documented:** the socket calls themselves and the timers.
@@ -301,6 +306,10 @@ up to date as each phase lands.
 
 ### Phase 12: deployment and the rest
 
+- **HTTPS and a container image:** done (`deploy/`): the server in an
+  image `FROM scratch` (449 kB, run as `nobody`, read-only), behind Caddy
+  for TLS, health-checked on `/ready`; published on 127.0.0.1 unless you
+  choose otherwise.
 - **HTTPS:** Rattle has no TLS, so the documented setup puts a reverse
   proxy (Caddy or nginx) in front, which terminates TLS and forwards to
   the server on loopback. Writing TLS in Rattle is out of scope.

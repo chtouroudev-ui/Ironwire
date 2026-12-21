@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.accesslog.crate.given use push_escaped-given
+use Rattle.accesslog.specs as specs
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+
+-- What is written, then the rest escaped, is the whole escaped.
+abbrev pub push_escaped {𝓁} : push_escaped-given {𝓁, _}
+push_escaped = record {
+  loop-c = λ now. now.out.old ++ specs.escape now.c-iterator ≡ now.args.out.old ++ specs.escape now.bytes.now;
+}

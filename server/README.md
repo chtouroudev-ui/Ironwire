@@ -28,13 +28,50 @@ blank lines, read by the proven parser of `crates/config`. The server
 refuses to start (exit status 2) if a line is not of the format, if `mode`
 is not `threads` or `epoll`, or if `workers` is not a number. Keys:
 `address` (default `127.0.0.1:8080`), `mode` (default `threads`),
-`workers` (default 4, for `epoll`). The arguments `server [ADDRESS]
+`workers` (default 4, for `epoll`), `access_log` (`on` or `off`, default
+`off`), `idle_seconds` (1 to 3600, default 10: a connection without a
+byte for this long is closed). The arguments `server [ADDRESS]
 [threads | epoll WORKERS]` still work.
+
+## Access log
+
+With `access_log = on`, the server writes one line per answer to
+standard error:
+
+    w1-17-3 GET "/users/42" 200 81
+
+The request ID (`w1-17-3`: worker 1, its 17th connection, its 4th request;
+`t` instead of `w` in `threads` mode), the method and the path, escaped
+by `crates/accesslog` (any byte that is not printable ASCII, and `"` and
+`\`, are written `\xHH`: proven to leave no LF, CR or quote), the status
+and the bytes of the answer. A request refused before it could be read
+(400, 413) is logged too, with `-` for its method and path:
+
+    t0-2-0 - "-" 400 105
+
+Lines are written once per batch of answers, not per request.
+
+## Stopping
+
+On SIGTERM or SIGINT (`docker stop`, Ctrl-C) the server stops gracefully:
+
+1. It stops accepting: the listening socket is closed, and new
+   connections are refused.
+2. Connections with nothing in flight are closed at once. A request in
+   flight is finished and answered with `Connection: close` (the
+   connection machine of `crates/lifecycle` is told the request asks to
+   close, and decides as for any close).
+3. The process exits once every connection is done, or after 12 s.
+
+`GET /ready` answers 200 `ready`, and 503 `stopping` once a stop has
+begun, so that a load balancer can take the server out first
+(`/health` stays 200 while the process is up).
 
 ## Behaviour
 
 - Two modes. `threads` (the default): one thread per connection, with 10 s
-  read and write time limits. `epoll WORKERS` (`src/events.rt`): WORKERS
+  read and write time limits (reads wait 1 s at a time, so that a stop
+  is seen quickly). `epoll WORKERS` (`src/events.rt`): WORKERS
   event loops on nonblocking sockets, at most 4,096 connections each, idle
   connections closed after 10 s.
 - Keep-alive, pipelined requests (the bytes after `end` are kept for the
