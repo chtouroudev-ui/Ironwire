@@ -319,7 +319,8 @@ up to date as each phase lands.
   **request validation** helpers, **database migrations**, a container
   image and a sample app that uses every part.
 - **Observability:** metrics (requests, latency, errors) on an internal
-  route.
+  route. Done (`metrics = on`, `GET /metrics`, Prometheus text format):
+  answers by status class, refused requests, connections; latency to come.
 
 ### What we will not claim
 

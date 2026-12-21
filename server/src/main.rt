@@ -41,6 +41,94 @@ pub struct Shared {
     pub idle_seconds: usize,
     /// The folder `GET /static/...` serves files from; empty for none.
     pub static_dir: String,
+    /// Counters for `GET /metrics`.
+    pub metrics: Metrics,
+}
+
+/// Counters, read by `GET /metrics` when `metrics = on`.
+#[derive(Drop)]
+pub struct Metrics {
+    pub on: bool,
+    /// Answers by status class: 1xx to 5xx.
+    pub class1: AtomicUsize,
+    pub class2: AtomicUsize,
+    pub class3: AtomicUsize,
+    pub class4: AtomicUsize,
+    pub class5: AtomicUsize,
+    /// Requests refused before they could be read (400, 413).
+    pub refused: AtomicUsize,
+    /// Connections accepted.
+    pub connections: AtomicUsize,
+}
+
+impl Metrics {
+    pub fn new(on: bool) -> Metrics {
+        Metrics {
+            on,
+            class1: AtomicUsize::new(0),
+            class2: AtomicUsize::new(0),
+            class3: AtomicUsize::new(0),
+            class4: AtomicUsize::new(0),
+            class5: AtomicUsize::new(0),
+            refused: AtomicUsize::new(0),
+            connections: AtomicUsize::new(0),
+        }
+    }
+
+    /// Counts the answer whose status line starts `answer`.
+    pub fn answered(&self, answer: &[u8]) {
+        if !self.on || answer.len() < 10 {
+            return;
+        }
+        let c = match answer[9] {
+            b'1' => &self.class1,
+            b'2' => &self.class2,
+            b'3' => &self.class3,
+            b'4' => &self.class4,
+            _ => &self.class5, // catch-all: 5xx, and anything the writer never makes
+        };
+        c.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn refused(&self) {
+        if self.on {
+            self.refused.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub fn accepted(&self) {
+        if self.on {
+            self.connections.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// The counters in the Prometheus text format.
+    pub fn text(&self, stopping: bool) -> Vec<u8> {
+        let mut t = Vec::new();
+        push(&mut t, b"# TYPE ironwire_requests_total counter\n");
+        let classes: [(&[u8], &AtomicUsize); 5] = [
+            (b"1xx", &self.class1),
+            (b"2xx", &self.class2),
+            (b"3xx", &self.class3),
+            (b"4xx", &self.class4),
+            (b"5xx", &self.class5),
+        ];
+        for (name, count) in classes {
+            push(&mut t, b"ironwire_requests_total{class=\"");
+            push(&mut t, name);
+            push(&mut t, b"\"} ");
+            response::push_decimal(&mut t, count.load(Ordering::Relaxed));
+            t.push(b'\n');
+        }
+        push(&mut t, b"# TYPE ironwire_refused_total counter\nironwire_refused_total ");
+        response::push_decimal(&mut t, self.refused.load(Ordering::Relaxed));
+        push(&mut t, b"\n# TYPE ironwire_connections_total counter\nironwire_connections_total ");
+        response::push_decimal(&mut t, self.connections.load(Ordering::Relaxed));
+        push(&mut t, b"\n# TYPE ironwire_stopping gauge\nironwire_stopping ");
+        t.push(if stopping { b'1' } else { b'0' });
+        t.push(b'\n');
+        t
+    }
 }
 
 impl Shared {
@@ -118,6 +206,11 @@ fn handle(out: &mut Vec<u8>, index: &[usize], buf: &[u8], e: usize, kind: Kind, 
             Response::text(b"ready\n")
         };
         respond(out, r, close, keep);
+        return;
+    }
+    if shared.metrics.on && method == b"GET" && path == b"/metrics" {
+        let body = shared.metrics.text(stopping);
+        respond(out, Response::new(200, b"OK", b"text/plain; version=0.0.4", &body), close, keep);
         return;
     }
     if shared.static_dir.len() > 0 && method == b"GET" && path.len() >= 8 && &path[..8] == b"/static/" {
@@ -355,6 +448,7 @@ pub fn answer_one(out: &mut Vec<u8>, index: &[usize], buf: &mut [u8], filled: us
             let start = out.len();
             handle(out, index, &buf[..end], e, kind, close, keep && !close, shared);
             log.note(&buf[..e], out, start);
+            shared.metrics.answered(&out[start..]);
             let mut i = 0;
             while end + i < filled {
                 buf[i] = buf[end + i];
@@ -421,6 +515,7 @@ fn serve(mut stream: TcpStream, mut log: Logger, shared: &Shared) {
                 out.clear();
                 respond(&mut out, Response::new(413, b"Content Too Large", b"text/plain", b"request too large\n"), true, false);
                 log.refused(413, out.len());
+                shared.metrics.refused();
                 log.flush();
                 finish(&mut stream, &out);
                 return;
@@ -429,6 +524,7 @@ fn serve(mut stream: TcpStream, mut log: Logger, shared: &Shared) {
                 out.clear();
                 respond(&mut out, Response::bad_request(b"bad request\n"), true, false);
                 log.refused(400, out.len());
+                shared.metrics.refused();
                 log.flush();
                 finish(&mut stream, &out);
                 return;
@@ -459,7 +555,7 @@ fn setting(file: &[u8], key: &[u8]) -> Option<String> {
 /// Address, mode and workers: from `--config FILE`, read by the proven
 /// parser of `crates/config`, or from the arguments.
 #[unconfined]
-fn settings() -> (String, String, usize, bool, usize, String) {
+fn settings() -> (String, String, usize, bool, usize, String, bool) {
     let arguments: Vec<String> = env::args().skip(1).collect();
     if arguments.len() == 2 && arguments[0] == "--config" {
         let file = match fs::read(arguments[1].as_str()) {
@@ -515,6 +611,19 @@ fn settings() -> (String, String, usize, bool, usize, String) {
             },
             None => 10,
         };
+        let metrics = match setting(&file, b"metrics") {
+            Some(v) => {
+                if v == "on" {
+                    true
+                } else if v == "off" {
+                    false
+                } else {
+                    eprintln!("metrics: on or off");
+                    std::process::exit(2);
+                }
+            }
+            None => false,
+        };
         let static_dir = match setting(&file, b"static_dir") {
             Some(d) => {
                 if !d.starts_with('/') || d.ends_with('/') {
@@ -529,12 +638,12 @@ fn settings() -> (String, String, usize, bool, usize, String) {
             eprintln!("mode: threads or epoll");
             std::process::exit(2);
         }
-        return (address, mode, workers, logging, idle_seconds, static_dir);
+        return (address, mode, workers, logging, idle_seconds, static_dir, metrics);
     }
     let address = arguments.get(0).cloned().unwrap_or(String::from("127.0.0.1:8080"));
     let mode = arguments.get(1).cloned().unwrap_or(String::from("threads"));
     let workers = arguments.get(2).and_then(|w| w.parse().ok()).unwrap_or(4);
-    (address, mode, workers, false, 10, String::new())
+    (address, mode, workers, false, 10, String::new(), false)
 }
 
 /// Accepts connections until a stop, then closes the listener.
@@ -550,6 +659,7 @@ fn accept_all(listener: TcpListener, logging: bool, shared: Arc<Shared>) {
                 let log = Logger::new(logging, b't', 0, connections);
                 connections += 1;
                 shared.running.fetch_add(1, Ordering::Relaxed);
+                shared.metrics.accepted();
                 let mine = shared.clone();
                 thread::spawn_detached(move || {
                     serve(stream, log, &mine);
@@ -569,11 +679,11 @@ fn main() {
     // Before any thread starts: SIGTERM and SIGINT are then read here, and
     // the other threads never see them.
     let signals = Signals::new(&[Signal::Terminate, Signal::Interrupt]);
-    let (address, mode, workers, logging, idle_seconds, static_dir) = settings();
+    let (address, mode, workers, logging, idle_seconds, static_dir, metrics) = settings();
     let listener = TcpListener::bind(address.as_str()).unwrap();
     let local = listener.local_addr().unwrap();
     println!("listening on {} ({})", local, mode);
-    let shared = Arc::new(Shared { stop: AtomicUsize::new(0), running: AtomicUsize::new(0), idle_seconds, static_dir });
+    let shared = Arc::new(Shared { stop: AtomicUsize::new(0), running: AtomicUsize::new(0), idle_seconds, static_dir, metrics: Metrics::new(metrics) });
     if mode == "epoll" {
         events::run(listener, workers, logging, shared.clone());
     } else {
