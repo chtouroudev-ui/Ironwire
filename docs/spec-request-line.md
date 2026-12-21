@@ -123,8 +123,58 @@ terminates and never panics).
 | `/café HTTP/1.1\r\n` (raw UTF-8) | `Invalid` |
 | `/\r\n` (no version) | `Invalid` |
 
+## Version and line ending (done)
+
+`specs.against pat buf` compares the start of `buf` with the bytes `pat`:
+`Matched` if `buf` starts with all of `pat`, `NeedMore` if `buf` is a strict
+prefix of `pat`, `Mismatch` as soon as a byte differs.
+
+`specs.parse_version buf` tries `HTTP/1.1\r\n`, then `HTTP/1.0\r\n`:
+
+| `buf` | Result |
+|---|---|
+| starts with `HTTP/1.1\r\n` | `Complete(Http11)` (10 bytes) |
+| starts with `HTTP/1.0\r\n` | `Complete(Http10)` (10 bytes) |
+| a strict prefix of either | `Partial` |
+| anything else | `Invalid` |
+
+`against` and `parse_version` in `src/lib.rt` are proven to return exactly
+the spec's value, for every buffer, and to be total.
+
+### Choices
+
+- **Only HTTP/1.0 and HTTP/1.1.** RFC 9112, section 2.3 allows any
+  `HTTP/DIGIT.DIGIT`, but this parser is for HTTP/1.x only: `HTTP/2.0`,
+  `HTTP/1.2` and `HTTP/0.9` are `Invalid`. A server may answer them with
+  505 (HTTP Version Not Supported).
+- **Case-sensitive.** RFC 9112, section 2.3 says `HTTP` is case-sensitive, so
+  `http/1.1` is `Invalid`.
+- **CRLF only.** RFC 9112, section 2.2 lets a recipient accept a lone LF as a
+  line ending. This parser does not: `HTTP/1.1\n` is `Invalid`. A lone CR is
+  invalid too, as the RFC requires.
+- **Nothing between the version and CRLF**, not even a space.
+
+### Examples (from `src/tests.rt`)
+
+| Input | Result |
+|---|---|
+| `HTTP/1.1\r\n` | `Complete(Http11)` |
+| `HTTP/1.0\r\n` | `Complete(Http10)` |
+| `HTTP/1.1\r\nHost: a\r\n` | `Complete(Http11)` (headers are not read) |
+| (empty) | `Partial` |
+| `HTTP/1.` | `Partial` |
+| `HTTP/1.0` | `Partial` |
+| `HTTP/1.1\r` | `Partial` |
+| `HTTP/2.0\r\n` | `Invalid` |
+| `HTTP/1.2\r\n` | `Invalid` |
+| `http/1.1\r\n` | `Invalid` |
+| `HTTP/1.1\n` | `Invalid` |
+| `HTTP/1.1 \r\n` | `Invalid` |
+| `HTTP/1.1\r\r` | `Invalid` |
+| `HTTP/0.9\r\n` | `Invalid` |
+
 ## Still to come
 
-Version, CRLF, the 8 KiB limit, and the assembly into `parse_request_line`,
-with the contracts listed in the milestone 1 section of
-[ROADMAP.md](../ROADMAP.md).
+The 8 KiB limit, the split of the target into path and query, and the
+assembly into `parse_request_line`, with the contracts listed in the
+milestone 1 section of [ROADMAP.md](../ROADMAP.md).

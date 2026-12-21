@@ -6,7 +6,8 @@ README disagree, treat the weaker claim as true and open an issue.
 
 ## Current state
 
-Only the method and target parts of `request_line` exist. `bazel build
+Only the three pieces of `request_line` (method, target, version) exist,
+not yet the function that assembles them. `bazel build
 //crates/request_line` checks its proofs with no admitted proof and no
 added axiom.
 
@@ -14,11 +15,10 @@ added axiom.
 
 | Module | Proven | Only tested | Assumed |
 |---|---|---|---|
-| `request_line` | `is_tchar`, `parse_method`, `is_target_byte` and `parse_target` are total (always terminate, never panic) and return exactly the matching function of `specs` | 29 example inputs in `src/tests.rt` | the spec matches RFC 9112 section 3 and RFC 9110 section 5.6.2 (see `docs/spec-request-line.md`) |
+| `request_line` | `is_tchar`, `parse_method`, `is_target_byte`, `parse_target`, `against` and `parse_version` are total (always terminate, never panic) and return exactly the matching function of `specs` | 43 example inputs in `src/tests.rt` | the spec matches RFC 9112 sections 2.2, 2.3 and 3, and RFC 9110 section 5.6.2 (see `docs/spec-request-line.md`) |
 
-Not proven yet for `request_line`: that an `Invalid` method or target stays
-invalid whatever bytes follow, and anything about the version, line ending
-or length limit.
+Not proven yet for `request_line`: that an `Invalid` piece stays invalid
+whatever bytes follow, the assembly of the full line, and the length limit.
 
 ## What a Rattle proof gives (when it exists)
 

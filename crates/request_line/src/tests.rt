@@ -84,3 +84,45 @@ fn refuses_bad_targets() {
     check(matches!(parse_target(b"/caf\xC3\xA9 HTTP/1.1\r\n"), Piece::Invalid));
     check(matches!(parse_target(b"/\r\n"), Piece::Invalid));
 }
+
+fn version(buf: &[u8], http11: bool) -> bool {
+    match parse_version(buf) {
+        Ending::Complete(Version::Http11) => http11,
+        Ending::Complete(Version::Http10) => !http11,
+        _ => false,
+    }
+}
+
+fn ending_partial(buf: &[u8]) -> bool {
+    matches!(parse_version(buf), Ending::Partial)
+}
+
+fn ending_invalid(buf: &[u8]) -> bool {
+    matches!(parse_version(buf), Ending::Invalid)
+}
+
+#[test]
+fn reads_both_versions() {
+    check(version(b"HTTP/1.1\r\n", true));
+    check(version(b"HTTP/1.0\r\n", false));
+    check(version(b"HTTP/1.1\r\nHost: a\r\n", true));
+}
+
+#[test]
+fn waits_for_the_rest_of_the_line() {
+    check(ending_partial(b""));
+    check(ending_partial(b"HTTP/1."));
+    check(ending_partial(b"HTTP/1.0"));
+    check(ending_partial(b"HTTP/1.1\r"));
+}
+
+#[test]
+fn refuses_other_endings() {
+    check(ending_invalid(b"HTTP/2.0\r\n"));
+    check(ending_invalid(b"HTTP/1.2\r\n"));
+    check(ending_invalid(b"http/1.1\r\n"));
+    check(ending_invalid(b"HTTP/1.1\n"));
+    check(ending_invalid(b"HTTP/1.1 \r\n"));
+    check(ending_invalid(b"HTTP/1.1\r\r"));
+    check(ending_invalid(b"HTTP/0.9\r\n"));
+}
