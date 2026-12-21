@@ -34,8 +34,9 @@ invalid is proven to stay so whatever bytes follow, and a partial line is
 proven to be the start of a complete one (ignoring the 8 KiB limit: near
 the limit, a partial line may only be able to end as too long).
 
-**One header field line.** `parse_field` is proven total and equal to its
-specification, with every position inside the buffer.
+**Header fields.** `parse_field` (one line) and `parse_block` (lines until
+the empty line, at most 100 fields and 16 KiB) are proven total and equal to
+their specification, with every position inside the buffer.
 
 This table is the heart of the project. It is updated with every module,
 and a row only says "proven" once `bazel build` has checked the proof.
@@ -43,7 +44,7 @@ and a row only says "proven" once `bazel build` has checked the proof.
 | Module | Status | Proven | Only tested | Assumed |
 |---|---|---|---|---|
 | `request_line` | line parsed, 4 contracts (the 4th without the limit) | `parse_request_line`: total, equal to the spec, positions in bounds, a decided answer never changes, a partial line can be finished; `path_len` equal to the spec | 38 tests: 72 hand-written inputs, 205 corpus files, 4,240 prefixes | Rattle front end, x86-64 Linux model, the spec |
-| `headers` | one field line parsed (milestone 2 started) | `parse_field`, `parse_name`, `ows_len`, `parse_value`: total, equal to the spec, positions in bounds | 7 tests (36 inputs) | Rattle front end, x86-64 Linux model, the spec |
+| `headers` | field lines and the block parsed (milestone 2 in progress) | `parse_field` and `parse_block`: total, equal to the spec (limits included), positions in bounds | 12 tests (58 inputs) | Rattle front end, x86-64 Linux model, the spec |
 
 Target guarantees for `request_line` (milestone 1): memory safety,
 termination, no panic, and agreement with the specification. They are goals,
@@ -60,7 +61,7 @@ Milestone 1 (`v0.1.0`) is done: an in-memory HTTP/1.1 request-line parser,
 proven total and equal to its specification, with the four contracts of the
 roadmap (the fourth without the 8 KiB limit, see
 [docs/spec-request-line.md](docs/spec-request-line.md)). Milestone 2, headers,
-has started: one field line is proven (see
+has started: field lines and the header block are proven (see
 [docs/spec-headers.md](docs/spec-headers.md)). There is no networking, and there will be none before phase 5.
 See [ROADMAP.md](ROADMAP.md).
 

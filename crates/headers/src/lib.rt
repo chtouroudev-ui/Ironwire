@@ -169,3 +169,117 @@ pub fn parse_field(buf: &[u8]) -> Field
         Value::Invalid => Field::Invalid(FieldError::BadValue),
     }
 }
+
+/// Whether a buffer starts with CRLF.
+#[derive(Copy, Clone, Drop)]
+pub enum End {
+    Found,
+    /// The buffer is empty, or is a single CR.
+    NeedMore,
+    Other,
+}
+
+/// Whether `buf` starts with the CRLF of the empty line that ends a block.
+#[total]
+pub fn crlf_start(buf: &[u8]) -> End
+    ensures { result ≡ specs.crlf_start buf.now }
+    ensures in_bounds { result ≡ types.End.Found → 2 ≤ length buf.now }
+{
+    if buf.len() == 0 {
+        return End::NeedMore;
+    }
+    if buf[0] != b'\r' {
+        return End::Other;
+    }
+    if buf.len() == 1 {
+        return End::NeedMore;
+    }
+    if buf[1] == b'\n' {
+        End::Found
+    } else {
+        End::Other
+    }
+}
+
+/// The most fields a block may hold.
+pub const MAX_FIELDS: usize = 100;
+
+/// The longest block accepted, empty line included.
+pub const MAX_BLOCK: usize = 16384;
+
+/// Why a header block is invalid.
+#[derive(Copy, Clone, Drop)]
+pub enum BlockError {
+    /// A field line is invalid: `parse_field` at its start says why.
+    BadField,
+    /// More than `MAX_FIELDS` fields.
+    TooMany,
+    /// More than `MAX_BLOCK` bytes.
+    TooLong,
+}
+
+/// What the start of a buffer says about a header block.
+#[derive(Copy, Clone, Drop)]
+pub enum Block {
+    /// `Complete(n, e)`: `n` field lines, then the empty line; the block is
+    /// `buf[..e]`. `parse_field` from the start, then from the end of each
+    /// line, gives the fields.
+    Complete(usize, usize),
+    /// More bytes are needed.
+    Partial,
+    /// No more bytes can make this a valid block.
+    Invalid(BlockError),
+}
+
+/// Reads a header block at the start of `buf`, with no size limit.
+#[total]
+pub fn parse_block_unlimited(buf: &[u8]) -> Block
+    ensures { result ≡ specs.parse_block_unlimited buf.now }
+    ensures in_bounds { (n e : ℕ) → result ≡ types.Block.Complete n e → (n ≤ 100) × (e ≤ length buf.now) }
+{
+    let mut left = MAX_FIELDS;
+    let mut n = 0;
+    let mut pos = 0;
+    while left > 0 {
+        let rest = &buf[pos..];
+        match crlf_start(rest) {
+            End::Found => return Block::Complete(n, pos + 2),
+            End::NeedMore => return Block::Partial,
+            End::Other => {}
+        }
+        match parse_field(rest) {
+            Field::Complete(_, _, _, e) => {
+                pos += e;
+                n += 1;
+                left -= 1;
+            }
+            Field::Partial => return Block::Partial,
+            Field::Invalid(_) => return Block::Invalid(BlockError::BadField),
+        }
+    }
+    match crlf_start(&buf[pos..]) {
+        End::Found => Block::Complete(n, pos + 2),
+        End::NeedMore => Block::Partial,
+        End::Other => Block::Invalid(BlockError::TooMany),
+    }
+}
+
+/// Reads a header block at the start of `buf`. A block longer than
+/// `MAX_BLOCK` bytes is `Invalid(TooLong)`.
+#[total]
+pub fn parse_block(buf: &[u8]) -> Block
+    ensures { result ≡ specs.parse_block buf.now }
+    ensures in_bounds { (n e : ℕ) → result ≡ types.Block.Complete n e → (n ≤ 100) × (e ≤ length buf.now) }
+{
+    let limited = if buf.len() > MAX_BLOCK { &buf[..MAX_BLOCK] } else { buf };
+    match parse_block_unlimited(limited) {
+        Block::Partial => {
+            if buf.len() >= MAX_BLOCK {
+                Block::Invalid(BlockError::TooLong)
+            } else {
+                Block::Partial
+            }
+        }
+        other => other,
+    }
+}
