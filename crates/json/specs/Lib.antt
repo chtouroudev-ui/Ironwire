@@ -12,7 +12,7 @@
 -- A number may end in states 2, 3, 5 and 8.
 
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use Bool, List, [], cond, eqb, leb, ltb, ℕ, ◌&&◌, ◌||◌, ◌∷◌
+from RattleGenerated.Prelude use Bool, List, [], cond, drop, eqb, false, leb, length, ltb, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌
 from Rattle.json.types use Number, Str
 
 abbrev pub is_digit : ℕ → Bool
@@ -99,3 +99,112 @@ string_from st i (c ∷ cs) =
 
 abbrev pub string : List ℕ → Str
 string buf = string_from 0 0 buf
+
+-- A whole document (RFC 8259, section 2): one value, with white space
+-- around it, nested at most `max_depth` deep. The machine reads a token
+-- (a structural byte, white space, or a whole string, number or literal)
+-- at each turn. The states:
+--   0 expecting a value, 1 expecting a value or "]" (just after "["),
+--   2 expecting a key or "}" (just after "{"), 3 expecting a key (after a
+--   comma in an object), 4 expecting ":", 5 after a value.
+-- `d` is the depth, and `s` the open containers as bits, the innermost
+-- last: 1 for an object, 0 for an array.
+
+abbrev pub max_depth : ℕ
+max_depth = 32
+
+abbrev pub is_ws : ℕ → Bool
+is_ws c = eqb c 32 || eqb c 9 || eqb c 10 || eqb c 13
+
+abbrev pub starts : List ℕ → List ℕ → Bool
+starts [] r = true
+starts (p ∷ ps) [] = false
+starts (p ∷ ps) (c ∷ cs) = eqb p c && starts ps cs
+
+abbrev pub lit_len : List ℕ → ℕ
+lit_len r =
+  cond (starts (116 ∷ 114 ∷ 117 ∷ 101 ∷ []) r) 4          -- true
+  (cond (starts (102 ∷ 97 ∷ 108 ∷ 115 ∷ 101 ∷ []) r) 5   -- false
+  (cond (starts (110 ∷ 117 ∷ 108 ∷ 108 ∷ []) r) 4 0))     -- null
+
+abbrev pub str_len : List ℕ → ℕ
+str_len r = elim (string r) [
+  | Str.Complete n ↦ n
+  | Str.Invalid ↦ 0 ]
+
+abbrev pub num_len : List ℕ → ℕ
+num_len r = elim (number r) [
+  | Number.Complete n ↦ n
+  | Number.Invalid ↦ 0 ]
+
+-- The length of the scalar value that starts `r` (a string, a number or a
+-- literal), whose first byte is `c`; 0 if there is none.
+abbrev pub scalar_len : ℕ → List ℕ → ℕ
+scalar_len c r = cond (eqb c 34) (str_len r) (cond (eqb c 45 || is_digit c) (num_len r) (lit_len r))
+
+-- How many bytes the next token takes; 0 if it is not allowed here.
+abbrev pub adv : ℕ → ℕ → ℕ → ℕ → List ℕ → ℕ
+adv st d s c r =
+  cond (is_ws c) 1
+  (cond (eqb st 0 || eqb st 1)
+    (cond (eqb st 1 && eqb c 93 && ltb 0 d) 1
+    (cond (eqb c 91 || eqb c 123) (cond (ltb d max_depth) 1 0)
+    (scalar_len c r)))
+  (cond (eqb st 2 || eqb st 3)
+    (cond (eqb st 2 && eqb c 125 && ltb 0 d) 1
+    (cond (eqb c 34) (str_len r) 0))
+  (cond (eqb st 4) (cond (eqb c 58) 1 0)
+  (cond (eqb st 5)
+    (cond (eqb d 0) 0
+    (cond (eqb c 44) 1
+    (cond (eqb c 93) (cond (eqb (s % 2) 0) 1 0)
+    (cond (eqb c 125) (cond (eqb (s % 2) 1) 1 0) 0))))
+  0))))
+
+-- The state after the token. (When `adv` is 0 the machine stops, and
+-- these are not used.)
+abbrev pub nst : ℕ → ℕ → ℕ → ℕ
+nst st s c =
+  cond (is_ws c) st
+  (cond (eqb st 0 || eqb st 1)
+    (cond (eqb st 1 && eqb c 93) 5 (cond (eqb c 91) 1 (cond (eqb c 123) 2 5)))
+  (cond (eqb st 2 || eqb st 3) (cond (eqb st 2 && eqb c 125) 5 4)
+  (cond (eqb st 4) 0
+  (cond (eqb c 44) (cond (eqb (s % 2) 1) 3 0) 5))))
+
+-- Whether the token opens a container, or closes one.
+abbrev pub opens : ℕ → ℕ → Bool
+opens st c = (eqb st 0 || eqb st 1) && (eqb c 91 || eqb c 123)
+
+abbrev pub closes : ℕ → ℕ → Bool
+closes st c =
+  (eqb st 1 && eqb c 93) || (eqb st 2 && eqb c 125) || (eqb st 5 && (eqb c 93 || eqb c 125))
+
+abbrev pub nd : ℕ → ℕ → ℕ → ℕ
+nd st d c =
+  cond (is_ws c) d
+  (cond (opens st c) (cond (ltb d max_depth) (d + 1) d)
+  (cond (closes st c) (cond (ltb 0 d) (d - 1) 0) d))
+
+-- The stack keeps 31 bits before a push, which is all it can hold below
+-- the depth limit.
+abbrev pub ns : ℕ → ℕ → ℕ → ℕ
+ns st s c =
+  cond (is_ws c) s
+  (cond (opens st c) (cond (eqb c 123) (s % 2147483648 * 2 + 1) (s % 2147483648 * 2))
+  (cond (closes st c) (s / 2) s))
+
+-- The first byte, or 0 for none.
+abbrev pub head : List ℕ → ℕ
+head [] = 0
+head (c ∷ _) = c
+
+abbrev pub doc_go : ℕ → ℕ → ℕ → ℕ → List ℕ → Bool
+doc_go zero st d s r = false
+doc_go (suc f) st d s r =
+  cond (eqb (length r) 0) (eqb st 5 && eqb d 0)
+    (cond (eqb (adv st d s (head r) r) 0) false
+      (doc_go f (nst st s (head r)) (nd st d (head r)) (ns st s (head r)) (drop (adv st d s (head r) r) r)))
+
+abbrev pub valid : List ℕ → Bool
+valid buf = doc_go (suc (length buf)) 0 0 0 buf

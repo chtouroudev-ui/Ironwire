@@ -1,9 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.json.crate.given use number-given, string-given
+from Rattle.json.crate.given use number-given, string-given, starts-given, valid-given
 use Rattle.json.specs as specs
-from RattleGenerated.Prelude use length, ℕ, ◌+◌, ◌≡◌
+from RattleGenerated.Prelude use drop, length, ℕ, ◌+◌, ◌≡◌, ◌≤◌
 
 -- The machine has read `i` bytes and is in state `st`.
 abbrev pub number {𝓁} : number-given {𝓁, _}
@@ -18,4 +18,22 @@ string = record {
   loop-b = λ now.
     (specs.string_from now.st now.i now.b-iterator ≡ specs.string now.buf.now)
     × (now.i + length now.b-iterator ≡ length now.buf.now);
+}
+
+-- The first `i` bytes of `p` are the first `i` of `r`.
+abbrev pub starts {𝓁} : starts-given {𝓁, _}
+starts = record {
+  loop-b = λ now.
+    (specs.starts now.b-iterator (drop now.i now.r.now) ≡ specs.starts now.p.now now.r.now)
+    × (now.i + length now.b-iterator ≡ length now.p.now)
+    × (length now.p.now ≤ length now.r.now);
+}
+
+-- The machine is in state (st, d, s) after the first `pos` bytes.
+abbrev pub valid {𝓁} : valid-given {𝓁, _}
+valid = record {
+  loop-fuel = λ now.
+    (specs.doc_go now.fuel now.st now.d now.s (drop now.pos now.buf.now) ≡ specs.valid now.buf.now)
+    × (now.pos ≤ length now.buf.now);
+  loop-fuel-measure = λ now. now.fuel;
 }

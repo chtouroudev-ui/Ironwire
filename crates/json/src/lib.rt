@@ -207,3 +207,244 @@ pub fn string(buf: &[u8]) -> Str
     }
     Str::Invalid
 }
+
+/// The deepest nesting `valid` accepts.
+pub const MAX_DEPTH: usize = 32;
+
+/// Whether `c` is JSON white space.
+#[total]
+pub fn is_ws(c: u8) -> bool
+    ensures { result ≡ specs.is_ws c }
+{
+    c == b' ' || c == b'\t' || c == b'\n' || c == b'\r'
+}
+
+/// Whether `r` starts with `p`.
+#[total]
+pub fn starts(p: &[u8], r: &[u8]) -> bool
+    ensures { result ≡ specs.starts p.now r.now }
+{
+    if r.len() < p.len() {
+        return false;
+    }
+    let mut i = 0;
+    for &b in p {
+        if r[i] != b {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The length of `true`, `false` or `null` at the start of `r`, or 0.
+#[total]
+pub fn lit_len(r: &[u8]) -> usize
+    ensures { result ≡ specs.lit_len r.now }
+    ensures within { result ≤ length r.now }
+{
+    if starts(b"true", r) {
+        4
+    } else if starts(b"false", r) {
+        5
+    } else if starts(b"null", r) {
+        4
+    } else {
+        0
+    }
+}
+
+/// The length of the string at the start of `r`, or 0.
+#[total]
+pub fn str_len(r: &[u8]) -> usize
+    ensures { result ≡ specs.str_len r.now }
+    ensures within { result ≤ length r.now }
+{
+    match string(r) {
+        Str::Complete(n) => n,
+        Str::Invalid => 0,
+    }
+}
+
+/// The length of the number at the start of `r`, or 0.
+#[total]
+pub fn num_len(r: &[u8]) -> usize
+    ensures { result ≡ specs.num_len r.now }
+    ensures within { result ≤ length r.now }
+{
+    match number(r) {
+        Number::Complete(n) => n,
+        Number::Invalid => 0,
+    }
+}
+
+/// The length of the scalar value at the start of `r`, whose first byte
+/// is `c`, or 0.
+#[total]
+pub fn scalar_len(c: u8, r: &[u8]) -> usize
+    ensures { result ≡ specs.scalar_len c r.now }
+    ensures within { result ≤ length r.now }
+{
+    if c == b'"' {
+        str_len(r)
+    } else if c == b'-' || is_digit(c) {
+        num_len(r)
+    } else {
+        lit_len(r)
+    }
+}
+
+/// How many bytes the next token takes, in state `st` at depth `d` with
+/// the stack `s`; 0 if it is not allowed there.
+#[total]
+pub fn adv(st: usize, d: usize, s: usize, c: u8, r: &[u8]) -> usize
+    requires { 0 < length r.now }
+    ensures { result ≡ specs.adv st d s c r.now }
+    ensures within { result ≤ length r.now }
+{
+    if is_ws(c) {
+        1
+    } else if st == 0 || st == 1 {
+        if st == 1 && c == b']' && d > 0 {
+            1
+        } else if c == b'[' || c == b'{' {
+            if d < MAX_DEPTH { 1 } else { 0 }
+        } else {
+            scalar_len(c, r)
+        }
+    } else if st == 2 || st == 3 {
+        if st == 2 && c == b'}' && d > 0 {
+            1
+        } else if c == b'"' {
+            str_len(r)
+        } else {
+            0
+        }
+    } else if st == 4 {
+        if c == b':' { 1 } else { 0 }
+    } else if st == 5 {
+        if d == 0 {
+            0
+        } else if c == b',' {
+            1
+        } else if c == b']' {
+            if s % 2 == 0 { 1 } else { 0 }
+        } else if c == b'}' {
+            if s % 2 == 1 { 1 } else { 0 }
+        } else {
+            0
+        }
+    } else {
+        0
+    }
+}
+
+/// The first byte of `r`, or 0 if there is none.
+#[total]
+pub fn head(r: &[u8]) -> u8
+    ensures { result ≡ specs.head r.now }
+{
+    if r.len() == 0 {
+        return 0;
+    }
+    r[0]
+}
+
+/// The state after the token.
+#[total]
+pub fn nst(st: usize, s: usize, c: u8) -> usize
+    ensures { result ≡ specs.nst st s c }
+{
+    if is_ws(c) {
+        st
+    } else if st == 0 || st == 1 {
+        if st == 1 && c == b']' { 5 } else if c == b'[' { 1 } else if c == b'{' { 2 } else { 5 }
+    } else if st == 2 || st == 3 {
+        if st == 2 && c == b'}' { 5 } else { 4 }
+    } else if st == 4 {
+        0
+    } else if c == b',' {
+        if s % 2 == 1 { 3 } else { 0 }
+    } else {
+        5
+    }
+}
+
+#[total]
+pub fn opens(st: usize, c: u8) -> bool
+    ensures { result ≡ specs.opens st c }
+{
+    (st == 0 || st == 1) && (c == b'[' || c == b'{')
+}
+
+#[total]
+pub fn closes(st: usize, c: u8) -> bool
+    ensures { result ≡ specs.closes st c }
+{
+    (st == 1 && c == b']') || (st == 2 && c == b'}') || (st == 5 && (c == b']' || c == b'}'))
+}
+
+/// The depth after the token.
+#[total]
+pub fn nd(st: usize, d: usize, c: u8) -> usize
+    ensures { result ≡ specs.nd st d c }
+{
+    if is_ws(c) {
+        d
+    } else if opens(st, c) {
+        if d < MAX_DEPTH { d + 1 } else { d }
+    } else if closes(st, c) {
+        if d > 0 { d - 1 } else { 0 }
+    } else {
+        d
+    }
+}
+
+/// The stack after the token.
+#[total]
+pub fn ns(st: usize, s: usize, c: u8) -> usize
+    ensures { result ≡ specs.ns st s c }
+{
+    if is_ws(c) {
+        s
+    } else if opens(st, c) {
+        if c == b'{' { s % 2147483648 * 2 + 1 } else { s % 2147483648 * 2 }
+    } else if closes(st, c) {
+        s / 2
+    } else {
+        s
+    }
+}
+
+/// Whether `buf` is exactly one JSON value (RFC 8259), with white space
+/// around it, nested at most `MAX_DEPTH` deep.
+#[total]
+pub fn valid(buf: &[u8]) -> bool
+    ensures { result ≡ specs.valid buf.now }
+{
+    let mut st = 0;
+    let mut d = 0;
+    let mut s = 0;
+    let mut pos = 0;
+    let mut fuel = buf.len() + 1;
+    while fuel > 0 {
+        let r = &buf[pos..];
+        if r.len() == 0 {
+            return st == 5 && d == 0;
+        }
+        let c = head(r);
+        let a = adv(st, d, s, c, r);
+        if a == 0 {
+            return false;
+        }
+        let st2 = nst(st, s, c);
+        let d2 = nd(st, d, c);
+        let s2 = ns(st, s, c);
+        st = st2;
+        d = d2;
+        s = s2;
+        pos += a;
+        fuel -= 1;
+    }
+    false
+}
