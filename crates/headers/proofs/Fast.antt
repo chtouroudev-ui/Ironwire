@@ -1,0 +1,103 @@
+-- The laws behind the fast path of the value parser: skipping a run of
+-- field-vchars leaves the spec where it would be after reading them one by
+-- one, and the 16 comparisons of a group find where such a run stops.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Some, [], cond, drop, eqb, false, length, ltb, take, true, ℕ, ◌||◌, ◌+◌, ◌<◌, ◌≤◌, ◌∷◌, ◌≡◌, refl
+from native.List use drop-nil, replicate
+from std.List use zip_with
+from Rattle.core.specs.Numbers.Simd use any, either, leading_unset
+from Rattle.headers.specs use is_field_vchar, parse_value, scan_value, vchar_run
+
+pub vchar_run-le : (buf : List ℕ) → vchar_run buf ≤ length buf
+vchar_run-le [] = omega
+vchar_run-le (c ∷ cs) = step (is_field_vchar c) refl (vchar_run-le cs)
+  where
+    step : (b : Bool) → is_field_vchar c ≡ b → vchar_run cs ≤ length cs → vchar_run (c ∷ cs) ≤ length (c ∷ cs)
+    step true e ih = rw e (omega ih)
+    step false e ih = rw e omega
+
+skip-from : (i : ℕ) (buf : List ℕ)
+  → scan_value (i + vchar_run buf) (i + vchar_run buf) false (drop (vchar_run buf) buf) ≡ scan_value i i false buf
+skip-from i [] = grind
+skip-from i (c ∷ cs) = step (is_field_vchar c) refl (skip-from (suc i) cs)
+  where
+    step : (b : Bool) → is_field_vchar c ≡ b
+      → scan_value (suc i + vchar_run cs) (suc i + vchar_run cs) false (drop (vchar_run cs) cs) ≡ scan_value (suc i) (suc i) false cs
+      → scan_value (i + vchar_run (c ∷ cs)) (i + vchar_run (c ∷ cs)) false (drop (vchar_run (c ∷ cs)) (c ∷ cs))
+          ≡ scan_value i i false (c ∷ cs)
+    step true e ih = let a : i + suc (vchar_run cs) ≡ suc i + vchar_run cs = omega in rw (e, a) ih
+    step false e ih = let a : i + 0 ≡ i = omega in rw (e, a, e) refl
+
+-- The value parser may start after the run.
+pub skip-start : (buf : List ℕ)
+  → scan_value (vchar_run buf) (vchar_run buf) false (drop (vchar_run buf) buf) ≡ parse_value buf
+skip-start buf = let a : 0 + vchar_run buf ≡ vchar_run buf = omega in rw a at (skip-from 0 buf)
+
+-- A byte is not a field-vchar exactly when it is below 33 or is 127.
+abbrev bad : ℕ → Bool
+bad c = ltb c 33 || eqb c 127
+
+vchar-not-bad : (c : ℕ) → is_field_vchar c ≡ true → bad c ≡ false
+vchar-not-bad c h = grind h
+
+not-vchar-bad : (c : ℕ) → is_field_vchar c ≡ false → bad c ≡ true
+not-vchar-bad c h = grind h
+
+-- The lanes of the mask, for the first `k` bytes.
+abbrev lanes : ℕ → List ℕ → List Bool
+lanes k ys = zip_with either (zip_with ltb (take k ys) (replicate k 33)) (zip_with eqb (take k ys) (replicate k 127))
+
+lanes-zero : (ys : List ℕ) → lanes zero ys ≡ []
+unfolding replicate zip_with
+lanes-zero ys = refl
+
+lanes-suc : (k y : ℕ) (ys : List ℕ) → lanes (suc k) (y ∷ ys) ≡ bad y ∷ lanes k ys
+unfolding replicate zip_with
+lanes-suc k y ys = refl
+
+some-at : (k : ℕ) (ys : List ℕ) → k ≤ length ys → any (lanes k ys) ≡ true → leading_unset (lanes k ys) ≡ vchar_run ys
+some-at zero ys h a = absurd (cc (rw (lanes-zero ys) at a))
+some-at (suc k) [] h a = absurd (omega h)
+some-at (suc k) (y ∷ ys) h a = step (is_field_vchar y) refl (some-at k ys (omega h))
+  where
+    step : (b : Bool) → is_field_vchar y ≡ b
+      → (any (lanes k ys) ≡ true → leading_unset (lanes k ys) ≡ vchar_run ys)
+      → leading_unset (lanes (suc k) (y ∷ ys)) ≡ vchar_run (y ∷ ys)
+    step true e ih =
+      let n = vchar-not-bad y e in
+      rw (lanes-suc k y ys, n, e, ih (rw (lanes-suc k y ys, n) at a)) refl
+    step false e ih = rw (lanes-suc k y ys, not-vchar-bad y e, e) refl
+
+none-at : (k : ℕ) (ys : List ℕ) → k ≤ length ys → any (lanes k ys) ≡ false → vchar_run ys ≡ k + vchar_run (drop k ys)
+none-at zero ys h a = omega
+none-at (suc k) [] h a = absurd (omega h)
+none-at (suc k) (y ∷ ys) h a = step (is_field_vchar y) refl (none-at k ys (omega h))
+  where
+    step : (b : Bool) → is_field_vchar y ≡ b
+      → (any (lanes k ys) ≡ false → vchar_run ys ≡ k + vchar_run (drop k ys))
+      → vchar_run (y ∷ ys) ≡ suc k + vchar_run (drop (suc k) (y ∷ ys))
+    step true e ih =
+      let n = vchar-not-bad y e in
+      rw e (omega (ih (rw (lanes-suc k y ys, n) at a)))
+    step false e ih = absurd (cc (rw (lanes-suc k y ys, not-vchar-bad y e) at a))
+
+-- What `first_set` says about a group of 16 bytes.
+pub group-some : (ys : List ℕ) (k : ℕ) → 16 ≤ length ys
+  → cond (any (lanes 16 ys)) (Some (leading_unset (lanes 16 ys))) None ≡ Some k
+  → k ≡ vchar_run ys
+group-some ys k h e = step (any (lanes 16 ys)) refl
+  where
+    step : (b : Bool) → any (lanes 16 ys) ≡ b → k ≡ vchar_run ys
+    step true a = grind (some-at 16 ys h a, rw a at e)
+    step false a = absurd (cc (rw a at e))
+
+pub group-none : (ys : List ℕ) → 16 ≤ length ys
+  → cond (any (lanes 16 ys)) (Some (leading_unset (lanes 16 ys))) None ≡ None
+  → vchar_run ys ≡ 16 + vchar_run (drop 16 ys)
+group-none ys h e = step (any (lanes 16 ys)) refl
+  where
+    step : (b : Bool) → any (lanes 16 ys) ≡ b → vchar_run ys ≡ 16 + vchar_run (drop 16 ys)
+    step true a = absurd (cc (rw a at e))
+    step false a = none-at 16 ys h a

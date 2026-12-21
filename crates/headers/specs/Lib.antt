@@ -45,6 +45,12 @@ ows_len (c ∷ rest) = cond (is_ows c) (suc (ows_len rest)) 0
 abbrev pub is_field_vchar : ℕ → Bool
 is_field_vchar c = (leb 33 c && leb c 126) || leb 128 c
 
+-- The number of field-vchars at the start of a buffer. The value parser
+-- skips them 16 at a time before it reads byte by byte.
+abbrev pub vchar_run : List ℕ → ℕ
+vchar_run [] = 0
+vchar_run (c ∷ rest) = cond (is_field_vchar c) (suc (vchar_run rest)) 0
+
 -- The value, after the OWS that follows ":", up to and including CRLF.
 -- `i` counts the bytes read, `last` is the end of the last field-vchar (so
 -- trailing OWS is not part of the value), and `cr` says that the byte before

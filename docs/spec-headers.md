@@ -24,6 +24,11 @@ It is built from three proven pieces:
 - `ows_len`: the spaces and tabs after the `:`.
 - `parse_value`: the value and its CRLF. The value ends at its last visible
   byte, so the spaces and tabs before the CRLF are not part of it.
+- `vchar_run`: how many field-vchars start a buffer. `parse_value` first
+  skips them, 16 bytes at a time (`Simd<u8, 16>`: a byte below 33 or equal
+  to 127 stops the run), then reads the rest byte by byte. The proof
+  (`proofs/Fast.antt`) shows that skipping the run leaves the spec exactly
+  where reading those bytes one at a time would, so the answer is the same.
 
 ### Choices
 

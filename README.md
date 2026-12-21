@@ -82,7 +82,8 @@ requests with no wrong answer, and kept answering after abusive clients
 (see [docs/benchmarks.md](docs/benchmarks.md)). Earlier milestones: the
 router (`v0.4.0`), the request body with no ambiguous request accepted
 (`v0.3.0`), the request head (`v0.2.0`) and the request line (`v0.1.0`).
-Next is phase 6: an event loop, SIMD in the parsers, and the write-up of
+Phase 6 is under way: the server has an `epoll` mode, and the header
+parser skips values with SIMD. Next are a faster router and the write-up of
 the three research questions. See [ROADMAP.md](ROADMAP.md).
 
 ## Repository layout
@@ -106,9 +107,11 @@ Step-by-step instructions are in [docs/setup.md](docs/setup.md).
 ## Benchmarks
 
 On whole request heads (line and headers), the same work for both, the
-proven Rattle parser takes about 166 ns per head and Rust's
-[httparse](https://github.com/seanmonstar/httparse) about 159 ns: **Rattle is
-about 4% slower**, with no SIMD yet. On request lines alone the Rattle
+proven Rattle parser takes about 74 ns per head and Rust's
+[httparse](https://github.com/seanmonstar/httparse) about 158 ns: **the
+proven parser is about twice as fast**, since it skips header values 16
+bytes at a time with SIMD, a step that is proven too. (Before SIMD it was
+about 4% slower.) On request lines alone the Rattle
 parser is faster, but httparse does more work there, so that comparison
 says little. Method, raw numbers and every caveat:
 [docs/benchmarks.md](docs/benchmarks.md). On chunked bodies, the proven
