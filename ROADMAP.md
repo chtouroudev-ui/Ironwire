@@ -176,3 +176,17 @@ Done on 2026-12-21: the gate of phase 5 is met.
 Not done, for phase 6: an event loop on `epoll` instead of a thread per
 connection, a cap on connections, reading the `Connection` field, and a
 comparison with another server.
+
+## Phase 6: optimisation and concurrency (in progress)
+
+**Steps**, each deliverable and checkable on its own:
+
+1. An event loop for the server on `epoll`, with a cap on connections.
+   (Done: `server ADDRESS epoll WORKERS`; close to the thread mode in
+   throughput, 4 threads instead of 512, worst latency ten times lower.)
+2. Faster proven parsers: find out what Rattle offers for SIMD or word-at-a-
+   time scanning, and use it where the proofs can follow (header values
+   first, where httparse gains most).
+3. A proven route tree, or a table compiled once, so that routing does not
+   read every line.
+4. The public write-up of the three research questions.

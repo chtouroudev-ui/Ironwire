@@ -19,15 +19,19 @@ is not.
 
 ## Behaviour
 
-- One thread per connection, keep-alive, pipelined requests (the bytes
-  after `end` are kept for the next request).
+- Two modes. `threads` (the default): one thread per connection, with 10 s
+  read and write time limits. `epoll WORKERS` (`src/events.rt`): WORKERS
+  event loops on nonblocking sockets, at most 4,096 connections each, idle
+  connections closed after 10 s.
+- Keep-alive, pipelined requests (the bytes after `end` are kept for the
+  next request).
 - A request (head and body) may take at most 64 KiB; a larger one gets 413
   and the connection closes. The head limits are the proven ones (8 KiB
   line, 100 fields, 16 KiB of fields).
 - An invalid request (including every ambiguous framing) gets 400 and the
   connection closes, after the server stops writing and drains what the
   client still sends, so that the client can read the 400.
-- 10 s read and write time limits. HTTP/1.0 requests are answered with
+- HTTP/1.0 requests are answered with
   `Connection: close`; the `Connection` field itself is not read yet.
 
 ## Demo routes
@@ -41,6 +45,7 @@ is not.
 ## Run it
 
     bazel run -c opt //server -- 127.0.0.1:8080
+    bazel run -c opt //server -- 127.0.0.1:8080 epoll 4
     curl -i http://127.0.0.1:8080/users/42
     curl -i -X POST -H 'Transfer-Encoding: chunked' --data-binary hello http://127.0.0.1:8080/echo
 
@@ -48,8 +53,10 @@ is not.
 
 ## Known limits
 
-- One thread per connection: many slow clients (slowloris) can hold many
-  threads for up to 10 s each. There is no cap on connections.
+- In `threads` mode, many slow clients (slowloris) can hold many threads
+  for up to 10 s each, with no cap. The `epoll` mode caps connections and
+  costs no thread per connection, but a slow client still holds a 64 KiB
+  buffer until it is idle for 10 s.
 - No TLS, no `Connection: close` from the client, no `Expect: 100-continue`,
   no response streaming. This is a demo of the proven parts, not a
   production server.
