@@ -54,3 +54,65 @@ fn says_which_part_is_invalid() {
     check(bad_headers(b"GET / HTTP/1.1\r\nHost: a\r\n b\r\n\r\n"));
     check(bad_headers(b"GET / HTTP/1.1\r\n\n"));
 }
+
+fn request(buf: &[u8], e: usize, end: usize) -> bool {
+    match parse_request(buf) {
+        Request::Complete(e2, _, end2) => e2 == e && end2 == end,
+        _ => false,
+    }
+}
+
+fn request_partial(buf: &[u8]) -> bool {
+    matches!(parse_request(buf), Request::Partial)
+}
+
+fn bad_framing(buf: &[u8]) -> bool {
+    matches!(parse_request(buf), Request::Invalid(RequestError::BadFraming))
+}
+
+#[test]
+fn reads_whole_requests() {
+    check(request(b"GET / HTTP/1.1\r\nHost: a\r\n\r\n", 27, 27));
+    check(request(b"GET / HTTP/1.1\r\nHost: a\r\n\r\nGET /next HTTP/1.1\r\n\r\n", 27, 27));
+    check(request(b"POST /x HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello", 39, 44));
+    check(request(b"POST /x HTTP/1.1\r\nContent-Length: 5\r\n\r\nhelloGET / HTTP/1.1\r\n", 39, 44));
+    check(request(b"POST /x HTTP/1.1\r\nContent-Length: 0\r\n\r\n", 39, 39));
+    check(request(
+        b"POST /x HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+        48, 63,
+    ));
+    check(request(b"POST /x HTTP/1.0\r\nContent-Length: 2\r\n\r\nhi", 39, 41));
+    check(matches!(
+        parse_request(b"POST /x HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n"),
+        Request::Complete(_, Kind::Chunks(5), _)
+    ));
+    check(matches!(
+        parse_request(b"POST /x HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello"),
+        Request::Complete(_, Kind::Fixed(5), _)
+    ));
+}
+
+#[test]
+fn waits_for_the_body() {
+    check(request_partial(b"POST /x HTTP/1.1\r\nContent-Length: 5\r\n\r\n"));
+    check(request_partial(b"POST /x HTTP/1.1\r\nContent-Length: 5\r\n\r\nhell"));
+    check(request_partial(b"POST /x HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n"));
+    check(request_partial(b"POST /x HTTP/1.1\r\nContent-Length: 999999999999999999\r\n\r\nx"));
+}
+
+#[test]
+fn rejects_smuggling_attempts() {
+    check(bad_framing(b"POST /x HTTP/1.1\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"));
+    check(bad_framing(b"POST /x HTTP/1.1\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n0\r\n\r\n"));
+    check(bad_framing(b"POST /x HTTP/1.1\r\nContent-Length: 5\r\nContent-Length: 50\r\n\r\nhello"));
+    check(bad_framing(b"POST /x HTTP/1.1\r\nTransfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n"));
+    check(bad_framing(b"POST /x HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"));
+    check(matches!(
+        parse_request(b"POST /x HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhelloXX0\r\n\r\n"),
+        Request::Invalid(RequestError::BadBody)
+    ));
+    check(matches!(
+        parse_request(b"GET / HTTP/1.1\r\nHost : a\r\n\r\n"),
+        Request::Invalid(RequestError::BadHead(_))
+    ));
+}

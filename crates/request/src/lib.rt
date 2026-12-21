@@ -9,6 +9,7 @@ mod tests;
 #[cfg(test)]
 mod corpus;
 
+use body::{framing, parse_chunked, Body, Framing};
 use headers::{parse_block, Block, BlockError};
 use request_line::{parse_request_line, Line, Reason, Version};
 
@@ -58,5 +59,78 @@ pub fn parse_head(buf: &[u8]) -> Head
         Block::Complete(n, e) => Head::Complete(m, t, v, n, start + e),
         Block::Partial => Head::Partial,
         Block::Invalid(r) => Head::Invalid(HeadError::BadHeaders(r)),
+    }
+}
+
+/// How the body of a complete request is read.
+#[derive(Copy, Clone, Drop)]
+pub enum Kind {
+    /// No body.
+    Empty,
+    /// `Content-Length`: the body is these bytes as they are.
+    Fixed(usize),
+    /// `Transfer-Encoding: chunked`: the body holds this many bytes of data
+    /// in chunks; read them with `body::chunk_size`.
+    Chunks(usize),
+}
+
+/// Why a request is invalid.
+#[derive(Copy, Clone, Drop)]
+pub enum RequestError {
+    /// The head is invalid.
+    BadHead(HeadError),
+    /// No single, valid way to find the end of the body: two framing fields,
+    /// a bad length, a coding other than `chunked`, or `Transfer-Encoding`
+    /// in an HTTP/1.0 request.
+    BadFraming,
+    /// The chunked body is invalid.
+    BadBody,
+}
+
+/// What the start of a buffer says about a whole request.
+#[derive(Copy, Clone, Drop)]
+pub enum Request {
+    /// `Complete(e, k, end)`: the head is `buf[..e]` (`parse_head` gives
+    /// its parts), and the body is `buf[e..end]`, read as `k`. The next
+    /// request, if any, starts at `end`.
+    Complete(usize, Kind, usize),
+    /// More bytes are needed.
+    Partial,
+    /// No more bytes can make this a valid request.
+    Invalid(RequestError),
+}
+
+/// Reads a whole request, head and body, at the start of `buf`.
+#[total]
+pub fn parse_request(buf: &[u8]) -> Request
+    ensures { result ≡ specs.parse_request buf.now }
+    ensures in_bounds {
+        (e : ℕ) (k : _) (end : ℕ) → result ≡ types.Request.Complete e k end → (e ≤ end) × (end ≤ length buf.now)
+    }
+{
+    let (m, t, v, n, e) = match parse_head(buf) {
+        Head::Complete(m, t, v, n, e) => (m, t, v, n, e),
+        Head::Partial => return Request::Partial,
+        Head::Invalid(x) => return Request::Invalid(RequestError::BadHead(x)),
+    };
+    let block = &buf[m + t + 12..];
+    match framing(block, n) {
+        Framing::NoBody => Request::Complete(e, Kind::Empty, e),
+        Framing::Sized(k) => {
+            if k <= buf.len() - e {
+                Request::Complete(e, Kind::Fixed(k), e + k)
+            } else {
+                Request::Partial
+            }
+        }
+        Framing::Chunked => match v {
+            Version::Http10 => Request::Invalid(RequestError::BadFraming),
+            Version::Http11 => match parse_chunked(&buf[e..]) {
+                Body::Complete(total, b) => Request::Complete(e, Kind::Chunks(total), e + b),
+                Body::Partial => Request::Partial,
+                Body::Invalid => Request::Invalid(RequestError::BadBody),
+            },
+        },
+        Framing::Invalid => Request::Invalid(RequestError::BadFraming),
     }
 }

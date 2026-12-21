@@ -174,8 +174,29 @@ The spec reads at most `length buf + 1` chunks with a counter that goes down
 | `5;a=b\r\nhello…` | `Invalid` (extension) |
 | `0\r\nBad Trailer: x\r\n\r\n` | `Invalid` |
 
+## A whole request (done)
+
+`request::parse_request` reads a whole request: the head with
+`parse_head`, then the framing of its header block with `framing`, then the
+body:
+
+- `NoBody`: the request ends with the head;
+- `Sized(k)`: the next `k` bytes, once they are all there;
+- `Chunked`: `parse_chunked` on the bytes after the head, for HTTP/1.1
+  only. `Transfer-Encoding` in an HTTP/1.0 request is `Invalid(BadFraming)`,
+  as RFC 9112, section 6.1 says it must be treated as faulty.
+
+It returns `Complete(e, k, end)`: the head is `buf[..e]`, the body is
+`buf[e..end]` read as `k` (`Empty`, `Fixed(n)` or `Chunks(total)`), and the
+next request on the same connection starts at `end`. It is proven total,
+equal to `specs.parse_request`, and in bounds (`e ≤ end ≤ length buf`).
+Since the framing comes from `framing`, a body length is only ever taken
+from a request with exactly one framing field (see above).
+
+Errors say which part is wrong: `BadHead(reason)`, `BadFraming` or
+`BadBody`.
+
 ## Still to come
 
-- The framing of a whole request, with its version (HTTP/1.0 with
-  `Transfer-Encoding` is faulty), and a body reader that uses it.
+- "Once decided, always decided" for a whole request.
 - A corpus and a benchmark against httparse's chunked decoder.
