@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Measures parse_request_line. Unproven driver code: see bench/README.md.
+rattle_binary(
+    name = "bench",
+    o3 = True,
+    # Driver code, outside any proof (CONTRIBUTING.md, rule 4).
+    proved = False,
+    deps = [
+        "//crates/request_line",
+        "@rattle//library/std",
+    ],
+)

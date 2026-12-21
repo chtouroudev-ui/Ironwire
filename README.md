@@ -76,10 +76,12 @@ Step-by-step instructions are in [docs/setup.md](docs/setup.md).
 
 ## Benchmarks
 
-None yet. Results will be compared with Rust's
-[httparse](https://github.com/seanmonstar/httparse) on the same inputs and
-the same machine, with method and raw numbers in
-[docs/benchmarks.md](docs/benchmarks.md).
+First numbers, on a shared machine, against Rust's
+[httparse](https://github.com/seanmonstar/httparse) on the same 205 inputs:
+about 10 ns per request line for the proven Rattle parser and 14 ns for
+httparse. httparse also parses the header block, so this comparison favours
+Rattle; see [docs/benchmarks.md](docs/benchmarks.md) for the method, the raw
+numbers and every caveat. Run `scripts/bench.sh` to reproduce.
 
 ## Contributing
 

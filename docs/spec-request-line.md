@@ -303,4 +303,3 @@ and to be at most the target's length.
 ## Still to come
 
 - Optionally, the stricter limit described in contract 4 above.
-- The benchmark against httparse.
