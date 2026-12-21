@@ -7,3 +7,4 @@ Proven Rattle crates, one directory per building block; see
 - `headers/`: HTTP/1.1 header fields (milestone 2).
 - `request/`: a whole request: the head (milestone 2), then the body (milestone 3).
 - `body/`: the request body: its framing, with no ambiguous request accepted, and chunked bodies (milestone 3).
+- `router/`: picking a handler from the method and the path (phase 4, in progress).

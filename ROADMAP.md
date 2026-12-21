@@ -138,7 +138,7 @@ and the query, all on in-memory buffers.
 
 1. One route: a pattern such as `/users/:id/posts` against a path, segment
    by segment, where `:name` matches one non-empty segment. Proven total,
-   equal to the spec, with every parameter inside the path.
+   equal to the spec, with every parameter inside the path. (Done.)
 2. A route table: the first route whose method and pattern match wins, and
    a path that no route matches gets `NotFound` (or `MethodNotAllowed` when
    only the method differs). Proven equal to the spec.

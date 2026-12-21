@@ -1,0 +1,158 @@
+// Routing (phase 4): picking a handler from the method and the path.
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+/// Whether `buf` starts with the byte `b`.
+#[total]
+pub fn starts_with(buf: &[u8], b: u8) -> bool
+    ensures { result ≡ specs.starts_with buf.now b }
+    ensures not_empty { result ≡ true → 1 ≤ length buf.now }
+{
+    if buf.len() == 0 {
+        return false;
+    }
+    buf[0] == b
+}
+
+/// The length of the segment at the start of `buf`: the bytes before the
+/// first `/`, or all of them.
+#[total]
+pub fn seg_len(buf: &[u8]) -> usize
+    ensures { result ≡ specs.seg_len buf.now }
+    ensures in_bounds { result ≤ length buf.now }
+{
+    let mut i = 0;
+    for &b in buf {
+        if b == b'/' {
+            return i;
+        }
+        i += 1;
+    }
+    i
+}
+
+/// Whether `a` and `b` hold the same bytes.
+#[total]
+pub fn same(a: &[u8], b: &[u8]) -> bool
+    ensures { result ≡ specs.same a.now b.now }
+{
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    for &p in a {
+        if b[i] != p {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether a path matches a route's pattern.
+#[derive(Copy, Clone, Drop)]
+pub enum Route {
+    /// It matches, with this many parameters.
+    Match(usize),
+    /// It does not.
+    NoMatch,
+}
+
+/// Matches `path` against `pattern`, such as `/users/:id/posts`, one
+/// segment at a time. A pattern segment that starts with `:` is a
+/// parameter and matches any segment of the path that is not empty; any
+/// other segment has to be equal, byte for byte. Both start with `/`.
+#[total]
+pub fn match_route(pattern: &[u8], path: &[u8]) -> Route
+    ensures { result ≡ specs.match_route pattern.now path.now }
+    ensures counted { (n : ℕ) → result ≡ types.Route.Match n → n ≤ length pattern.now }
+{
+    let mut left = pattern.len() + 1;
+    let mut n = 0;
+    let mut i = 0;
+    let mut j = 0;
+    while left > 0 {
+        let p = &pattern[i..];
+        let q = &path[j..];
+        if p.len() == 0 {
+            if q.len() == 0 {
+                return Route::Match(n);
+            }
+            return Route::NoMatch;
+        }
+        if !(starts_with(p, b'/') && starts_with(q, b'/')) {
+            return Route::NoMatch;
+        }
+        let p1 = &p[1..];
+        let q1 = &q[1..];
+        let ps = seg_len(p1);
+        let qs = seg_len(q1);
+        if starts_with(p1, b':') {
+            if qs == 0 {
+                return Route::NoMatch;
+            }
+            n += 1;
+        } else if !same(&p1[..ps], &q1[..qs]) {
+            return Route::NoMatch;
+        }
+        i += 1 + ps;
+        j += 1 + qs;
+        left -= 1;
+    }
+    Route::NoMatch
+}
+
+/// Where a parameter is in the path.
+#[derive(Copy, Clone, Drop)]
+pub enum Param {
+    /// `At(s, v)`: the parameter is `path[s..s + v]`, never empty.
+    At(usize, usize),
+    /// There is no such parameter, or the path stopped matching before it.
+    Missing,
+}
+
+/// Finds parameter number `k` (from 0) of `path` under `pattern`. It does
+/// not look at the segments after that parameter, so call it once
+/// `match_route` gave `Match`.
+#[total]
+pub fn param(pattern: &[u8], path: &[u8], k: usize) -> Param
+    ensures { result ≡ specs.param pattern.now path.now k }
+    ensures in_bounds { (s v : ℕ) → result ≡ types.Param.At s v → (1 ≤ v) × (s + v ≤ length path.now) }
+{
+    let mut left = pattern.len() + 1;
+    let mut n = 0;
+    let mut i = 0;
+    let mut j = 0;
+    while left > 0 {
+        let p = &pattern[i..];
+        let q = &path[j..];
+        if p.len() == 0 {
+            return Param::Missing;
+        }
+        if !(starts_with(p, b'/') && starts_with(q, b'/')) {
+            return Param::Missing;
+        }
+        let p1 = &p[1..];
+        let q1 = &q[1..];
+        let ps = seg_len(p1);
+        let qs = seg_len(q1);
+        if starts_with(p1, b':') {
+            if qs == 0 {
+                return Param::Missing;
+            }
+            if n == k {
+                return Param::At(j + 1, qs);
+            }
+            n += 1;
+        } else if !same(&p1[..ps], &q1[..qs]) {
+            return Param::Missing;
+        }
+        i += 1 + ps;
+        j += 1 + qs;
+        left -= 1;
+    }
+    Param::Missing
+}

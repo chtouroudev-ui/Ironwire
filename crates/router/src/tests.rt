@@ -1,0 +1,72 @@
+use super::*;
+
+fn check(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+fn matches_with(pattern: &[u8], path: &[u8], n: usize) -> bool {
+    match match_route(pattern, path) {
+        Route::Match(m) => m == n,
+        Route::NoMatch => false,
+    }
+}
+
+fn no_match(pattern: &[u8], path: &[u8]) -> bool {
+    matches!(match_route(pattern, path), Route::NoMatch)
+}
+
+#[test]
+fn matches_routes() {
+    check(matches_with(b"/", b"/", 0));
+    check(matches_with(b"/users", b"/users", 0));
+    check(matches_with(b"/users/:id", b"/users/42", 1));
+    check(matches_with(b"/users/:id/posts", b"/users/42/posts", 1));
+    check(matches_with(b"/users/:id/posts/:post", b"/users/42/posts/7", 2));
+    check(matches_with(b"/:a/:b/:c", b"/x/y/z", 3));
+    check(matches_with(b"/files/:name", b"/files/a.txt", 1));
+    check(matches_with(b"/a//b", b"/a//b", 0));
+    check(matches_with(b"/users/", b"/users/", 0));
+}
+
+#[test]
+fn rejects_other_paths() {
+    check(no_match(b"/users", b"/user"));
+    check(no_match(b"/users", b"/users/"));
+    check(no_match(b"/users/", b"/users"));
+    check(no_match(b"/users", b"/Users"));
+    check(no_match(b"/users/:id", b"/users/"));
+    check(no_match(b"/users/:id", b"/users"));
+    check(no_match(b"/users/:id", b"/users/42/posts"));
+    check(no_match(b"/users/:id/posts", b"/users/42/post"));
+    check(no_match(b"/:a", b"//"));
+    check(no_match(b"/", b""));
+    check(no_match(b"", b"/"));
+    check(no_match(b"users", b"users"));
+    check(no_match(b"/a", b"/a/b"));
+}
+
+fn at(pattern: &[u8], path: &[u8], k: usize, s: usize, v: usize) -> bool {
+    match param(pattern, path, k) {
+        Param::At(s2, v2) => s2 == s && v2 == v,
+        Param::Missing => false,
+    }
+}
+
+fn missing(pattern: &[u8], path: &[u8], k: usize) -> bool {
+    matches!(param(pattern, path, k), Param::Missing)
+}
+
+#[test]
+fn finds_parameters() {
+    check(at(b"/users/:id", b"/users/42", 0, 7, 2));
+    check(at(b"/users/:id/posts/:post", b"/users/42/posts/107", 0, 7, 2));
+    check(at(b"/users/:id/posts/:post", b"/users/42/posts/107", 1, 16, 3));
+    check(at(b"/:a/:b/:c", b"/x/yy/zzz", 2, 6, 3));
+    check(at(b"/:name", b"/a.txt", 0, 1, 5));
+    check(missing(b"/users/:id", b"/users/42", 1));
+    check(missing(b"/users", b"/users", 0));
+    check(missing(b"/users/:id", b"/users/", 0));
+    check(missing(b"/users/:id", b"/people/42", 0));
+}
