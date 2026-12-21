@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.json.crate.given use number-given
+use Rattle.json.specs as specs
+from RattleGenerated.Prelude use length, ℕ, ◌+◌, ◌≡◌
+
+-- The machine has read `i` bytes and is in state `st`.
+abbrev pub number {𝓁} : number-given {𝓁, _}
+number = record {
+  loop-b = λ now.
+    (specs.number_from now.st now.i now.b-iterator ≡ specs.number now.buf.now)
+    × (now.i + length now.b-iterator ≡ length now.buf.now);
+}

@@ -1,0 +1,81 @@
+// JSON (RFC 8259), phase 8. This first step reads numbers.
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+/// How a JSON number at the start of a buffer reads.
+#[derive(Copy, Clone, Drop)]
+pub enum Number {
+    /// A number of this many bytes; the byte after it, if any, cannot
+    /// continue it.
+    Complete(usize),
+    /// No number, or one cut short (`-`, `1.`, `1e+`).
+    Invalid,
+}
+
+/// Whether `c` is an ASCII digit.
+#[total]
+pub fn is_digit(c: u8) -> bool
+    ensures { result ≡ specs.is_digit c }
+{
+    c >= b'0' && c <= b'9'
+}
+
+/// The next state of the number machine (see `specs/Lib.antt`), or 9 if
+/// `c` cannot continue the number.
+#[total]
+pub fn step(st: usize, c: u8) -> usize
+    ensures { result ≡ specs.step st c }
+{
+    if st == 0 {
+        if c == b'-' { 1 } else if c == b'0' { 2 } else if is_digit(c) { 3 } else { 9 }
+    } else if st == 1 {
+        if c == b'0' { 2 } else if is_digit(c) { 3 } else { 9 }
+    } else if st == 2 {
+        if c == b'.' { 4 } else if c == b'e' || c == b'E' { 6 } else { 9 }
+    } else if st == 3 {
+        if is_digit(c) { 3 } else if c == b'.' { 4 } else if c == b'e' || c == b'E' { 6 } else { 9 }
+    } else if st == 4 {
+        if is_digit(c) { 5 } else { 9 }
+    } else if st == 5 {
+        if is_digit(c) { 5 } else if c == b'e' || c == b'E' { 6 } else { 9 }
+    } else if st == 6 {
+        if c == b'-' || c == b'+' { 7 } else if is_digit(c) { 8 } else { 9 }
+    } else if st == 7 {
+        if is_digit(c) { 8 } else { 9 }
+    } else if st == 8 {
+        if is_digit(c) { 8 } else { 9 }
+    } else {
+        9
+    }
+}
+
+/// Whether a number may end in state `st`.
+#[total]
+pub fn accepting(st: usize) -> bool
+    ensures { result ≡ specs.accepting st }
+{
+    st == 2 || st == 3 || st == 5 || st == 8
+}
+
+/// Reads the JSON number at the start of `buf`: `Complete(n)` if its
+/// first `n` bytes are a number that the next byte cannot continue.
+#[total]
+pub fn number(buf: &[u8]) -> Number
+    ensures { result ≡ specs.number buf.now }
+    ensures within { (n : ℕ) → result ≡ types.Number.Complete n → n ≤ length buf.now }
+{
+    let mut st = 0;
+    let mut i = 0;
+    for &b in buf {
+        let next = step(st, b);
+        if next == 9 {
+            return if accepting(st) { Number::Complete(i) } else { Number::Invalid };
+        }
+        st = next;
+        i += 1;
+    }
+    if accepting(st) { Number::Complete(i) } else { Number::Invalid }
+}
