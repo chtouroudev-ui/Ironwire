@@ -2,8 +2,8 @@
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use Bool, List, cond, drop, eqb, length, ltb, take, true, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, refl
-from Rattle.router.specs use allowed, decode_from, piece, find, line, lookup, match_route, mlen, next, same, seg_len, starts_with, until, walk
-from Rattle.router.types use Decoded, Dispatch, Param, Piece, Route
+from Rattle.router.specs use pair, qlook, skip, allowed, decode_from, piece, find, line, lookup, match_route, mlen, next, same, seg_len, starts_with, until, walk
+from Rattle.router.types use Query, Decoded, Dispatch, Param, Piece, Route
 
 -- With at least one turn left, `walk` reads one segment.
 pub walk-unfold : (left n : ℕ) (p q : List ℕ) → 0 < left
@@ -64,5 +64,16 @@ pub decode-unfold : (left n : ℕ) (slash : Bool) (t : List ℕ) → 0 < left
         | Piece.Bad ↦ Decoded.Invalid ])
 decode-unfold zero n slash t h = absurd (omega h)
 decode-unfold (suc l) n slash t h =
+  let a : suc l - 1 ≡ l = omega in
+  rw a refl
+
+-- With at least one turn left, `qlook` reads one pair.
+pub qlook-unfold : (left pos : ℕ) (t key : List ℕ) → 0 < left
+  → qlook left pos t key ≡ cond (eqb (length t) 0) Query.Missing
+      (cond (same (take (until (pair t) 61) (pair t)) key)
+        (Query.At (pos + skip (pair t) 61) (until t 38 - skip (pair t) 61))
+        (qlook (left - 1) (pos + skip t 38) (drop (skip t 38) t) key))
+qlook-unfold zero pos t key h = absurd (omega h)
+qlook-unfold (suc l) pos t key h =
   let a : suc l - 1 ≡ l = omega in
   rw a refl

@@ -4,7 +4,7 @@
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, [], cond, drop, eqb, false, leb, length, ltb, take, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌+◌, ◌-◌, ◌*◌
-from Rattle.router.types use Route, Param, Dispatch, Digits, Piece, Decoded
+from Rattle.router.types use Route, Param, Dispatch, Digits, Piece, Decoded, Query
 
 -- Whether `buf` starts with the byte `b`.
 abbrev pub starts_with : List ℕ → ℕ → Bool
@@ -154,3 +154,24 @@ decode_from (suc l) n slash t = cond (eqb (length t) 0) (Decoded.Valid n)
 
 abbrev pub check_value : List ℕ → Bool → Decoded
 check_value buf slash = decode_from (suc (length buf)) 0 slash buf
+
+-- The bytes up to the first `stop`, with it if there is one.
+abbrev pub skip : List ℕ → ℕ → ℕ
+skip t stop = cond (ltb (until t stop) (length t)) (until t stop + 1) (until t stop)
+
+-- The first `key=value` pair of a query string: the bytes before `&`.
+abbrev pub pair : List ℕ → List ℕ
+pair t = take (until t 38) t
+
+-- The rest of a query string, from byte `pos`. At(s, v): the value of the
+-- first pair whose key is `key` is query[s..s+v]. A pair with no `=` has an
+-- empty value.
+abbrev pub qlook : ℕ → ℕ → List ℕ → List ℕ → Query
+qlook zero _ _ _ = Query.Missing
+qlook (suc l) pos t key = cond (eqb (length t) 0) Query.Missing
+  (cond (same (take (until (pair t) 61) (pair t)) key)
+    (Query.At (pos + skip (pair t) 61) (until t 38 - skip (pair t) 61))
+    (qlook l (pos + skip t 38) (drop (skip t 38) t) key))
+
+abbrev pub query_value : List ℕ → List ℕ → Query
+query_value query key = qlook (suc (length query)) 0 query key

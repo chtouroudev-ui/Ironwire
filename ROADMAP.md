@@ -147,6 +147,7 @@ and the query, all on in-memory buffers.
    percent-decoding that rejects bad escapes, `/` and NUL bytes once
    decoded. Proven. (Done; `/` is refused in path parameters only.)
 4. The query string: `key=value` pairs split on `&`, and a look-up by key.
+   (Done.)
 5. Tests, corpus and a benchmark against a simple Rust router on the same
    routes.
 
