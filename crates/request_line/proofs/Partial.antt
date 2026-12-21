@@ -1,0 +1,160 @@
+-- Roadmap contract 4, without the length limit: a buffer that the line
+-- parser calls `Partial` is the start of some complete line.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, drop, eqb, leb, false, length, ltb, true, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌,
+    ◌∷◌, ◌≡◌, refl
+from native.List use
+    drop-append, drop-append_of_le, drop_of_length-le, length-append, take, take_of_length-le
+from std.Logic use inl, inr, ◌⊎◌
+from std.List use append_assoc
+from std.Path use ap, ◌∙◌
+from Rattle.request_line.crate.proofs.Stable use against-append, until_space-append, until_space-bound
+from Rattle.request_line.specs use
+    against, http10_line_end, http11_line_end, is_tchar, is_target_byte, max_line,
+    parse_request_line, parse_unlimited, parse_version, until_space
+from Rattle.request_line.types use
+    Piece, Complete, Invalid, Partial, Match, Matched, NeedMore, Mismatch, Ending, Line,
+    Version, Http10, Http11
+
+-- While a piece is `Partial`, reading on is the same as starting after it.
+pub until_space-partial : (p : ℕ → Bool) (n : ℕ) (buf more : List ℕ)
+  → until_space p n buf ≡ Partial
+  → until_space p n (buf ++ more) ≡ until_space p (n + length buf) more
+until_space-partial p n [] more h =
+  let q : n ≡ n + 0 = omega in ap (λ k. until_space p k more) q
+until_space-partial p n (c ∷ cs) more h =
+  step (p c) refl (until_space-partial p (suc n) cs more)
+  where
+    step : (b : Bool) → p c ≡ b
+      → (until_space p (suc n) cs ≡ Partial → until_space p (suc n) (cs ++ more) ≡ until_space p (suc n + length cs) more)
+      → until_space p n ((c ∷ cs) ++ more) ≡ until_space p (n + length (c ∷ cs)) more
+    step true e ih =
+      let q : suc n + length cs ≡ n + suc (length cs) = omega in
+      rw e (ih (rw e at h) ∙ ap (λ k. until_space p k more) q)
+    step false e ih = absurd (grind (rw e at h))
+
+against-self : (pat : List ℕ) → against pat pat ≡ Matched
+against-self [] = refl
+against-self (q ∷ qs) = grind (against-self qs)
+
+-- A strict prefix of `pat` matches once the rest of `pat` is appended.
+pub against-partial : (pat buf : List ℕ)
+  → against pat buf ≡ NeedMore
+  → against pat (buf ++ drop (length buf) pat) ≡ Matched
+against-partial [] buf h = absurd (cc h)
+against-partial (q ∷ qs) [] h = against-self (q ∷ qs)
+against-partial (q ∷ qs) (c ∷ cs) h =
+  step (eqb c q) refl (against-partial qs cs)
+  where
+    step : (b : Bool) → eqb c q ≡ b
+      → (against qs cs ≡ NeedMore → against qs (cs ++ drop (length cs) qs) ≡ Matched)
+      → against (q ∷ qs) ((c ∷ cs) ++ drop (length (c ∷ cs)) (q ∷ qs)) ≡ Matched
+    step true e ih = rw e (ih (rw e at h))
+    step false e ih = absurd (cc (rw e at h))
+
+-- A partial version and CRLF can be finished.
+pub version-complete : (r : List ℕ) → parse_version r ≡ Ending.Partial
+  → (more : List ℕ) × (v : Version) × (parse_version (r ++ more) ≡ Ending.Complete v)
+version-complete r h = go (against http11_line_end r) refl
+  where
+    go : (a : Match) → against http11_line_end r ≡ a
+      → (more : List ℕ) × (v : Version) × (parse_version (r ++ more) ≡ Ending.Complete v)
+    go Matched e = absurd (cc (rw e at h))
+    go NeedMore e =
+      (drop (length r) http11_line_end, Http11, rw (against-partial http11_line_end r e) refl)
+    go Mismatch e = go10 (against http10_line_end r) refl
+      where
+        go10 : (a : Match) → against http10_line_end r ≡ a
+          → (more : List ℕ) × (v : Version) × (parse_version (r ++ more) ≡ Ending.Complete v)
+        go10 Matched e2 = absurd (cc (rw (e, e2) at h))
+        go10 NeedMore e2 =
+          (drop (length r) http10_line_end, Http10,
+           rw (against-append http11_line_end r (drop (length r) http10_line_end) (λ x. cc (e, x)), e,
+               against-partial http10_line_end r e2) refl)
+        go10 Mismatch e2 = absurd (cc (rw (e, e2) at h))
+
+method-tail : (k : ℕ) (rest : List ℕ) → until_space is_tchar k (65 ∷ 32 ∷ rest) ≡ Complete (suc k)
+method-tail k rest = grind
+
+target-tail : (k : ℕ) (rest : List ℕ) → until_space is_target_byte k (47 ∷ 32 ∷ rest) ≡ Complete (suc k)
+target-tail k rest = grind
+
+drop-after : (buf more : List ℕ) (j k : ℕ) → j ≡ length buf + k → drop j (buf ++ more) ≡ drop k more
+drop-after buf more j k q =
+  grind (drop-append j buf more, drop_of_length-le buf {i = j} (omega q))
+
+-- "A / HTTP/1.1\r\n" and "/ HTTP/1.1\r\n": what finishes a line that stops
+-- in the method, or in the target.
+abbrev after_method : List ℕ
+after_method = 65 ∷ 32 ∷ 47 ∷ 32 ∷ http11_line_end
+
+abbrev after_target : List ℕ
+after_target = 47 ∷ 32 ∷ http11_line_end
+
+pub unlimited-complete : (buf : List ℕ) → parse_unlimited buf ≡ Line.Partial
+  → (more : List ℕ) × (m t : ℕ) × (v : Version) × (parse_unlimited (buf ++ more) ≡ Line.Complete m t v)
+unlimited-complete buf h = go (until_space is_tchar 0 buf) refl
+  where
+    go : (pm : Piece) → until_space is_tchar 0 buf ≡ pm
+      → (more : List ℕ) × (m t : ℕ) × (v : Version) × (parse_unlimited (buf ++ more) ≡ Line.Complete m t v)
+    go Partial em =
+      (after_method, suc (0 + length buf), 1, Http11,
+       rw (until_space-partial is_tchar 0 buf after_method em,
+           method-tail (0 + length buf) (47 ∷ 32 ∷ http11_line_end),
+           drop-after buf after_method (suc (suc (0 + length buf))) 2 omega) refl)
+    go Invalid em = absurd (cc (rw em at h))
+    go (Complete m) em = go_target (until_space is_target_byte 0 (drop (suc m) buf)) refl
+      where
+        dm : (more : List ℕ) → drop (suc m) (buf ++ more) ≡ drop (suc m) buf ++ more
+        dm more = drop-append_of_le (suc m) buf more (omega (until_space-bound is_tchar 0 buf m em))
+        um : (more : List ℕ) → until_space is_tchar 0 (buf ++ more) ≡ until_space is_tchar 0 buf
+        um more = until_space-append is_tchar 0 buf more (λ x. cc (em, x))
+        go_target : (pt : Piece) → until_space is_target_byte 0 (drop (suc m) buf) ≡ pt
+          → (more : List ℕ) × (m2 t : ℕ) × (v : Version) × (parse_unlimited (buf ++ more) ≡ Line.Complete m2 t v)
+        go_target Partial et =
+          (after_target, m, suc (0 + length (drop (suc m) buf)), Http11,
+           rw (um after_target, em, dm after_target,
+               until_space-partial is_target_byte 0 (drop (suc m) buf) after_target et,
+               target-tail (0 + length (drop (suc m) buf)) http11_line_end,
+               drop-after (drop (suc m) buf) after_target (suc (suc (0 + length (drop (suc m) buf)))) 2 omega) refl)
+        go_target Invalid et = absurd (cc (rw (em, et) at h))
+        go_target (Complete t) et = go_version (parse_version (drop (suc t) (drop (suc m) buf))) refl
+          where
+            ut : (more : List ℕ) → until_space is_target_byte 0 (drop (suc m) buf ++ more) ≡ until_space is_target_byte 0 (drop (suc m) buf)
+            ut more = until_space-append is_target_byte 0 (drop (suc m) buf) more (λ x. cc (et, x))
+            dt : (more : List ℕ) → drop (suc t) (drop (suc m) buf ++ more) ≡ drop (suc t) (drop (suc m) buf) ++ more
+            dt more = drop-append_of_le (suc t) (drop (suc m) buf) more
+                        (omega (until_space-bound is_target_byte 0 (drop (suc m) buf) t et))
+            finish : parse_version (drop (suc t) (drop (suc m) buf)) ≡ Ending.Partial
+              → (more : List ℕ) × (m2 t2 : ℕ) × (v : Version) × (parse_unlimited (buf ++ more) ≡ Line.Complete m2 t2 v)
+            finish hv =
+              let done = version-complete (drop (suc t) (drop (suc m) buf)) hv in
+              (done.0, m, t, done.1, rw (um done.0, em, dm done.0, ut done.0, et, dt done.0, done.2) refl)
+            go_version : (pv : Ending) → parse_version (drop (suc t) (drop (suc m) buf)) ≡ pv
+              → (more : List ℕ) × (m2 t2 : ℕ) × (v : Version) × (parse_unlimited (buf ++ more) ≡ Line.Complete m2 t2 v)
+            go_version Ending.Partial ev = finish ev
+            go_version (Ending.Complete v) ev = absurd (cc (rw (em, et, ev) at h))
+            go_version Ending.Invalid ev = absurd (cc (rw (em, et, ev) at h))
+
+-- Roadmap contract 4, without the limit: a `Partial` line is the start of a
+-- line that `parse_unlimited` reads as complete. With the 8 KiB limit, that
+-- complete line may be too long (see docs/spec-request-line.md).
+pub partial-completes : (buf : List ℕ) → parse_request_line buf ≡ Line.Partial
+  → (more : List ℕ) × (m t : ℕ) × (v : Version) × (parse_unlimited (buf ++ more) ≡ Line.Complete m t v)
+partial-completes buf h =
+  let cases : (max_line ≤ length buf) ⊎ (length buf < max_line) = omega in
+  elim cases [
+    | inl le ↦ absurd (long le (parse_unlimited (take max_line buf)) refl)
+    | inr lt ↦ short lt (parse_unlimited buf) refl ]
+  where
+    long : max_line ≤ length buf → (pu : Line) → parse_unlimited (take max_line buf) ≡ pu → ⊥
+    long le Line.Partial e = grind (rw e at h, le)
+    long le (Line.Complete m t v) e = cc (rw e at h)
+    long le (Line.Invalid r) e = cc (rw e at h)
+    short : length buf < max_line → (pu : Line) → parse_unlimited buf ≡ pu
+      → (more : List ℕ) × (m t : ℕ) × (v : Version) × (parse_unlimited (buf ++ more) ≡ Line.Complete m t v)
+    short lt Line.Partial e = unlimited-complete buf e
+    short lt (Line.Complete m t v) e = absurd (cc (rw (take_of_length-le buf {i = max_line} (omega lt), e) at h))
+    short lt (Line.Invalid r) e = absurd (cc (rw (take_of_length-le buf {i = max_line} (omega lt), e) at h))

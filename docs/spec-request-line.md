@@ -245,8 +245,32 @@ each keep their answer when bytes are appended, and a `Complete` piece is
 proven to end inside the buffer, so the next piece starts at the same place.
 For the 8 KiB limit, it splits on whether `buf` already has 8192 bytes.
 
+## A partial line can be finished (roadmap contract 4, done without the limit)
+
+`proofs/Partial.antt` proves, for every buffer `buf`:
+
+    parse_request_line buf ≡ Partial
+      → there are bytes `more`, and m, t, v, such that
+        parse_unlimited (buf ++ more) ≡ Complete(m, t, v)
+
+The proof builds `more` itself: `A / HTTP/1.1\r\n` if the line stops in
+the method, `/ HTTP/1.1\r\n` if it stops in the target, and the rest of
+`HTTP/1.1\r\n` or `HTTP/1.0\r\n` if it stops in the version. This is the
+`can_finish` clause of `parse_request_line`.
+
+### What the 8 KiB limit changes
+
+The roadmap asked for "a `Partial` buffer is a possible prefix of a valid
+line". With the limit, that is **false** for this spec, and the proof shows
+why it is stated without the limit: a buffer of 8191 bytes such as
+`GET /aaa…a` is `Partial`, but at least 11 more bytes (` HTTP/1.1\r\n`) are
+needed, so every way to finish it is longer than 8192 bytes and ends as
+`TooLong`. The parser waits until 8192 bytes have arrived before saying so.
+Since that wait is bounded by the limit itself, this is accepted for now. A
+stricter parser would answer `TooLong` as soon as the shortest possible end
+no longer fits.
+
 ## Still to come
 
-- Roadmap contract 4: that a `Partial` buffer is the start of some valid
-  line.
+- Optionally, the stricter limit described just above.
 - The split of the target into path and query.
