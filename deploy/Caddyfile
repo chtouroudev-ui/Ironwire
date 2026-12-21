@@ -14,6 +14,9 @@
 	request_body {
 		max_size 64KB
 	}
+	# The server's counters are for the operator, not the public.
+	@internal path /metrics
+	respond @internal 404
 	reverse_proxy ironwire:8080 {
 		health_uri /ready
 		health_interval 5s

@@ -123,12 +123,14 @@ fn answer(c: &mut Connection, index: &[usize], shared: &Shared) {
                 let start = c.out.len();
                 respond(&mut c.out, Response::new(413, b"Content Too Large", b"text/plain", b"request too large\n"), true, false);
                 c.log.refused(413, c.out.len() - start);
+                shared.metrics.refused();
                 return;
             }
             Action::BadRequest => {
                 let start = c.out.len();
                 respond(&mut c.out, Response::bad_request(b"bad request\n"), true, false);
                 c.log.refused(400, c.out.len() - start);
+                shared.metrics.refused();
                 return;
             }
             Action::Read => return,
@@ -298,6 +300,7 @@ fn worker(listener: TcpListener, logging: bool, number: usize, shared: &Shared) 
                                 log: Logger::new(logging, b'w', number, accepted),
                             });
                             accepted += 1;
+                            shared.metrics.accepted();
                             live += 1;
                         }
                         Err(_) => break,

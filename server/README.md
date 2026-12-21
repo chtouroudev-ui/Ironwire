@@ -31,7 +31,7 @@ is not `threads` or `epoll`, or if `workers` is not a number. Keys:
 `workers` (default 4, for `epoll`), `access_log` (`on` or `off`, default
 `off`), `idle_seconds` (1 to 3600, default 10: a connection without a
 byte for this long is closed), `static_dir` (an absolute folder; see
-below). The arguments `server [ADDRESS]
+below), `metrics` (`on` or `off`, default `off`). The arguments `server [ADDRESS]
 [threads | epoll WORKERS]` still work.
 
 ## Static files
@@ -44,6 +44,16 @@ anything else, a folder, a missing file or one over 16 MiB is a 404. The
 media type comes from the extension, with `X-Content-Type-Options:
 nosniff`. The folder is the operator's: a symbolic link inside it is
 followed.
+
+## Metrics
+
+With `metrics = on`, `GET /metrics` answers counters in the Prometheus
+text format: answers by status class (`ironwire_requests_total{class="2xx"}`
+and the others), requests refused before they could be read
+(`ironwire_refused_total`), connections accepted
+(`ironwire_connections_total`) and whether a stop has begun
+(`ironwire_stopping`). The route is for the operator: keep it off the
+public side of the proxy (the `deploy/Caddyfile` answers 404 for it).
 
 ## Access log
 
