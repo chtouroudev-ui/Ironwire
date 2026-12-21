@@ -352,8 +352,8 @@ parse, and the load generator runs on the same machine.
 
 At its first call, a thread that Rattle did not start gets a Rattle stack:
 8 MiB of address space and about two memory mappings, which go when the
-thread ends. We found no leak: after 40,000 threads the process has as many
-mappings as before (`tests/memory.rs`). But threads take longer to end. In
+thread ends. We found no leak: after 20,000 more of them the process has as
+many mappings as before (`tests/memory.rs`). But threads take longer to end. In
 one experiment, Tokio's blocking threads ended after 1 ms without work while
 other threads also came and went; up to about 1,600 threads were then
 waiting to end, with up to 24,000 mappings, against about 600 with the same
@@ -369,4 +369,4 @@ workers.
 - The machine runs other services. An earlier run, right after the load
   test, was much noisier (native Rattle's own median went from 82 to 165 ns),
   so we ran it again once the load average was under 1.
-- The first two numbers include the wrapper's checks of the answer's ranges.
+- The two rows from Rust include the wrapper's checks of the answer.
