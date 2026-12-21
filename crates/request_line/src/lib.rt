@@ -1,7 +1,7 @@
 // The HTTP/1.1 request-line parser (milestone 1).
 //
 // So far it reads the method and the request target, each followed by a
-// single space (RFC 9112, section 3).
+// single space, and the version followed by CRLF (RFC 9112, section 3).
 
 #![targets("x86_64-linux")]
 
@@ -73,4 +73,68 @@ pub fn parse_target(buf: &[u8]) -> Piece
         }
     }
     Piece::Partial
+}
+
+/// How a buffer compares with an expected sequence of bytes.
+#[derive(Copy, Clone, Drop)]
+pub enum Match {
+    /// The buffer starts with the whole sequence.
+    Matched,
+    /// The buffer is a strict prefix of the sequence: more bytes are needed.
+    NeedMore,
+    /// Some byte differs.
+    Mismatch,
+}
+
+/// Compares the start of `buf` with `pat`.
+#[total]
+pub fn against(pat: &[u8], buf: &[u8]) -> Match
+    ensures { result ≡ specs.against pat.now buf.now }
+{
+    let mut i = 0;
+    for &p in pat {
+        if i == buf.len() {
+            return Match::NeedMore;
+        }
+        if buf[i] != p {
+            return Match::Mismatch;
+        }
+        i += 1;
+    }
+    Match::Matched
+}
+
+/// The HTTP versions that this parser accepts.
+#[derive(Copy, Clone, Drop)]
+pub enum Version {
+    Http10,
+    Http11,
+}
+
+/// What the end of a line says about the version.
+#[derive(Copy, Clone, Drop)]
+pub enum Ending {
+    /// `buf` starts with `HTTP/1.x` and CRLF: 10 bytes.
+    Complete(Version),
+    /// `buf` is a strict prefix of a valid ending: more bytes are needed.
+    Partial,
+    /// No more bytes can make this a valid ending.
+    Invalid,
+}
+
+/// Reads the version and the line's CRLF at the start of `buf`, which is the
+/// first byte after the target's space.
+#[total]
+pub fn parse_version(buf: &[u8]) -> Ending
+    ensures { result ≡ specs.parse_version buf.now }
+{
+    match against(b"HTTP/1.1\r\n", buf) {
+        Match::Matched => Ending::Complete(Version::Http11),
+        Match::NeedMore => Ending::Partial,
+        Match::Mismatch => match against(b"HTTP/1.0\r\n", buf) {
+            Match::Matched => Ending::Complete(Version::Http10),
+            Match::NeedMore => Ending::Partial,
+            Match::Mismatch => Ending::Invalid,
+        },
+    }
 }

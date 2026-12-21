@@ -1,9 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.request_line.crate.given use parse_method-given, parse_target-given
+from Rattle.request_line.crate.given use against-given, parse_method-given, parse_target-given
 use Rattle.request_line.specs as specs
-from RattleGenerated.Prelude use length, ℕ, ◌+◌, ◌≡◌
+from RattleGenerated.Prelude use drop, length, ℕ, ◌+◌, ◌≡◌, ◌≤◌
 
 -- Every byte read so far was a tchar, so reading the rest from `n` gives the
 -- same answer as reading the whole buffer from the start.
@@ -19,4 +19,14 @@ parse_target = record {
   loop-b = λ now.
     (specs.until_space specs.is_target_byte now.n now.b-iterator ≡ specs.parse_target now.buf.now)
     × (now.n + length now.b-iterator ≡ length now.buf.now);
+}
+
+-- The bytes compared so far were equal, so the rest of `pat` against the rest
+-- of `buf` gives the same answer.
+abbrev pub against {𝓁} : against-given {𝓁, _}
+against = record {
+  loop-p = λ now.
+    (specs.against now.p-iterator (drop now.i now.buf.now) ≡ specs.against now.pat.now now.buf.now)
+    × (now.i + length now.p-iterator ≡ length now.pat.now)
+    × (now.i ≤ length now.buf.now);
 }

@@ -4,7 +4,9 @@
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, [], cond, eqb, false, leb, ltb, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌
-from Rattle.request_line.types use Piece, Complete, Invalid, Partial
+from Rattle.request_line.types use
+    Piece, Complete, Invalid, Partial, Match, Matched, NeedMore, Mismatch,
+    Version, Http10, Http11, Ending
 
 -- tchar (RFC 9110, section 5.6.2):
 --   "!" / "#" / "$" / "%" / "&" / "'" / "*" / "+" / "-" / "." /
@@ -38,3 +40,26 @@ is_target_byte c = leb 33 c && leb c 126
 
 abbrev pub parse_target : List ℕ → Piece
 parse_target buf = until_space is_target_byte 0 buf
+
+-- How `buf` starts, compared with the bytes `pat`.
+abbrev pub against : List ℕ → List ℕ → Match
+against [] _ = Matched
+against (_ ∷ _) [] = NeedMore
+against (p ∷ ps) (c ∷ cs) = cond (eqb c p) (against ps cs) Mismatch
+
+-- HTTP-version = "HTTP/" DIGIT "." DIGIT (RFC 9112, section 2.3), then CRLF.
+-- Only HTTP/1.1 and HTTP/1.0 are accepted.
+abbrev pub http11_line_end : List ℕ
+http11_line_end = [ 72, 84, 84, 80, 47, 49, 46, 49, 13, 10 ]   -- "HTTP/1.1\r\n"
+
+abbrev pub http10_line_end : List ℕ
+http10_line_end = [ 72, 84, 84, 80, 47, 49, 46, 48, 13, 10 ]   -- "HTTP/1.0\r\n"
+
+abbrev pub parse_version : List ℕ → Ending
+parse_version buf = elim (against http11_line_end buf) [
+  | Matched ↦ Ending.Complete Http11
+  | NeedMore ↦ Ending.Partial
+  | Mismatch ↦ elim (against http10_line_end buf) [
+      | Matched ↦ Ending.Complete Http10
+      | NeedMore ↦ Ending.Partial
+      | Mismatch ↦ Ending.Invalid ] ]
