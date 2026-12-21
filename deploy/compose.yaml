@@ -1,0 +1,32 @@
+# Ironwire behind Caddy (HTTPS). The server is on an internal network
+# only; Caddy publishes 443 on 127.0.0.1 by default. To serve the
+# public, set PUBLISH to 0.0.0.0 and SITE to your domain name: that is a
+# decision to take yourself.
+services:
+  ironwire:
+    image: ironwire:local
+    restart: unless-stopped
+    networks: [inside]
+    # The server stops gracefully on SIGTERM (12 s at most).
+    stop_grace_period: 15s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [ironwire]
+    environment:
+      SITE: ${SITE:-localhost}
+    ports:
+      - "${PUBLISH:-127.0.0.1}:8443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    networks: [inside, outside]
+networks:
+  inside:
+    internal: true
+  outside: {}
+volumes:
+  caddy-data: {}

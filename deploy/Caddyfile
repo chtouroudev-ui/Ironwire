@@ -1,0 +1,21 @@
+# Caddy terminates TLS and forwards to the Ironwire server, which has no
+# TLS of its own. SITE is the public name (Caddy then gets a certificate
+# from Let's Encrypt); the default, localhost, uses Caddy's own local
+# certificate authority, for tests.
+{$SITE:localhost} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+	request_body {
+		max_size 64KB
+	}
+	reverse_proxy ironwire:8080 {
+		health_uri /ready
+		health_interval 5s
+	}
+}
