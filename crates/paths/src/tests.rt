@@ -1,0 +1,36 @@
+use super::*;
+
+fn check(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+#[test]
+fn accepts_plain_paths() {
+    check(safe(b"/"));
+    check(safe(b"/index.html"));
+    check(safe(b"/css/site.v2.css"));
+    check(safe(b"/img/logo_dark-1.png"));
+    check(safe(b"/docs/"));
+    check(safe(b"/a/b/c/d.txt"));
+}
+
+#[test]
+fn refuses_escapes() {
+    check(!safe(b""));
+    check(!safe(b"index.html"));
+    check(!safe(b"/.."));
+    check(!safe(b"/../etc/passwd"));
+    check(!safe(b"/a/../../b"));
+    check(!safe(b"/a/./b"));
+    check(!safe(b"/.env"));
+    check(!safe(b"/.git/config"));
+    check(!safe(b"//etc/passwd"));
+    check(!safe(b"/a//b"));
+    check(!safe(b"/%2e%2e/etc"));
+    check(!safe(b"/a\\..\\b"));
+    check(!safe(b"/a\x00.html"));
+    check(!safe(b"/a b"));
+    check(!safe(b"/a?b"));
+}

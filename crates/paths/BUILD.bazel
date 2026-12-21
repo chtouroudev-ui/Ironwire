@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# Phase 12: which request paths may name a file under a folder.
+rattle_library(
+    name = "paths",
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "tests",
+    size = "small",
+    crate = ":paths",
+)

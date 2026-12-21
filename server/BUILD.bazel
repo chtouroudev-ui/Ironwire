@@ -15,6 +15,7 @@ rattle_binary(
         "//crates/connection",
         "//crates/ironwire",
         "//crates/lifecycle",
+        "//crates/paths",
         "//crates/request",
         "//crates/request_line",
         "//crates/response",

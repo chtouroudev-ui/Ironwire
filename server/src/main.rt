@@ -39,6 +39,96 @@ pub struct Shared {
     pub running: AtomicUsize,
     /// A connection without a byte for this long is closed.
     pub idle_seconds: usize,
+    /// The folder `GET /static/...` serves files from; empty for none.
+    pub static_dir: String,
+    /// Counters for `GET /metrics`.
+    pub metrics: Metrics,
+}
+
+/// Counters, read by `GET /metrics` when `metrics = on`.
+#[derive(Drop)]
+pub struct Metrics {
+    pub on: bool,
+    /// Answers by status class: 1xx to 5xx.
+    pub class1: AtomicUsize,
+    pub class2: AtomicUsize,
+    pub class3: AtomicUsize,
+    pub class4: AtomicUsize,
+    pub class5: AtomicUsize,
+    /// Requests refused before they could be read (400, 413).
+    pub refused: AtomicUsize,
+    /// Connections accepted.
+    pub connections: AtomicUsize,
+}
+
+impl Metrics {
+    pub fn new(on: bool) -> Metrics {
+        Metrics {
+            on,
+            class1: AtomicUsize::new(0),
+            class2: AtomicUsize::new(0),
+            class3: AtomicUsize::new(0),
+            class4: AtomicUsize::new(0),
+            class5: AtomicUsize::new(0),
+            refused: AtomicUsize::new(0),
+            connections: AtomicUsize::new(0),
+        }
+    }
+
+    /// Counts the answer whose status line starts `answer`.
+    pub fn answered(&self, answer: &[u8]) {
+        if !self.on || answer.len() < 10 {
+            return;
+        }
+        let c = match answer[9] {
+            b'1' => &self.class1,
+            b'2' => &self.class2,
+            b'3' => &self.class3,
+            b'4' => &self.class4,
+            _ => &self.class5, // catch-all: 5xx, and anything the writer never makes
+        };
+        c.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn refused(&self) {
+        if self.on {
+            self.refused.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub fn accepted(&self) {
+        if self.on {
+            self.connections.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// The counters in the Prometheus text format.
+    pub fn text(&self, stopping: bool) -> Vec<u8> {
+        let mut t = Vec::new();
+        push(&mut t, b"# TYPE ironwire_requests_total counter\n");
+        let classes: [(&[u8], &AtomicUsize); 5] = [
+            (b"1xx", &self.class1),
+            (b"2xx", &self.class2),
+            (b"3xx", &self.class3),
+            (b"4xx", &self.class4),
+            (b"5xx", &self.class5),
+        ];
+        for (name, count) in classes {
+            push(&mut t, b"ironwire_requests_total{class=\"");
+            push(&mut t, name);
+            push(&mut t, b"\"} ");
+            response::push_decimal(&mut t, count.load(Ordering::Relaxed));
+            t.push(b'\n');
+        }
+        push(&mut t, b"# TYPE ironwire_refused_total counter\nironwire_refused_total ");
+        response::push_decimal(&mut t, self.refused.load(Ordering::Relaxed));
+        push(&mut t, b"\n# TYPE ironwire_connections_total counter\nironwire_connections_total ");
+        response::push_decimal(&mut t, self.connections.load(Ordering::Relaxed));
+        push(&mut t, b"\n# TYPE ironwire_stopping gauge\nironwire_stopping ");
+        t.push(if stopping { b'1' } else { b'0' });
+        t.push(b'\n');
+        t
+    }
 }
 
 impl Shared {
@@ -94,7 +184,8 @@ fn unchunk(out: &mut Vec<u8>, buf: &[u8], start: usize) {
 /// Answers one complete request, `buf[..end]`, whose head is `buf[..e]`:
 /// finds the route, builds the `Request`, and lets the application
 /// (`app.rt`) answer it.
-fn handle(out: &mut Vec<u8>, index: &[usize], buf: &[u8], e: usize, kind: Kind, close: bool, keep: bool, stopping: bool) {
+fn handle(out: &mut Vec<u8>, index: &[usize], buf: &[u8], e: usize, kind: Kind, close: bool, keep: bool, shared: &Shared) {
+    let stopping = shared.stopping();
     let (m, t) = match parse_head(buf) {
         Head::Complete(m, t, _, _, _) => (m, t),
         _ => {
@@ -115,6 +206,15 @@ fn handle(out: &mut Vec<u8>, index: &[usize], buf: &[u8], e: usize, kind: Kind, 
             Response::text(b"ready\n")
         };
         respond(out, r, close, keep);
+        return;
+    }
+    if shared.metrics.on && method == b"GET" && path == b"/metrics" {
+        let body = shared.metrics.text(stopping);
+        respond(out, Response::new(200, b"OK", b"text/plain; version=0.0.4", &body), close, keep);
+        return;
+    }
+    if shared.static_dir.len() > 0 && method == b"GET" && path.len() >= 8 && &path[..8] == b"/static/" {
+        respond(out, static_file(&shared.static_dir, &path[7..]), close, keep);
         return;
     }
     match dispatch_indexed(ROUTES, index, method, path) {
@@ -268,15 +368,87 @@ impl Logger {
     }
 }
 
+/// The media type for a file name, by its extension.
+fn media_type(name: &[u8]) -> &'static [u8] {
+    let mut dot = name.len();
+    let mut i = 0;
+    while i < name.len() {
+        if name[i] == b'.' {
+            dot = i;
+        }
+        i += 1;
+    }
+    let ext = &name[dot..];
+    if ext == b".html" {
+        b"text/html; charset=utf-8"
+    } else if ext == b".css" {
+        b"text/css; charset=utf-8"
+    } else if ext == b".js" {
+        b"text/javascript; charset=utf-8"
+    } else if ext == b".json" {
+        b"application/json"
+    } else if ext == b".txt" {
+        b"text/plain; charset=utf-8"
+    } else if ext == b".svg" {
+        b"image/svg+xml"
+    } else if ext == b".png" {
+        b"image/png"
+    } else if ext == b".jpg" || ext == b".jpeg" {
+        b"image/jpeg"
+    } else if ext == b".ico" {
+        b"image/x-icon"
+    } else if ext == b".wasm" {
+        b"application/wasm"
+    } else {
+        b"application/octet-stream"
+    }
+}
+
+/// The most bytes a static file may have.
+const MAX_FILE: usize = 16 * 1024 * 1024;
+
+/// Answers `GET /static` + `rest` with the file `rest` under `dir`, if
+/// `rest` passes the proven check of `paths::safe` (no "." or ".."
+/// segment, no hidden file, plain bytes only); 404 otherwise. A name
+/// ending in "/" serves `index.html`.
+#[unconfined]
+fn static_file(dir: &str, rest: &[u8]) -> Response {
+    if !paths::safe(rest) {
+        return Response::not_found();
+    }
+    let mut name = String::from(dir);
+    name.push_str(&String::from_utf8_lossy(rest));
+    if rest[rest.len() - 1] == b'/' {
+        name.push_str("index.html");
+    }
+    match fs::metadata(name.as_str()) {
+        Ok(m) => {
+            if !m.is_file() || m.len() as usize > MAX_FILE {
+                return Response::not_found();
+            }
+        }
+        Err(_) => return Response::not_found(),
+    }
+    match fs::read(name.as_str()) {
+        Ok(bytes) => {
+            let mut r = Response::new(200, b"OK", media_type(name.as_bytes()), &bytes);
+            r.header(b"X-Content-Type-Options", b"nosniff");
+            r
+        }
+        Err(_) => Response::not_found(),
+    }
+}
+
 /// Answers the complete request at the start of `buf`, closing after it
 /// if `close`, and moves the rest of the buffer to its start. Returns the
 /// new fill.
-pub fn answer_one(out: &mut Vec<u8>, index: &[usize], buf: &mut [u8], filled: usize, close: bool, keep: bool, log: &mut Logger, stopping: bool) -> usize {
+pub fn answer_one(out: &mut Vec<u8>, index: &[usize], buf: &mut [u8], filled: usize, close: bool, keep: bool, log: &mut Logger, shared: &Shared) -> usize {
     match parse_request(&buf[..filled]) {
         Request::Complete(e, kind, end) => {
             let start = out.len();
-            handle(out, index, &buf[..end], e, kind, close, keep && !close, stopping);
+            handle(out, index, &buf[..end], e, kind, close, keep && !close, shared);
             log.note(&buf[..e], out, start);
+            shared.metrics.answered(&out[start..]);
             let mut i = 0;
             while end + i < filled {
                 buf[i] = buf[end + i];
@@ -308,7 +480,7 @@ fn serve(mut stream: TcpStream, mut log: Logger, shared: &Shared) {
         match step(&mut phase, &mut n, closing_if(seen, stopping)) {
             Action::Answer(close) => {
                 out.clear();
-                filled = answer_one(&mut out, &index, &mut buf, filled, close, keep, &mut log, stopping);
+                filled = answer_one(&mut out, &index, &mut buf, filled, close, keep, &mut log, shared);
                 log.flush();
                 if close {
                     finish(&mut stream, &out);
@@ -343,6 +515,7 @@ fn serve(mut stream: TcpStream, mut log: Logger, shared: &Shared) {
                 out.clear();
                 respond(&mut out, Response::new(413, b"Content Too Large", b"text/plain", b"request too large\n"), true, false);
                 log.refused(413, out.len());
+                shared.metrics.refused();
                 log.flush();
                 finish(&mut stream, &out);
                 return;
@@ -351,6 +524,7 @@ fn serve(mut stream: TcpStream, mut log: Logger, shared: &Shared) {
                 out.clear();
                 respond(&mut out, Response::bad_request(b"bad request\n"), true, false);
                 log.refused(400, out.len());
+                shared.metrics.refused();
                 log.flush();
                 finish(&mut stream, &out);
                 return;
@@ -381,7 +555,7 @@ fn setting(file: &[u8], key: &[u8]) -> Option<String> {
 /// Address, mode and workers: from `--config FILE`, read by the proven
 /// parser of `crates/config`, or from the arguments.
 #[unconfined]
-fn settings() -> (String, String, usize, bool, usize) {
+fn settings() -> (String, String, usize, bool, usize, String, bool) {
     let arguments: Vec<String> = env::args().skip(1).collect();
     if arguments.len() == 2 && arguments[0] == "--config" {
         let file = match fs::read(arguments[1].as_str()) {
@@ -437,16 +611,39 @@ fn settings() -> (String, String, usize, bool, usize) {
             },
             None => 10,
         };
+        let metrics = match setting(&file, b"metrics") {
+            Some(v) => {
+                if v == "on" {
+                    true
+                } else if v == "off" {
+                    false
+                } else {
+                    eprintln!("metrics: on or off");
+                    std::process::exit(2);
+                }
+            }
+            None => false,
+        };
+        let static_dir = match setting(&file, b"static_dir") {
+            Some(d) => {
+                if !d.starts_with('/') || d.ends_with('/') {
+                    eprintln!("static_dir: an absolute path, without a final /");
+                    std::process::exit(2);
+                }
+                d
+            }
+            None => String::new(),
+        };
         if mode != "threads" && mode != "epoll" {
             eprintln!("mode: threads or epoll");
             std::process::exit(2);
         }
-        return (address, mode, workers, logging, idle_seconds);
+        return (address, mode, workers, logging, idle_seconds, static_dir, metrics);
     }
     let address = arguments.get(0).cloned().unwrap_or(String::from("127.0.0.1:8080"));
     let mode = arguments.get(1).cloned().unwrap_or(String::from("threads"));
     let workers = arguments.get(2).and_then(|w| w.parse().ok()).unwrap_or(4);
-    (address, mode, workers, false, 10)
+    (address, mode, workers, false, 10, String::new(), false)
 }
 
 /// Accepts connections until a stop, then closes the listener.
@@ -462,6 +659,7 @@ fn accept_all(listener: TcpListener, logging: bool, shared: Arc<Shared>) {
                 let log = Logger::new(logging, b't', 0, connections);
                 connections += 1;
                 shared.running.fetch_add(1, Ordering::Relaxed);
+                shared.metrics.accepted();
                 let mine = shared.clone();
                 thread::spawn_detached(move || {
                     serve(stream, log, &mine);
@@ -481,11 +679,11 @@ fn main() {
     // Before any thread starts: SIGTERM and SIGINT are then read here, and
     // the other threads never see them.
     let signals = Signals::new(&[Signal::Terminate, Signal::Interrupt]);
-    let (address, mode, workers, logging, idle_seconds) = settings();
+    let (address, mode, workers, logging, idle_seconds, static_dir, metrics) = settings();
     let listener = TcpListener::bind(address.as_str()).unwrap();
     let local = listener.local_addr().unwrap();
     println!("listening on {} ({})", local, mode);
-    let shared = Arc::new(Shared { stop: AtomicUsize::new(0), running: AtomicUsize::new(0), idle_seconds });
+    let shared = Arc::new(Shared { stop: AtomicUsize::new(0), running: AtomicUsize::new(0), idle_seconds, static_dir, metrics: Metrics::new(metrics) });
     if mode == "epoll" {
         events::run(listener, workers, logging, shared.clone());
     } else {
