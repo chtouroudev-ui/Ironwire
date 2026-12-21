@@ -122,6 +122,30 @@ the encoded one.
 | `%00` | true | `Invalid` |
 | `%4`, `%G1`, `%%41` | false | `Invalid` |
 
+## The query string (done)
+
+`query_value(query, key)` finds a value in the query string, the part of
+the target after `?` (`request_line` gives where it is). The query is
+`key=value` pairs separated by `&`; the first pair whose key is `key` wins,
+and its value is `query[s..s + v]` (`At(s, v)`), else `Missing`. It is
+proven total, equal to the spec, and in bounds.
+
+- Keys are compared byte for byte, **still encoded**, and with case: a
+  program asks for the keys it knows, which are plain ASCII.
+- The value is returned **still encoded**; check it with
+  `check_value(value, true)` before use. `+` is not turned into a space:
+  that is HTML form encoding, not RFC 3986.
+- A pair with no `=` (`flag`) has an empty value; a value may hold `=`
+  (`a=1=2` gives `1=2`); empty pairs (`&&`) are skipped like any other.
+
+| Query | Key | Value |
+|---|---|---|
+| `page=2&sort=name` | `sort` | `name` |
+| `page=2&page=9` | `page` | `2` |
+| `flag&x=1` | `flag` | empty |
+| `a=1=2` | `a` | `1=2` |
+| `page=2` | `Page` | `Missing` |
+
 ## Still to come
 
-- The query string: `key=value` pairs, and a look-up by key.
+- A corpus and a benchmark against a simple Rust router on the same routes.

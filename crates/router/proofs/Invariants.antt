@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.router.crate.given use seg_len-given, same-given, match_route-given, param-given, until-given, dispatch-given, parse_number-given, check_value-given
+from Rattle.router.crate.given use seg_len-given, same-given, match_route-given, param-given, until-given, dispatch-given, parse_number-given, check_value-given, query_value-given
 use Rattle.router.specs as specs
 from RattleGenerated.Prelude use drop, length, ℕ, ◌+◌, ◌≡◌, ◌≤◌
 
@@ -81,5 +81,14 @@ check_value = record {
     (specs.decode_from now.left now.n now.slash (drop now.i now.buf.now) ≡ specs.check_value now.buf.now now.slash)
     × (now.i ≤ length now.buf.now)
     × (now.n ≤ now.i);
+  loop-left-measure = λ now. now.left;
+}
+
+-- The spec goes on from byte `pos` of the query.
+abbrev pub query_value {𝓁} : query_value-given {𝓁, _}
+query_value = record {
+  loop-left = λ now.
+    (specs.qlook now.left now.pos (drop now.pos now.query.now) now.key.now ≡ specs.query_value now.query.now now.key.now)
+    × (now.pos ≤ length now.query.now);
   loop-left-measure = λ now. now.left;
 }

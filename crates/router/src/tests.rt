@@ -168,3 +168,32 @@ fn checks_percent_encoding() {
     check(matches!(piece(b"%41x"), Piece::Byte(65, 3)));
     check(matches!(piece(b"x%41"), Piece::Byte(120, 1)));
 }
+
+fn value(query: &[u8], key: &[u8], expected: &[u8]) -> bool {
+    match query_value(query, key) {
+        Query::At(s, v) => same(&query[s..s + v], expected),
+        Query::Missing => false,
+    }
+}
+
+fn no_value(query: &[u8], key: &[u8]) -> bool {
+    matches!(query_value(query, key), Query::Missing)
+}
+
+#[test]
+fn finds_query_values() {
+    let query: &[u8] = b"page=2&sort=name&q=caf%C3%A9&flag&empty=&page=9";
+    check(value(query, b"page", b"2"));
+    check(value(query, b"sort", b"name"));
+    check(value(query, b"q", b"caf%C3%A9"));
+    check(value(query, b"flag", b""));
+    check(value(query, b"empty", b""));
+    check(no_value(query, b"missing"));
+    check(no_value(query, b"Page"));
+    check(no_value(query, b"pag"));
+    check(no_value(b"", b"a"));
+    check(value(b"a=1=2", b"a", b"1=2"));
+    check(value(b"&&a=1", b"a", b"1"));
+    check(value(b"a=1&", b"a", b"1"));
+    check(matches!(query_value(b"x=1&a=22", b"a"), Query::At(6, 2)));
+}
