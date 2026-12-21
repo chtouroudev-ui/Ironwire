@@ -15,6 +15,7 @@ use connection::persistent;
 use request::{parse_head, parse_request, Head, Kind, Request};
 use request_line::{path_len, Version};
 use ironwire::{write, Response};
+use lifecycle::{action, next, served, Action, Event, Phase, MAX_REQUESTS};
 use router::{compile, dispatch_indexed, Dispatch};
 use std::env;
 use std::io::{Read, Write};
@@ -127,8 +128,51 @@ fn finish(stream: &mut TcpStream, out: &[u8]) {
     }
 }
 
-/// Serves one connection until the client closes it, an error, or a bad
-/// request.
+/// What the buffer holds, for the connection machine: a complete request
+/// (whether it asks to close, and the `keep-alive` flag), part of one, or
+/// one that cannot be read.
+fn see(buf: &[u8], filled: usize) -> (Event, bool) {
+    match parse_request(&buf[..filled]) {
+        Request::Complete(_, _, end) => {
+            let (close, keep) = closes(&buf[..end]);
+            (Event::Complete(close), keep)
+        }
+        Request::Partial => (Event::Partial(filled == CAPACITY), false),
+        Request::Invalid(_) => (Event::Invalid, false),
+    }
+}
+
+/// Moves the machine on: the action for `e`, and the new phase and count.
+pub fn step(phase: &mut Phase, n: &mut usize, e: Event) -> Action {
+    let a = action(*phase, *n, e);
+    let p = next(*phase, *n, e);
+    if *n < MAX_REQUESTS {
+        *n = served(*phase, *n, e);
+    }
+    *phase = p;
+    a
+}
+
+/// Answers the complete request at the start of `buf`, closing after it
+/// if `close`, and moves the rest of the buffer to its start. Returns the
+/// new fill.
+pub fn answer_one(out: &mut Vec<u8>, index: &[usize], buf: &mut [u8], filled: usize, close: bool, keep: bool) -> usize {
+    match parse_request(&buf[..filled]) {
+        Request::Complete(e, kind, end) => {
+            handle(out, index, &buf[..end], e, kind, close, keep && !close);
+            let mut i = 0;
+            while end + i < filled {
+                buf[i] = buf[end + i];
+                i += 1;
+            }
+            filled - end
+        }
+        _ => filled,
+    }
+}
+
+/// Serves one connection. What it does next is decided by the proven
+/// machine of `crates/lifecycle`; this loop only does the I/O.
 #[unconfined]
 fn serve(mut stream: TcpStream) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
@@ -138,12 +182,14 @@ fn serve(mut stream: TcpStream) {
     let mut filled = 0;
     let mut out: Vec<u8> = Vec::new();
     let index = compile(ROUTES);
+    let mut phase = Phase::Open;
+    let mut n = 0;
     loop {
-        match parse_request(&buf[..filled]) {
-            Request::Complete(e, kind, end) => {
-                let (close, keep) = closes(&buf[..end]);
+        let (seen, keep) = see(&buf, filled);
+        match step(&mut phase, &mut n, seen) {
+            Action::Answer(close) => {
                 out.clear();
-                handle(&mut out, &index, &buf[..end], e, kind, close, keep);
+                filled = answer_one(&mut out, &index, &mut buf, filled, close, keep);
                 if close {
                     finish(&mut stream, &out);
                     return;
@@ -151,32 +197,34 @@ fn serve(mut stream: TcpStream) {
                 if stream.write_all(&out).is_err() {
                     return;
                 }
-                let mut i = 0;
-                while end + i < filled {
-                    buf[i] = buf[end + i];
-                    i += 1;
-                }
-                filled -= end;
             }
-            Request::Partial => {
-                if filled == CAPACITY {
-                    out.clear();
-                    respond(&mut out, Response::new(413, b"Content Too Large", b"text/plain", b"request too large\n"), true, false);
-                    finish(&mut stream, &out);
+            Action::Read => match stream.read(&mut buf[filled..]) {
+                Ok(0) => {
+                    step(&mut phase, &mut n, Event::Eof);
                     return;
                 }
-                match stream.read(&mut buf[filled..]) {
-                    Ok(0) => return,
-                    Ok(n) => filled += n,
-                    Err(_) => return,
+                Ok(k) => filled += k,
+                Err(_) => {
+                    step(&mut phase, &mut n, Event::Idle);
+                    return;
                 }
+            },
+            Action::TooLarge => {
+                out.clear();
+                respond(&mut out, Response::new(413, b"Content Too Large", b"text/plain", b"request too large\n"), true, false);
+                finish(&mut stream, &out);
+                return;
             }
-            Request::Invalid(_) => {
+            Action::BadRequest => {
                 out.clear();
                 respond(&mut out, Response::bad_request(b"bad request\n"), true, false);
                 finish(&mut stream, &out);
                 return;
             }
+            Action::Wait => return,
+            Action::Shutdown => return,
+            Action::Drain => return,
+            Action::Close => return,
         }
     }
 }

@@ -252,6 +252,8 @@ up to date as each phase lands.
 
 ### Phase 9: a sturdy server
 
+- **Connection state machine:** done (`crates/lifecycle`), proven, and
+  used by both server modes; see below for what it states.
 - **Connection state machine, proven:** what a connection may do next
   (read, answer, close), with the rule "an answer is written only for a
   complete request, in order" and the limits (size, count, time).

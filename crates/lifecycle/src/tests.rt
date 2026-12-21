@@ -1,0 +1,51 @@
+use super::*;
+
+fn check(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+fn run(events: &[Event]) -> (Phase, usize, Action) {
+    let mut p = Phase::Open;
+    let mut n = 0;
+    let mut a = Action::Wait;
+    for &e in events {
+        a = action(p, n, e);
+        let p2 = next(p, n, e);
+        if n < MAX_REQUESTS {
+            n = served(p, n, e);
+        }
+        p = p2;
+    }
+    (p, n, a)
+}
+
+#[test]
+fn keeps_alive_then_closes() {
+    let (p, n, a) = run(&[Event::Partial(false), Event::Complete(false), Event::Flushed]);
+    check(p == Phase::Open && n == 1 && a == Action::Read);
+    let (p, n, a) = run(&[Event::Complete(false), Event::Complete(true)]);
+    check(p == Phase::Closing && n == 2 && a == Action::Answer(true));
+    let (p, _, a) = run(&[Event::Complete(true), Event::Complete(false)]);
+    check(p == Phase::Closing && a == Action::Wait);
+    let (p, _, a) = run(&[Event::Complete(true), Event::Flushed]);
+    check(p == Phase::Draining && a == Action::Shutdown);
+    let (p, _, a) = run(&[Event::Complete(true), Event::Flushed, Event::Complete(false), Event::Eof]);
+    check(p == Phase::Done && a == Action::Close);
+}
+
+#[test]
+fn refuses_and_limits() {
+    let (p, _, a) = run(&[Event::Partial(true)]);
+    check(p == Phase::Closing && a == Action::TooLarge);
+    let (p, _, a) = run(&[Event::Invalid]);
+    check(p == Phase::Closing && a == Action::BadRequest);
+    let (p, _, a) = run(&[Event::Complete(false), Event::Idle]);
+    check(p == Phase::Done && a == Action::Close);
+    let (p, _, a) = run(&[Event::Eof]);
+    check(p == Phase::Done && a == Action::Close);
+    check(action(Phase::Open, 998, Event::Complete(false)) == Action::Answer(false));
+    check(action(Phase::Open, 999, Event::Complete(false)) == Action::Answer(true));
+    check(next(Phase::Open, 999, Event::Complete(false)) == Phase::Closing);
+}
