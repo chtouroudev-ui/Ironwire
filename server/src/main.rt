@@ -37,6 +37,8 @@ use std::time::{Duration, Instant};
 pub struct Shared {
     pub stop: AtomicUsize,
     pub running: AtomicUsize,
+    /// A connection without a byte for this long is closed.
+    pub idle_seconds: usize,
 }
 
 impl Shared {
@@ -243,6 +245,19 @@ impl Logger {
         push_line(&mut self.lines, &id, method, path, status, out.len() - start);
     }
 
+    /// Logs a request refused before it could be read (400, 413): its
+    /// method and path are unknown, and written `-`.
+    pub fn refused(&mut self, status: u16, bytes: usize) {
+        if !self.on {
+            return;
+        }
+        let mut id = self.name.clone();
+        id.push(b'-');
+        response::push_decimal(&mut id, self.count);
+        self.count += 1;
+        push_line(&mut self.lines, &id, b"-", b"-", status, bytes);
+    }
+
     /// Writes the lines logged so far.
     #[unconfined]
     pub fn flush(&mut self) {
@@ -318,7 +333,7 @@ fn serve(mut stream: TcpStream, mut log: Logger, shared: &Shared) {
                     // soon; 10 s without a byte is the time limit.
                     let waited = e.kind() == std::io::ErrorKind::WouldBlock || e.kind() == std::io::ErrorKind::TimedOut;
                     idle += 1;
-                    if !waited || idle >= 10 {
+                    if !waited || idle >= shared.idle_seconds {
                         step(&mut phase, &mut n, Event::Idle);
                         return;
                     }
@@ -327,12 +342,16 @@ fn serve(mut stream: TcpStream, mut log: Logger, shared: &Shared) {
             Action::TooLarge => {
                 out.clear();
                 respond(&mut out, Response::new(413, b"Content Too Large", b"text/plain", b"request too large\n"), true, false);
+                log.refused(413, out.len());
+                log.flush();
                 finish(&mut stream, &out);
                 return;
             }
             Action::BadRequest => {
                 out.clear();
                 respond(&mut out, Response::bad_request(b"bad request\n"), true, false);
+                log.refused(400, out.len());
+                log.flush();
                 finish(&mut stream, &out);
                 return;
             }
@@ -362,7 +381,7 @@ fn setting(file: &[u8], key: &[u8]) -> Option<String> {
 /// Address, mode and workers: from `--config FILE`, read by the proven
 /// parser of `crates/config`, or from the arguments.
 #[unconfined]
-fn settings() -> (String, String, usize, bool) {
+fn settings() -> (String, String, usize, bool, usize) {
     let arguments: Vec<String> = env::args().skip(1).collect();
     if arguments.len() == 2 && arguments[0] == "--config" {
         let file = match fs::read(arguments[1].as_str()) {
@@ -401,16 +420,33 @@ fn settings() -> (String, String, usize, bool) {
             }
             None => false,
         };
+        let idle_seconds = match setting(&file, b"idle_seconds") {
+            Some(v) => match v.parse::<usize>() {
+                Ok(n) => {
+                    if n >= 1 && n <= 3600 {
+                        n
+                    } else {
+                        eprintln!("idle_seconds: from 1 to 3600");
+                        std::process::exit(2);
+                    }
+                }
+                Err(_) => {
+                    eprintln!("idle_seconds: not a number");
+                    std::process::exit(2);
+                }
+            },
+            None => 10,
+        };
         if mode != "threads" && mode != "epoll" {
             eprintln!("mode: threads or epoll");
             std::process::exit(2);
         }
-        return (address, mode, workers, logging);
+        return (address, mode, workers, logging, idle_seconds);
     }
     let address = arguments.get(0).cloned().unwrap_or(String::from("127.0.0.1:8080"));
     let mode = arguments.get(1).cloned().unwrap_or(String::from("threads"));
     let workers = arguments.get(2).and_then(|w| w.parse().ok()).unwrap_or(4);
-    (address, mode, workers, false)
+    (address, mode, workers, false, 10)
 }
 
 /// Accepts connections until a stop, then closes the listener.
@@ -445,11 +481,11 @@ fn main() {
     // Before any thread starts: SIGTERM and SIGINT are then read here, and
     // the other threads never see them.
     let signals = Signals::new(&[Signal::Terminate, Signal::Interrupt]);
-    let (address, mode, workers, logging) = settings();
+    let (address, mode, workers, logging, idle_seconds) = settings();
     let listener = TcpListener::bind(address.as_str()).unwrap();
     let local = listener.local_addr().unwrap();
     println!("listening on {} ({})", local, mode);
-    let shared = Arc::new(Shared { stop: AtomicUsize::new(0), running: AtomicUsize::new(0) });
+    let shared = Arc::new(Shared { stop: AtomicUsize::new(0), running: AtomicUsize::new(0), idle_seconds });
     if mode == "epoll" {
         events::run(listener, workers, logging, shared.clone());
     } else {
