@@ -16,6 +16,7 @@ is not.
 | Query value, percent-encoding | `router::query_value`, `router::check_value` | yes |
 | Chunked data | `body::chunk_size` | yes |
 | Keep the connection open? (`Connection: close`, `keep-alive`, HTTP/1.0) | `connection::persistent` | yes |
+| What to do next: answer, read, 400, 413, stop writing, close | `lifecycle::action`, `next`, `served`, the same machine in both modes | yes: an answer only for a complete request while open, nothing after the last answer, at most 1,000 requests per connection |
 | Status line, header fields, `Content-Length`, numbers in bodies | `response::push_status`, `push_field`, `push_content_length`, `push_decimal` | yes: no CR or LF can get into a field, and lengths read back as written |
 | The handlers, and which response they choose | `server/src/app.rt`, written against `crates/ironwire` | no |
 
@@ -26,7 +27,10 @@ is not.
   event loops on nonblocking sockets, at most 4,096 connections each, idle
   connections closed after 10 s.
 - Keep-alive, pipelined requests (the bytes after `end` are kept for the
-  next request).
+  next request). A connection carries at most 1,000 requests; the
+  1,000th is answered with `Connection: close` (`lifecycle::MAX_REQUESTS`),
+  and a client connects again, as it does with nginx's
+  `keepalive_requests`.
 - A request (head and body) may take at most 64 KiB; a larger one gets 413
   and the connection closes. The head limits are the proven ones (8 KiB
   line, 100 fields, 16 KiB of fields).

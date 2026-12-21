@@ -294,3 +294,22 @@ output in [`benchmarks/2026-12-21-load-phase7/`](benchmarks/2026-12-21-load-phas
 The proven writers cost nothing visible next to the earlier runs; with
 the load generator on the same machine, differences of this size are
 within the noise.
+
+### Phase 9: the connection machine
+
+From phase 9 every decision on a connection (answer, read, 400, 413,
+close) comes from the proven machine of `crates/lifecycle`, and a
+connection carries at most 1,000 requests: the load generator now
+connects again when the server closes, as a client would. Same test, one
+run each; raw output in
+[`benchmarks/2026-12-22-load-phase9/`](benchmarks/2026-12-22-load-phase9/).
+
+| Mode | Run | Requests/s | p50 | p99 | Wrong |
+|---|---|---|---|---|---|
+| a thread per connection | first | 954,633 | 60 µs | 171 µs | 0 |
+| a thread per connection | after abuse | 994,134 | 60 µs | 125 µs | 0 |
+| `epoll`, 4 workers | first | 654,355 | 88 µs | 238 µs | 0 |
+| `epoll`, 4 workers | after abuse | 765,983 | 78 µs | 172 µs | 0 |
+
+The rates match phase 7 within the noise, with a new connection every
+1,000 requests.

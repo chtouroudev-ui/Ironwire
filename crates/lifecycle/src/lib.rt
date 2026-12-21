@@ -1,0 +1,169 @@
+// What a connection does next (phase 9), as a state machine proven to
+// keep the rules of `specs/Lib.antt` and `proofs/Rules.antt`: a request is
+// answered only when it is complete and the connection is open; nothing
+// is read or answered once the last answer is queued; the time limit
+// always closes; a connection carries at most `MAX_REQUESTS` requests.
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+/// Where a connection is.
+#[derive(Copy, Clone, Drop, PartialEq)]
+pub enum Phase {
+    /// Reading requests and answering them, in order.
+    Open,
+    /// The last answer is queued: send it, read and answer nothing more.
+    Closing,
+    /// Writing has stopped: drop what the client sends until it hangs up.
+    Draining,
+    /// Closed.
+    Done,
+}
+
+/// What the server saw.
+#[derive(Copy, Clone, Drop)]
+pub enum Event {
+    /// The buffer starts with a complete request; true if it asks to close.
+    Complete(bool),
+    /// Only part of a request; true if the buffer is full.
+    Partial(bool),
+    /// A request that cannot be read.
+    Invalid,
+    /// The client sent its last byte.
+    Eof,
+    /// Everything queued was sent.
+    Flushed,
+    /// The time limit passed.
+    Idle,
+}
+
+/// What to do.
+#[derive(Copy, Clone, Drop, PartialEq)]
+pub enum Action {
+    /// Answer the request at the start of the buffer; true to close after.
+    Answer(bool),
+    /// Read more bytes.
+    Read,
+    /// Answer 413 and close.
+    TooLarge,
+    /// Answer 400 and close.
+    BadRequest,
+    /// Nothing until the next event.
+    Wait,
+    /// Stop writing (half close).
+    Shutdown,
+    /// Read and drop what the client sends.
+    Drain,
+    /// Close the connection.
+    Close,
+}
+
+/// The most requests one connection may carry.
+pub const MAX_REQUESTS: usize = 1000;
+
+/// Whether the request after `n` answered ones is the last allowed.
+#[total]
+pub fn last(n: usize) -> bool
+    ensures { result ≡ specs.last n }
+{
+    n >= MAX_REQUESTS - 1
+}
+
+/// What to do on `e`, in phase `p`, after `n` answered requests.
+#[total]
+pub fn action(p: Phase, n: usize, e: Event) -> Action
+    ensures { result ≡ specs.action p n e }
+{
+    match p {
+        Phase::Open => match e {
+            Event::Complete(c) => Action::Answer(c || last(n)),
+            Event::Partial(full) => {
+                if full { Action::TooLarge } else { Action::Read }
+            }
+            Event::Invalid => Action::BadRequest,
+            Event::Eof => Action::Close,
+            Event::Flushed => Action::Read,
+            Event::Idle => Action::Close,
+        },
+        Phase::Closing => match e {
+            Event::Flushed => Action::Shutdown,
+            Event::Idle => Action::Close,
+            Event::Complete(_) => Action::Wait,
+            Event::Partial(_) => Action::Wait,
+            Event::Invalid => Action::Wait,
+            Event::Eof => Action::Wait,
+        },
+        Phase::Draining => match e {
+            Event::Eof => Action::Close,
+            Event::Idle => Action::Close,
+            Event::Complete(_) => Action::Drain,
+            Event::Partial(_) => Action::Drain,
+            Event::Invalid => Action::Drain,
+            Event::Flushed => Action::Drain,
+        },
+        Phase::Done => Action::Wait,
+    }
+}
+
+/// The phase after `e`.
+#[total]
+pub fn next(p: Phase, n: usize, e: Event) -> Phase
+    ensures { result ≡ specs.next p n e }
+{
+    match p {
+        Phase::Open => match e {
+            Event::Complete(c) => {
+                if c || last(n) { Phase::Closing } else { Phase::Open }
+            }
+            Event::Partial(full) => {
+                if full { Phase::Closing } else { Phase::Open }
+            }
+            Event::Invalid => Phase::Closing,
+            Event::Eof => Phase::Done,
+            Event::Flushed => Phase::Open,
+            Event::Idle => Phase::Done,
+        },
+        Phase::Closing => match e {
+            Event::Flushed => Phase::Draining,
+            Event::Idle => Phase::Done,
+            Event::Complete(_) => Phase::Closing,
+            Event::Partial(_) => Phase::Closing,
+            Event::Invalid => Phase::Closing,
+            Event::Eof => Phase::Closing,
+        },
+        Phase::Draining => match e {
+            Event::Eof => Phase::Done,
+            Event::Idle => Phase::Done,
+            Event::Complete(_) => Phase::Draining,
+            Event::Partial(_) => Phase::Draining,
+            Event::Invalid => Phase::Draining,
+            Event::Flushed => Phase::Draining,
+        },
+        Phase::Done => Phase::Done,
+    }
+}
+
+/// How many requests are answered after `e`. Never more than
+/// `MAX_REQUESTS`, for a connection that starts open with none (see
+/// `served-bound` in `proofs/Rules.antt`).
+#[total]
+pub fn served(p: Phase, n: usize, e: Event) -> usize
+    requires { n < 1000 }
+    ensures { result ≡ specs.served p n e }
+{
+    match p {
+        Phase::Open => match e {
+            Event::Complete(_) => n + 1,
+            Event::Partial(_) => n,
+            Event::Invalid => n,
+            Event::Eof => n,
+            Event::Flushed => n,
+            Event::Idle => n,
+        },
+        Phase::Closing => n,
+        Phase::Draining => n,
+        Phase::Done => n,
+    }
+}

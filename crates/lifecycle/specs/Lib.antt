@@ -1,0 +1,112 @@
+-- What a connection does next (phase 9). A connection is in one of four
+-- phases, and has answered `n` requests:
+--   Open      reading requests and answering them, in order;
+--   Closing   the last answer is queued: nothing more is read or answered,
+--             what is queued is sent;
+--   Draining  writing has stopped; the bytes the client still sends are
+--             read and dropped until it hangs up, so that it reads the
+--             answer before the close;
+--   Done      the connection is closed.
+-- An event is what the server saw: the buffer holds a complete request
+-- (and whether that request asks to close), only part of one (and whether
+-- the buffer is full), a request that cannot be read, the end of the
+-- client's bytes, the queued bytes all sent, or the time limit passed.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, cond, false, leb, true, ℕ, ◌||◌, ◌+◌
+from Rattle.lifecycle.types use Action, Event, Phase
+
+-- The most requests one connection may carry; the last one is answered
+-- with a close.
+abbrev pub max_requests : ℕ
+max_requests = 1000
+
+abbrev pub last : ℕ → Bool
+last n = leb max_requests (n + 1)
+
+abbrev pub action : Phase → ℕ → Event → Action
+action Phase.Open n (Event.Complete c) = Action.Answer (c || last n)
+action Phase.Open n (Event.Partial full) = cond full Action.TooLarge Action.Read
+action Phase.Open n Event.Invalid = Action.BadRequest
+action Phase.Open n Event.Eof = Action.Close
+action Phase.Open n Event.Flushed = Action.Read
+action Phase.Open n Event.Idle = Action.Close
+action Phase.Closing n (Event.Complete c) = Action.Wait
+action Phase.Closing n (Event.Partial full) = Action.Wait
+action Phase.Closing n Event.Invalid = Action.Wait
+action Phase.Closing n Event.Eof = Action.Wait
+action Phase.Closing n Event.Flushed = Action.Shutdown
+action Phase.Closing n Event.Idle = Action.Close
+action Phase.Draining n (Event.Complete c) = Action.Drain
+action Phase.Draining n (Event.Partial full) = Action.Drain
+action Phase.Draining n Event.Invalid = Action.Drain
+action Phase.Draining n Event.Eof = Action.Close
+action Phase.Draining n Event.Flushed = Action.Drain
+action Phase.Draining n Event.Idle = Action.Close
+action Phase.Done n e = Action.Wait
+
+abbrev pub next : Phase → ℕ → Event → Phase
+next Phase.Open n (Event.Complete c) = cond (c || last n) Phase.Closing Phase.Open
+next Phase.Open n (Event.Partial full) = cond full Phase.Closing Phase.Open
+next Phase.Open n Event.Invalid = Phase.Closing
+next Phase.Open n Event.Eof = Phase.Done
+next Phase.Open n Event.Flushed = Phase.Open
+next Phase.Open n Event.Idle = Phase.Done
+next Phase.Closing n Event.Flushed = Phase.Draining
+next Phase.Closing n Event.Idle = Phase.Done
+next Phase.Closing n (Event.Complete c) = Phase.Closing
+next Phase.Closing n (Event.Partial full) = Phase.Closing
+next Phase.Closing n Event.Invalid = Phase.Closing
+next Phase.Closing n Event.Eof = Phase.Closing
+next Phase.Draining n Event.Eof = Phase.Done
+next Phase.Draining n Event.Idle = Phase.Done
+next Phase.Draining n (Event.Complete c) = Phase.Draining
+next Phase.Draining n (Event.Partial full) = Phase.Draining
+next Phase.Draining n Event.Invalid = Phase.Draining
+next Phase.Draining n Event.Flushed = Phase.Draining
+next Phase.Done n e = Phase.Done
+
+abbrev pub served : Phase → ℕ → Event → ℕ
+served Phase.Open n (Event.Complete c) = n + 1
+served Phase.Open n (Event.Partial full) = n
+served Phase.Open n Event.Invalid = n
+served Phase.Open n Event.Eof = n
+served Phase.Open n Event.Flushed = n
+served Phase.Open n Event.Idle = n
+served Phase.Closing n e = n
+served Phase.Draining n e = n
+served Phase.Done n e = n
+
+abbrev pub is_answer : Action → Bool
+is_answer (Action.Answer c) = true
+is_answer Action.Read = false
+is_answer Action.TooLarge = false
+is_answer Action.BadRequest = false
+is_answer Action.Wait = false
+is_answer Action.Shutdown = false
+is_answer Action.Drain = false
+is_answer Action.Close = false
+
+abbrev pub reads : Action → Bool
+reads (Action.Answer c) = false
+reads Action.Read = true
+reads Action.TooLarge = false
+reads Action.BadRequest = false
+reads Action.Wait = false
+reads Action.Shutdown = false
+reads Action.Drain = false
+reads Action.Close = false
+
+abbrev pub is_complete : Event → Bool
+is_complete (Event.Complete c) = true
+is_complete (Event.Partial full) = false
+is_complete Event.Invalid = false
+is_complete Event.Eof = false
+is_complete Event.Flushed = false
+is_complete Event.Idle = false
+
+abbrev pub is_open : Phase → Bool
+is_open Phase.Open = true
+is_open Phase.Closing = false
+is_open Phase.Draining = false
+is_open Phase.Done = false
