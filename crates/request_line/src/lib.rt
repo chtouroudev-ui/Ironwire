@@ -225,7 +225,7 @@ pub fn parse_request_line(buf: &[u8]) -> Line
                 Line::Partial
             }
         }
-        other => other,
+        other => other, // catch-all: every other answer passes through
     }
 }
 

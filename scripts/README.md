@@ -12,3 +12,9 @@
   load and checks its answers; see `docs/benchmarks.md`.
 
 Planned: `check-all.sh` (build, proofs, tests).
+
+## check_patterns.sh
+
+Lists `match` arms whose pattern is a lone lowercase name, which binds
+every value, and fails unless the line says `// catch-all:`. See
+`docs/trust.md`, known Rattle limitations.

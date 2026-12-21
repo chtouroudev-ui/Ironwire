@@ -73,7 +73,9 @@ not claims, until the table above says otherwise.
 A proof only covers what its specification says. If the specification is
 wrong, the proven code is wrong too. Read the spec in
 `crates/<module>/specs/` before relying on a guarantee. The full boundary
-between proven, tested and assumed is in [docs/trust.md](docs/trust.md).
+between proven, tested and assumed is in [docs/trust.md](docs/trust.md),
+with the [known Rattle limitations](docs/trust.md#known-rattle-limitations-and-what-ironwire-does-about-them)
+and how Ironwire handles each.
 
 ## Status
 

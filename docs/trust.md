@@ -48,10 +48,60 @@ These hold for every module and are outside what any Ironwire proof covers:
 
 ## What is not covered, always
 
-- Stack or heap exhaustion is not ruled out.
+- Stack or heap exhaustion is not ruled out: a proof says what happens if
+  the program does not run out of memory or stack (see below).
 - Timing: there is no constant-time guarantee.
 - Performance is measured, never proven.
 - Anything in `bench/`, and any future network layer, is unproven code.
+
+## Known Rattle limitations, and what Ironwire does about them
+
+Rattle is a research preview, and a public critique (December 2026) listed
+some of its weak points. Here is each one as it applies to Ironwire, with
+what we checked on Rattle commit `3237c14`.
+
+- **Running out of memory or stack.** Rattle's guarantees assume the
+  program does not run out of memory or stack: a program that aborts at
+  once, for example by asking for `usize::MAX` bytes, satisfies any
+  contract, because the proof only says what happens if it does not stop.
+  So a proven Ironwire function either returns the proven answer or the
+  process stops; it never returns a wrong one. The parsers, the body
+  decoder and `dispatch_indexed` allocate nothing and do not recurse; only
+  `router::compile` allocates (one `Vec`, four numbers per route, built
+  once at start). The server's buffers are bounded (64 KiB per
+  connection, 4,096 connections per worker in `epoll` mode).
+- **Patterns that silently match everything.** The critique says that a
+  mistyped literal (`1u8`), a constant (`LIMIT`) or `n+1` in a pattern can
+  become a new variable that matches anything, with no warning. What we
+  found:
+  - in Rattle code, a constant such as `LIMIT` and a suffixed literal such
+    as `1u8` compare as in Rust (we tested both); a lone lowercase name
+    such as `limit` does bind everything, and Rattle prints no warning,
+    not even for the arms after it that can never run;
+  - in AnTT specifications, a constructor name that is not in scope (such
+    as `zero` without its import) is an **error** that stops the build
+    ("names no constructor here, so it is a variable"), not a hidden
+    warning.
+  We read every `match` and `matches!` in `crates/`, `server/` and
+  `bench/`: the only arms that bind everything are two `other => other`
+  arms that are meant to. `scripts/check_patterns.sh` fails on any arm
+  that is a lone lowercase name unless its line says `// catch-all:`, so a
+  new one cannot slip in unnoticed. And in proven code such a mistake
+  would usually also break a proof or a test, since the code would no
+  longer match its spec.
+- **The cost of proofs.** In Rattle's own `exprc` example, proofs are about
+  ten times longer than the code. In Ironwire they are not: about 1,130
+  lines of code, 750 of specification and 930 of proof across the five
+  proven crates (see `docs/findings.md`). The specs restate the RFCs, not
+  the code, so writing the logic twice is the point rather than waste.
+- **`println!` and other I/O lose the guarantees.** A function that prints
+  or uses sockets must be `#[unconfined]`, and is not covered by the
+  proofs. In Ironwire, only `server/` and `bench/` are unconfined; every
+  proven crate is pure (bytes in, answer out), and the server only calls
+  them.
+- **Build time.** Building the Rattle toolchain takes hours, and the
+  toolchain binary itself is not covered by a theorem: the compiler is
+  trusted, as listed above.
 
 ## Rules for this file
 
