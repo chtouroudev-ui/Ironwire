@@ -1,0 +1,7 @@
+# GitHub language statistics (Linguist).
+# Rattle source (.rt) is Rust-like; count it as Rust.
+*.rt linguist-language=Rust linguist-detectable
+# Tests generated from corpus/ by scripts/.
+crates/*/src/corpus.rt linguist-generated
+# Python helper scripts that generate the corpus: tooling, not the project.
+scripts/*.py linguist-detectable=false
