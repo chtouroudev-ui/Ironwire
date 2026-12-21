@@ -203,6 +203,10 @@ pub fn parse_request_line(buf: &[u8]) -> Line
     ensures in_bounds {
         (m t : ℕ) (v : types.Version) → result ≡ types.Line.Complete m t v → m + t + 12 ≤ length buf.now
     }
+    ensures settled {
+        ¬ (specs.parse_request_line buf.now ≡ types.Line.Partial)
+        → (more : List ℕ) → specs.parse_request_line (buf.now ++ more) ≡ specs.parse_request_line buf.now
+    }
 {
     let limited = if buf.len() > MAX_LINE { &buf[..MAX_LINE] } else { buf };
     match parse_unlimited(limited) {
