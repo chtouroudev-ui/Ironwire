@@ -36,7 +36,8 @@ the limit, a partial line may only be able to end as too long).
 
 **Header fields.** `parse_field` (one line) and `parse_block` (lines until
 the empty line, at most 100 fields and 16 KiB) are proven total and equal to
-their specification, with every position inside the buffer.
+their specification, with every position inside the buffer. A block that is
+complete or invalid is proven to stay so whatever bytes follow.
 
 This table is the heart of the project. It is updated with every module,
 and a row only says "proven" once `bazel build` has checked the proof.
@@ -44,7 +45,7 @@ and a row only says "proven" once `bazel build` has checked the proof.
 | Module | Status | Proven | Only tested | Assumed |
 |---|---|---|---|---|
 | `request_line` | line parsed, 4 contracts (the 4th without the limit) | `parse_request_line`: total, equal to the spec, positions in bounds, a decided answer never changes, a partial line can be finished; `path_len` equal to the spec | 38 tests: 72 hand-written inputs, 205 corpus files, 4,240 prefixes | Rattle front end, x86-64 Linux model, the spec |
-| `headers` | field lines and the block parsed (milestone 2 in progress) | `parse_field` and `parse_block`: total, equal to the spec (limits included), positions in bounds | 12 tests (58 inputs) | Rattle front end, x86-64 Linux model, the spec |
+| `headers` | field lines and the block parsed (milestone 2 in progress) | `parse_field` and `parse_block`: total, equal to the spec (limits included), positions in bounds, a decided answer never changes | 12 tests (58 inputs) | Rattle front end, x86-64 Linux model, the spec |
 
 Target guarantees for `request_line` (milestone 1): memory safety,
 termination, no panic, and agreement with the specification. They are goals,

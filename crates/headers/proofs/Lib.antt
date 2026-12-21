@@ -5,7 +5,14 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from native.List use drop-drop, drop_of_length-le, take_of_length-le
 from Rattle.headers.crate.proofs.Block use block-step
+from Rattle.headers.crate.proofs.Stable use parse_block-append
+from Rattle.headers.crate.needs use parse_block-returns-clause-settled-goal
 
 pub mod Block
+pub mod Stable
 
 pub ruleset default_tactic = (auto, drop_next, drop_of_length-le, take_of_length-le, drop-drop, block-step)
+
+-- A decided block stays decided: see proofs/Stable.antt.
+pub parse_block-returns-clause-settled {𝓁} : parse_block-returns-clause-settled-goal {𝓁}
+parse_block-returns-clause-settled known = λ np more. parse_block-append known.args.buf.now more np
