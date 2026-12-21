@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.router.crate.given use seg_len-given, same-given, match_route-given, param-given, until-given, dispatch-given
+from Rattle.router.crate.given use seg_len-given, same-given, match_route-given, param-given, until-given, dispatch-given, parse_number-given, check_value-given
 use Rattle.router.specs as specs
 from RattleGenerated.Prelude use drop, length, ℕ, ◌+◌, ◌≡◌, ◌≤◌
 
@@ -63,5 +63,23 @@ dispatch = record {
       ≡ specs.dispatch now.table.now now.method.now now.path.now)
     × (now.pos ≤ length now.table.now)
     × (now.idx ≤ now.pos);
+  loop-left-measure = λ now. now.left;
+}
+
+-- The digits read so far are worth `acc`, which never passes the maximum.
+abbrev pub parse_number {𝓁} : parse_number-given {𝓁, _}
+parse_number = record {
+  loop-b = λ now.
+    (specs.digits_from now.acc now.seen now.b-iterator ≡ specs.parse_number now.buf.now)
+    × (now.acc ≤ 999999999999999999);
+}
+
+-- The spec goes on from byte `i`, with `n` bytes decoded.
+abbrev pub check_value {𝓁} : check_value-given {𝓁, _}
+check_value = record {
+  loop-left = λ now.
+    (specs.decode_from now.left now.n now.slash (drop now.i now.buf.now) ≡ specs.check_value now.buf.now now.slash)
+    × (now.i ≤ length now.buf.now)
+    × (now.n ≤ now.i);
   loop-left-measure = λ now. now.left;
 }

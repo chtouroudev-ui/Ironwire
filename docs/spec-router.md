@@ -91,6 +91,37 @@ It is proven total, equal to the spec (`specs.dispatch`), and in bounds
   that follows the first space.
 - Lines end with LF; the last one may end the text without it.
 
+## Checking parameters (done)
+
+**Numbers.** `parse_number(buf)` reads an unsigned decimal number: one or
+more digits and nothing else, at most `MAX_NUMBER` = 10^18 - 1. Leading
+zeros are allowed (`007` is 7); a sign, spaces, `0x` or an exponent are
+not. Proven total, equal to the spec, with no overflow.
+
+**Percent-encoding.** `check_value(buf, slash)` checks that a value
+percent-decodes well (RFC 3986, section 2.1) and gives its decoded length:
+
+- `%` has to be followed by two hex digits, in either case;
+- a decoded NUL byte (`%00`) is refused;
+- a `/`, raw or as `%2F`, is refused unless `slash` is true.
+
+A path parameter is checked with `slash` false: a parameter is one
+segment, and `%2F` must never act as a second one once decoded (the root
+of many path traversal bugs). A query value may allow it. `piece(buf)`
+decodes the byte at the start of a buffer, for a caller that copies the
+decoded value out. Both are proven total and equal to the spec; a piece
+takes 1 to 3 bytes, inside the buffer, and the decoded length is at most
+the encoded one.
+
+| Value | `slash` | Result |
+|---|---|---|
+| `a%20b` | false | `Valid(3)` |
+| `caf%C3%A9` | false | `Valid(5)` (UTF-8 is not checked) |
+| `%2F` | false | `Invalid` |
+| `%2F` | true | `Valid(1)` |
+| `%00` | true | `Invalid` |
+| `%4`, `%G1`, `%%41` | false | `Invalid` |
+
 ## Still to come
 
-- Validation of parameters (numbers, percent-decoding) and the query string.
+- The query string: `key=value` pairs, and a look-up by key.

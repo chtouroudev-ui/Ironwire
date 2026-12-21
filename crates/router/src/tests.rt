@@ -112,3 +112,59 @@ fn takes_parameters_from_the_found_route() {
         _ => check(false),
     }
 }
+
+fn number(buf: &[u8], n: usize) -> bool {
+    match parse_number(buf) {
+        Digits::Valid(m) => m == n,
+        Digits::Invalid => false,
+    }
+}
+
+#[test]
+fn reads_numbers() {
+    check(number(b"0", 0));
+    check(number(b"42", 42));
+    check(number(b"007", 7));
+    check(number(b"999999999999999999", 999_999_999_999_999_999));
+    check(matches!(parse_number(b""), Digits::Invalid));
+    check(matches!(parse_number(b"-1"), Digits::Invalid));
+    check(matches!(parse_number(b"+1"), Digits::Invalid));
+    check(matches!(parse_number(b"1e3"), Digits::Invalid));
+    check(matches!(parse_number(b"4 2"), Digits::Invalid));
+    check(matches!(parse_number(b"0x10"), Digits::Invalid));
+    check(matches!(parse_number(b"1000000000000000000"), Digits::Invalid));
+}
+
+fn decoded(buf: &[u8], slash: bool, n: usize) -> bool {
+    match check_value(buf, slash) {
+        Decoded::Valid(m) => m == n,
+        Decoded::Invalid => false,
+    }
+}
+
+fn bad_value(buf: &[u8], slash: bool) -> bool {
+    matches!(check_value(buf, slash), Decoded::Invalid)
+}
+
+#[test]
+fn checks_percent_encoding() {
+    check(decoded(b"", false, 0));
+    check(decoded(b"abc", false, 3));
+    check(decoded(b"a%20b", false, 3));
+    check(decoded(b"%41%42%43", false, 3));
+    check(decoded(b"caf%C3%A9", false, 5));
+    check(decoded(b"%7e", false, 1));
+    check(decoded(b"%2F", true, 1));
+    check(decoded(b"a/b", true, 3));
+    check(bad_value(b"%2F", false));
+    check(bad_value(b"%2f", false));
+    check(bad_value(b"a/b", false));
+    check(bad_value(b"%00", true));
+    check(bad_value(b"%", false));
+    check(bad_value(b"%4", false));
+    check(bad_value(b"a%4", false));
+    check(bad_value(b"%G1", false));
+    check(bad_value(b"%%41", false));
+    check(matches!(piece(b"%41x"), Piece::Byte(65, 3)));
+    check(matches!(piece(b"x%41"), Piece::Byte(120, 1)));
+}
