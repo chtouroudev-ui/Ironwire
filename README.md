@@ -27,15 +27,15 @@ guarantees cost, not to win a race.
 
 ## What is proven
 
-**Nothing yet.** The repository currently contains only the project
-skeleton and documentation. No Rattle code has been written or checked.
+**The method only.** The first piece of the request-line parser, reading
+the HTTP method, is proven. The rest of the line is not written yet.
 
 This table is the heart of the project. It is updated with every module,
 and a row only says "proven" once `bazel build` has checked the proof.
 
 | Module | Status | Proven | Only tested | Assumed |
 |---|---|---|---|---|
-| `request_line` | planned | nothing yet | nothing yet | Rattle front end, x86-64 Linux model |
+| `request_line` | method only | `parse_method`: total, and returns exactly the spec's answer | 4 tests (15 inputs) | Rattle front end, x86-64 Linux model, the spec |
 
 Target guarantees for `request_line` (milestone 1): memory safety,
 termination, no panic, and agreement with the specification. They are goals,
@@ -66,8 +66,9 @@ Building requires x86-64 Linux with AVX2, 16 GiB RAM, Bazelisk installed as
 
     bazel build //crates/request_line         # compile AND check every proof
 
-`crates/request_line` is still empty: it only shows that the toolchain is set
-up. Step-by-step instructions are in [docs/setup.md](docs/setup.md).
+    bazel test  //crates/request_line:tests
+
+Step-by-step instructions are in [docs/setup.md](docs/setup.md).
 
 ## Benchmarks
 

@@ -1,0 +1,53 @@
+use super::*;
+
+fn check(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+fn complete(buf: &[u8], n: usize) -> bool {
+    match parse_method(buf) {
+        Method::Complete(m) => m == n,
+        _ => false,
+    }
+}
+
+fn partial(buf: &[u8]) -> bool {
+    matches!(parse_method(buf), Method::Partial)
+}
+
+fn invalid(buf: &[u8]) -> bool {
+    matches!(parse_method(buf), Method::Invalid)
+}
+
+#[test]
+fn reads_common_methods() {
+    check(complete(b"GET / HTTP/1.1\r\n", 3));
+    check(complete(b"POST /users HTTP/1.1\r\n", 4));
+    check(complete(b"DELETE /x HTTP/1.1\r\n", 6));
+    check(complete(b"OPTIONS * HTTP/1.1\r\n", 7));
+}
+
+#[test]
+fn accepts_any_token() {
+    check(complete(b"M-SEARCH * HTTP/1.1\r\n", 8));
+    check(complete(b"!#$%&'*+-.^_`|~09azAZ /", 21));
+}
+
+#[test]
+fn waits_for_more_bytes() {
+    check(partial(b""));
+    check(partial(b"G"));
+    check(partial(b"GET"));
+}
+
+#[test]
+fn refuses_bad_methods() {
+    check(invalid(b" GET / HTTP/1.1\r\n"));
+    check(invalid(b"GET\t/ HTTP/1.1\r\n"));
+    check(invalid(b"GE(T / HTTP/1.1\r\n"));
+    check(invalid(b"G\x00ET / HTTP/1.1\r\n"));
+    check(invalid(b"GET\r\n"));
+    check(invalid(b"\r\nGET / HTTP/1.1\r\n"));
+}
