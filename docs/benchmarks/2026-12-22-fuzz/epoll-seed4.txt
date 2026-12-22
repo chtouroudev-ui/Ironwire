@@ -1,0 +1,6 @@
+date: 2026-12-22T00:07:45Z
+server mode: epoll, 4 workers, seed 4
+fuzz: 1000000 cases on 16 threads in 50.1 s: 178454 accepted, 686719 refused (400, 413), 134827 closed without an answer, 86255 with pipelined answers
+httparse: 31215 heads it accepts that the server refuses; 0 heads the server accepts that httparse refuses
+failures: 0; server alive at the end: true
+server RSS after: 6584 kB, threads: 5

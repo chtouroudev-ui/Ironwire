@@ -1,0 +1,6 @@
+date: 2026-12-22T00:06:40Z
+server mode: threads, seed 3
+fuzz: 1000000 cases on 16 threads in 56.4 s: 178152 accepted, 686639 refused (400, 413), 135209 closed without an answer, 85900 with pipelined answers
+httparse: 31086 heads it accepts that the server refuses; 0 heads the server accepts that httparse refuses
+failures: 0; server alive at the end: true
+server RSS after: 700 kB, threads: 2

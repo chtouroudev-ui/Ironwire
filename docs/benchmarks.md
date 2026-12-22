@@ -381,3 +381,41 @@ workers.
   test, was much noisier (native Rattle's own median went from 82 to 165 ns),
   so we ran it again once the load average was under 1.
 - The two rows from Rust include the wrapper's checks of the answer.
+
+## 2026-12-22, fuzzing the server
+
+`scripts/fuzz.sh CASES THREADS MODE` starts the experimental server and
+runs `bench/rust/src/bin/fuzz.rs` against it. Each case takes one of nine
+valid requests (some pipelined, some with a body, one chunked), applies one
+to four random mutations (flipped, inserted, deleted, moved or swapped
+bytes, inserted CR, LF, NUL or a field such as a second `Content-Length`
+or `Transfer-Encoding`, a cut end), sends it on a new connection in one to
+three writes, and reads until the server closes. A case fails if the server
+does not close within 3 s, if what it sent is not a sequence of whole
+responses (status line, CR LF line ends, one `Content-Length`, exactly that
+many bytes of body, nothing after), if a status is one it never gives, or
+if `GET /health` fails afterwards (checked every 1,000 cases).
+
+Four runs of a million cases each, two per mode, with different seeds; raw
+output in [`benchmarks/2026-12-22-fuzz/`](benchmarks/2026-12-22-fuzz/):
+
+| Run | Accepted | Refused (400, 413) | Closed without an answer | Failures |
+|---|---|---|---|---|
+| threads, seed 1 | 179,112 | 686,155 | 134,733 | 0 |
+| epoll, seed 2 | 178,108 | 686,459 | 135,433 | 0 |
+| threads, seed 3 | 178,152 | 686,639 | 135,209 | 0 |
+| epoll, seed 4 | 178,454 | 686,719 | 134,827 | 0 |
+
+The server was alive after each run, with 0.7 MB (threads) or 6.6 to
+6.9 MB (epoll) of memory. In about 3% of the cases httparse accepts a head
+that the server refuses (Ironwire is stricter, as designed: for example
+it refuses a bare LF, obsolete line folding and a field name followed by a
+space); in none did the server accept a head that httparse refuses.
+
+To check the checker, we made the server write one stray byte after each
+answer to a `POST`: 331 of 5,000 cases failed, with the stray byte shown.
+
+The fuzzer is not coverage-guided: it finds what random mutations of nine
+requests reach, which the proofs of the parsers already cover; what it
+tests is the unproven server around them.
+
