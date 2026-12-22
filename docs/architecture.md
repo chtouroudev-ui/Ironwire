@@ -58,7 +58,9 @@ ironwire/
 ├── deploy/                  # phase 12: container image, Caddy for HTTPS
 ├── ffi/                     # the crates as a shared library, UNPROVEN glue
 ├── framework/               # Rust that calls that library, UNPROVEN
-│   └── ironwire-core/       # the safe wrapper, its tests and load test
+│   ├── ironwire-core/       # the safe wrapper, its tests and load test
+│   ├── ironwire-web/        # the web framework: server, router, arguments, errors
+│   └── ironwire-test/       # a client that tests an application without a network
 ├── bench/
 │   ├── rattle/              # Rattle measurement binary
 │   ├── rust/                # httparse and matchit; load, fuzz and conformance clients
