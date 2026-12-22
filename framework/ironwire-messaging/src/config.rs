@@ -1,5 +1,6 @@
-//! The settings of messaging.
+//! The settings for NATS.
 
+use crate::broker::Rules;
 use crate::event::is_word;
 use ironwire_web::settings::{invalid, optional, required};
 use std::fmt;
@@ -7,7 +8,7 @@ use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// The settings of `Messaging`.
+/// The settings of `Messaging` with NATS.
 #[derive(Clone)]
 pub struct MessagingConfig {
     /// `NATS_URL`: `nats://host:4222`, or `tls://host:4222`.
@@ -103,9 +104,9 @@ impl MessagingConfig {
         format!("{}_DEAD", self.stream)
     }
 
-    /// How long to wait after this many tries.
-    pub(crate) fn pause_after(&self, tries: u32) -> Duration {
-        self.pause.saturating_mul(1 << tries.saturating_sub(1).min(16)).min(Duration::from_secs(300))
+    pub(crate) fn rules(&self) -> Rules {
+        let MessagingConfig { max_deliveries, pause, timeout, poll, .. } = *self;
+        Rules { max_deliveries, pause, timeout, poll }
     }
 }
 
@@ -130,7 +131,7 @@ mod tests {
 
     #[test]
     fn pauses() {
-        let config = MessagingConfig::new("nats://b");
-        assert_eq!([1, 2, 5, 10, 1000].map(|it| config.pause_after(it).as_secs()), [1, 2, 16, 300, 300]);
+        let rules = MessagingConfig::new("nats://b").rules();
+        assert_eq!([1, 2, 5, 10, 1000].map(|it| rules.pause_after(it).as_secs()), [1, 2, 16, 300, 300]);
     }
 }

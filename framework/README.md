@@ -819,6 +819,37 @@ one. Version 5.1.0 has the fix, and `ironwire-security` uses that one; but
 `chrono`, which SeaORM, SQLx and `openidconnect` use, as no longer maintained
 (RUSTSEC-2026-0543): that names no fault, and no version without the notice.
 
+### RabbitMQ
+
+With the feature `rabbitmq`, the same outbox, inbox and handlers work with RabbitMQ 4
+(`lapin` 4.13.0 of 2026-11-21). Without the feature, none of it is compiled; without the
+feature `nats`, which is on by default, nothing of NATS is.
+
+```rust
+let messaging = Messaging::connect_rabbitmq(&RabbitConfig::from_env()?)?;      // RABBITMQ_URL
+```
+
+- **An event is only kept for consumers that RabbitMQ knows.** NATS keeps all events for
+  a while, and a new consumer gets the old ones too. With RabbitMQ, a consumer gets what
+  is published after its first start, also while it is away, and an event that no consumer
+  has ever asked for is gone. So start a new consumer before what it waits for.
+- Each consumer has a queue `events.NAME`, of the kind `quorum`, which is on the disk and
+  has replicas in a cluster. An event that fails waits in `events.NAME.wait.MILLISECONDS`
+  for its next try, and goes to `events_dead` after `RABBITMQ_MAX_DELIVERIES` (10).
+- **A server that is killed in the second after it has made a queue forgets what is in
+  it**, though it said that it had it (seen with RabbitMQ 4.3.9 alone on a machine, 3
+  times of 3; from one second on, 8 of 8 were there). So this only concerns the first
+  start of a consumer, which makes all its queues at once.
+- If the subject of a consumer changes, its queue gets events with the old one too, until
+  you delete that binding.
+- RabbitMQ does not know when it gets an event twice; the inbox does, for `INBOX_DAYS`
+  (60).
+- `amqps://` is encrypted, and `RABBITMQ_CA_FILE` is for a certificate of your own.
+  `amqp://` sends the password as plain text.
+- An event that is longer than `max_message_size` of the server stays in the outbox, as
+  with NATS.
+- Not tested: a cluster of several servers, and a loss of power.
+
 ## E-mail
 
 `ironwire-mail` sends mails over SMTP, with `lettre` (0.11.26 of 2026-12-09). An

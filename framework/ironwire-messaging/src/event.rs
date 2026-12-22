@@ -1,13 +1,11 @@
 //! What goes from one service to others.
 
-use async_nats::header::NATS_MESSAGE_ID;
 use ironwire_web::{AppError, Bytes, HeaderMap, HeaderName, HeaderValue};
 use serde::de::DeserializeOwned;
 use std::fmt;
 
-/// The header with the ID. `Nats-Msg-Id` has it too, but is another one for an
-/// event that was given up, since each consumer can give it up.
-const EVENT_ID: &str = "Event-Id";
+/// The header with the ID.
+pub(crate) const EVENT_ID: &str = "Event-Id";
 
 /// Something that happened.
 #[derive(Clone)]
@@ -44,30 +42,21 @@ impl Event {
         })
     }
 
-    /// The headers of its message. `unique` lets NATS know that it has it already.
-    pub(crate) fn headers(&self, unique: &str) -> async_nats::HeaderMap {
-        let mut headers = async_nats::HeaderMap::new();
-        headers.insert(NATS_MESSAGE_ID, unique);
-        headers.insert(EVENT_ID, self.id.as_str());
-        for (name, value) in &self.trace {
-            headers.insert(name.as_str(), value.to_str().unwrap_or_default());
-        }
-        headers
-    }
-
-    /// From a message in this stream. None if it is not one of `publish`.
-    pub(crate) fn read(message: &async_nats::Message, stream: &str) -> Option<Event> {
-        let headers = message.headers.as_ref()?;
-        let subject = message.subject.as_str().strip_prefix(stream)?.strip_prefix('.')?;
-        let id = headers.get(EVENT_ID)?.as_str();
+    /// From the parts of a message. None if `publish` cannot have made it.
+    pub(crate) fn read<'a>(
+        id: &str,
+        subject: &str,
+        data: Bytes,
+        header: impl Fn(&str) -> Option<&'a str>,
+    ) -> Option<Event> {
         let mut trace = HeaderMap::new();
         for name in ["traceparent", "tracestate"] {
-            if let Some(value) = headers.get(name).and_then(|it| HeaderValue::from_str(it.as_str()).ok()) {
+            if let Some(value) = header(name).and_then(|it| HeaderValue::from_str(it).ok()) {
                 trace.insert(HeaderName::from_static(name), value);
             }
         }
         // An ID that PostgreSQL cannot store would never be handled.
         let is_id = !id.is_empty() && id.len() <= 200 && id.bytes().all(|it| it.is_ascii_graphic());
-        is_id.then(|| Event { id: id.into(), subject: subject.into(), data: message.payload.clone(), trace })
+        is_id.then(|| Event { id: id.into(), subject: subject.into(), data, trace })
     }
 }

@@ -33,5 +33,6 @@ perf.data*
 /framework/.keycloak.env*
 /framework/.mongo.env*
 /framework/.redis.env*
+/framework/.rabbitmq.env*
 /framework/.mail.env*
 /dist/
