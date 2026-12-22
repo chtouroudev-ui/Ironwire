@@ -118,6 +118,16 @@ fn refused(error: JwtError) -> AppError {
 pub struct Auth {
     jwt: Option<JwtVerifier>,
     sessions: Option<Sessions>,
+    /// The same for clones only.
+    id: Arc<()>,
+}
+
+/// The user of a request, and the `Auth` that says so. An application can have
+/// several, and one must not take the word of another.
+#[derive(Clone)]
+struct Identified {
+    by: Arc<()>,
+    user: AuthUser,
 }
 
 impl Auth {
@@ -128,12 +138,14 @@ impl Auth {
     /// Accepts access tokens: `Authorization: Bearer ...`.
     pub fn with_jwt(mut self, verifier: JwtVerifier) -> Auth {
         self.jwt = Some(verifier);
+        self.id = Arc::default();
         self
     }
 
     /// Accepts the session cookies of a sign-in: `Oidc::sessions`.
     pub fn with_sessions(mut self, sessions: Sessions) -> Auth {
         self.sessions = Some(sessions);
+        self.id = Arc::default();
         self
     }
 
@@ -170,11 +182,13 @@ impl Auth {
 
     /// As `authenticate`, once for each request.
     async fn identify(&self, request: &mut Request) -> Result<AuthUser, AppError> {
-        if let Some(user) = request.extensions().get::<AuthUser>() {
-            return Ok(user.clone());
+        if let Some(known) = request.extensions().get::<Identified>()
+            && Arc::ptr_eq(&known.by, &self.id)
+        {
+            return Ok(known.user.clone());
         }
         let user = self.authenticate(request.method(), request.headers()).await?;
-        request.extensions_mut().insert(user.clone());
+        request.extensions_mut().insert(Identified { by: self.id.clone(), user: user.clone() });
         Ok(user)
     }
 }

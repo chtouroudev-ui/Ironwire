@@ -76,6 +76,27 @@ async fn a_good_token() {
     assert_eq!(provider.key_requests(), 1);
 }
 
+/// Who is let in by one `Auth` is still nobody to another, on the same request.
+#[tokio::test]
+async fn two_kinds_of_users() {
+    let provider = Provider::start().await;
+    let auth = |audience: &str| {
+        let config = JwtConfig { audiences: vec![audience.to_string()], ..config(&provider) };
+        Auth::new().with_jwt(JwtVerifier::new(config).unwrap())
+    };
+    let (public, staff) = (auth(AUDIENCE), auth("staff"));
+    let app = Router::new()
+        .route("/", get(async || "in"))
+        .route_layer(staff.require_role("USER"))
+        .route_layer(public.require_role("USER"))
+        .with_state(public);
+    let client = TestClient::new(app);
+    let token = provider.key().token("RS256", &provider.claims());
+    assert_eq!(send(&client, "/", &token).await.status(), 401);
+    let both = with(provider.claims(), "aud", json!([AUDIENCE, "staff"]));
+    assert_eq!(send(&client, "/", &provider.key().token("RS256", &both)).await.status(), 200);
+}
+
 #[tokio::test]
 async fn nobody_is_signed_in() {
     let provider = Provider::start().await;
