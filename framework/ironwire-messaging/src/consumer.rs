@@ -1,13 +1,10 @@
-//! From NATS to a transaction.
+//! From the broker to a transaction.
 
 use crate::background::Stop;
+use crate::broker::Delivery;
 use crate::event::Event;
-use crate::outbox::is_too_long;
 use crate::{Messaging, PAUSE};
-use async_nats::jetstream::consumer::{AckPolicy, PullConsumer, pull};
-use async_nats::jetstream::message::PublishMessage;
-use async_nats::jetstream::{AckKind, Message};
-use futures_util::{FutureExt, StreamExt};
+use futures_util::FutureExt;
 use ironwire_data::sea_orm::{ConnectionTrait, DatabaseTransaction, DbBackend, Statement};
 use ironwire_data::{DataError, Database, sqlx};
 use ironwire_web::trace::adopt;
@@ -16,14 +13,8 @@ use std::panic::AssertUnwindSafe;
 use std::time::{Duration, Instant};
 use tracing::Instrument;
 
-/// How long NATS lets a request for an event wait.
-const WAIT: Duration = Duration::from_secs(5);
-
 /// How often to delete what is old from the inbox.
 const CLEANING: Duration = Duration::from_secs(3600);
-
-/// When to look again at an event that cannot be put aside.
-const MUCH_LATER: Duration = Duration::from_secs(3600);
 
 /// What to do about an event.
 pub trait Handler: Send + Sync + 'static {
@@ -60,106 +51,90 @@ impl<H: Handler> Consumer<H> {
             }
         }
         // The last acknowledgements may still wait to be sent.
-        let _ = tokio::time::timeout(PAUSE, self.messaging.nats.client().flush()).await;
+        let _ = tokio::time::timeout(PAUSE, self.messaging.broker.flush()).await;
     }
 
-    /// Handles events until it is stopped, or NATS fails.
+    /// Handles events until it is stopped, or the broker fails.
     async fn session(&self, stop: &mut Stop) -> Result<(), BoxError> {
-        let config = &self.messaging.config;
-        let stream = self.messaging.events().await?;
-        let max_age = stream.cached_info().config.max_age;
-        let consumer = pull::Config {
-            durable_name: Some(self.name.clone()),
-            filter_subject: format!("{}.{}", config.stream, self.subject),
-            ack_policy: AckPolicy::Explicit,
-            ack_wait: config.timeout + Duration::from_secs(10),
-            // `settle` counts: NATS would only stop to deliver an event, and tell
-            // nobody.
-            max_deliver: -1,
-            ..pull::Config::default()
-        };
-        let consumer: PullConsumer = stream.create_consumer(consumer).await?;
+        let mut events = self.messaging.broker.subscribe(&self.name, &self.subject).await?;
         let mut cleaned: Option<Instant> = None;
         loop {
             if cleaned.is_none_or(|it| it.elapsed() > CLEANING) {
                 cleaned = Some(Instant::now());
-                self.clean(max_age).await;
+                if let Some(memory) = events.memory() {
+                    self.clean(memory).await;
+                }
             }
             let next = tokio::select! {
                 biased;
                 () = stop.wait() => return Ok(()),
-                next = next(&consumer) => next?,
+                next = events.next() => next?,
             };
-            if let Some(message) = next {
-                self.settle(message, stop).await?;
+            if let Some(delivery) = next {
+                self.settle(&*delivery, stop).await?;
             }
         }
     }
 
-    /// Forgets the events that NATS has long deleted, and so cannot deliver.
-    async fn clean(&self, max_age: Duration) {
-        if max_age.is_zero() {
-            return;
-        }
+    /// Forgets the events that the broker cannot deliver any more.
+    async fn clean(&self, memory: Duration) {
         let sql = "DELETE FROM inbox WHERE consumer = $1 AND handled_at < now() - make_interval(secs => $2)";
-        let delete = sqlx::query(sql).bind(&self.name).bind(max_age.as_secs_f64() * 2.0);
+        let delete = sqlx::query(sql).bind(&self.name).bind(memory.as_secs_f64() * 2.0);
         if let Err(error) = delete.execute(self.db.pool()).await {
             tracing::warn!(consumer = self.name, error = %error, "cannot clean the inbox");
         }
     }
 
-    /// Handles an event, and tells NATS what became of it.
-    async fn settle(&self, message: Message, stop: &mut Stop) -> Result<(), BoxError> {
-        let config = &self.messaging.config;
-        let tries = u32::try_from(message.info()?.delivered).unwrap_or(u32::MAX);
-        let Some(event) = Event::read(&message, &config.stream) else {
-            return self.give_up(&message, None, "it is no event of `publish`").await;
+    /// Handles an event, and tells the broker what became of it.
+    async fn settle(&self, delivery: &dyn Delivery, stop: &mut Stop) -> Result<(), BoxError> {
+        let rules = &self.messaging.rules;
+        let tries = delivery.tries();
+        let Some(event) = delivery.event() else {
+            return self.give_up(delivery, None, "it is no event of `publish`").await;
         };
-        if tries > config.max_deliveries {
+        if tries > rules.max_deliveries {
             // It was tried this often, and nobody lived to say how that went.
-            return self.give_up(&message, Some(&event), "its handler never finished").await;
+            return self.give_up(delivery, Some(&event), "its handler never finished").await;
         }
         let span = tracing::info_span!(
             "event",
             otel.name = format!("process {}", event.subject),
             otel.kind = "consumer",
             otel.status_code = tracing::field::Empty,
-            messaging.system = "nats",
+            messaging.system = self.messaging.broker.name(),
             messaging.destination.name = event.subject,
             messaging.consumer.group.name = self.name,
             messaging.message.id = event.id,
             tries,
         );
         adopt(&span, &event.trace);
-        let outcome = self.apply(&message, &event, stop).instrument(span.clone()).await;
-        let kind = match outcome {
-            Outcome::Done => AckKind::Ack,
+        match self.apply(delivery, &event, stop).instrument(span.clone()).await {
+            Outcome::Done => delivery.done().await,
             Outcome::Known => {
                 tracing::debug!(parent: &span, "an event came again");
-                AckKind::Ack
+                delivery.done().await
             }
-            Outcome::Stopped => AckKind::Nak(None),
+            Outcome::Stopped => delivery.again(None).await,
             Outcome::Failed(error) => {
                 span.record("otel.status_code", "ERROR");
-                if tries >= config.max_deliveries {
-                    return self.give_up(&message, Some(&event), &error).instrument(span).await;
+                if tries >= rules.max_deliveries {
+                    return self.give_up(delivery, Some(&event), &error).instrument(span).await;
                 }
                 tracing::warn!(parent: &span, error, "an event failed, and will be tried again");
-                AckKind::Nak(Some(config.pause_after(tries)))
+                delivery.again(Some(rules.pause_after(tries))).await
             }
-        };
-        message.ack_with(kind).await
+        }
     }
 
     /// Runs the handler, unless it has handled this event before.
-    async fn apply(&self, message: &Message, event: &Event, stop: &mut Stop) -> Outcome {
+    async fn apply(&self, delivery: &dyn Delivery, event: &Event, stop: &mut Stop) -> Outcome {
         let transaction = loop {
             match self.db.begin().await {
                 Ok(transaction) => break transaction,
                 // It is no fault of the event, and no reason to give it up.
                 Err(error) => tracing::warn!(error = %error, "an event waits for the database"),
             }
-            let _ = message.ack_with(AckKind::Progress).await;
+            delivery.hold().await;
             if stop.wait_for(PAUSE).await {
                 return Outcome::Stopped;
             }
@@ -173,7 +148,7 @@ impl<H: Handler> Consumer<H> {
             Err(error) => return Outcome::Failed(DataError::from(error).to_string()),
         }
         let work = AssertUnwindSafe(self.handler.handle(event, &transaction)).catch_unwind();
-        match tokio::time::timeout(self.messaging.config.timeout, work).await {
+        match tokio::time::timeout(self.messaging.rules.timeout, work).await {
             Ok(Ok(Ok(()))) => {}
             Ok(Ok(Err(error))) => {
                 let cause = error.cause().map(ToString::to_string);
@@ -190,43 +165,14 @@ impl<H: Handler> Consumer<H> {
         }
     }
 
-    /// Moves an event to the stream of those that failed too often.
-    async fn give_up(&self, message: &Message, event: Option<&Event>, reason: &str) -> Result<(), BoxError> {
-        let config = &self.messaging.config;
-        let dead = config.dead_stream();
-        let (id, headers) = match event {
-            Some(event) => (event.id.as_str(), event.headers(&format!("{}.{}", self.name, event.id))),
-            None => ("none", message.headers.clone().unwrap_or_default()),
-        };
-        let place = message.subject.as_str().strip_prefix(config.stream.as_str()).unwrap_or_default();
-        self.messaging.dead().await?;
-        let copy = PublishMessage::build().payload(message.payload.clone()).headers(headers);
-        let subject = format!("{dead}.{}{place}", self.name);
-        let result = match self.messaging.nats.send_publish(subject, copy).await {
-            Ok(answer) => answer.await.map(drop),
-            Err(error) => Err(error),
-        };
-        if let Err(error) = result {
-            if !is_too_long(&error) {
-                return Err(error.into());
-            }
-            // The copy has longer headers. The event itself is still in its
-            // stream, and must not hold up the others.
-            let what = "an event failed, and is too long for the stream of those that were given up";
-            tracing::error!(consumer = self.name, id, reason, stream = dead, "{what}");
-            return message.ack_with(AckKind::Nak(Some(MUCH_LATER))).await;
+    async fn give_up(&self, delivery: &dyn Delivery, event: Option<&Event>, reason: &str) -> Result<(), BoxError> {
+        let id = event.map_or("none", |it| it.id.as_str());
+        if delivery.give_up(&self.name, event).await? {
+            tracing::error!(consumer = self.name, id, reason, "an event was given up");
+        } else {
+            let what = "an event failed, and is too long to be put with those that were given up";
+            tracing::error!(consumer = self.name, id, reason, "{what}");
         }
-        tracing::error!(consumer = self.name, id, reason, stream = dead, "an event was given up");
-        message.ack_with(AckKind::Term).await
+        Ok(())
     }
-}
-
-/// Asks for one event. None if there is none for some time, and an error if NATS
-/// does not know this consumer any more.
-///
-/// Only one, since the time in which NATS wants to hear about an event begins
-/// when it is delivered, not when its turn comes.
-async fn next(consumer: &PullConsumer) -> Result<Option<Message>, BoxError> {
-    let mut messages = consumer.batch().max_messages(1).expires(WAIT).messages().await?;
-    messages.next().await.transpose()
 }

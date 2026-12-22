@@ -126,7 +126,7 @@ async fn main() -> std::io::Result<()> {
 | `ironwire-mongo` | MongoDB with the official driver: repositories, filters in which a value is only a value, transactions |
 | `ironwire-security` | access tokens (JWT, or checked by their issuer), roles and scopes, sign-in and sign-out with OpenID Connect at one or several providers, tested with Keycloak, where a sign-in keeps nothing until it is finished and one client cannot hold it up for the others, access tokens of users that renew themselves, once for all requests that need them, sessions in memory, in PostgreSQL or in Redis, CORS; **no outside security review** |
 | `ironwire-client` | HTTP calls to other services: time limits, retries, a circuit breaker |
-| `ironwire-messaging` | events between services with NATS JetStream: none lost, none applied twice, and one that is too long does not hold up the others |
+| `ironwire-messaging` | events between services with NATS JetStream or RabbitMQ: none lost, none applied twice, and one that is too long does not hold up the others |
 | `ironwire-mail` | e-mail over SMTP, encrypted; text of a client makes no other header or recipient |
 | `ironwire-websocket` | WebSocket, with limits of size and time; pages of other sites are refused |
 | `ironwire-telemetry` | traces across services and metrics, with OpenTelemetry |
