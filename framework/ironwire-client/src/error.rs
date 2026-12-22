@@ -66,6 +66,20 @@ impl ClientError {
         }
     }
 
+    /// The kind of failure, for a trace.
+    pub(crate) fn kind(&self) -> &'static str {
+        match self.failure {
+            Failure::Invalid(_) => "invalid",
+            Failure::Unreachable => "unreachable",
+            Failure::Timeout => "timeout",
+            Failure::Broken => "broken",
+            Failure::LeftAlone(_) => "left_alone",
+            Failure::TooLong => "too_long",
+            Failure::Status(_) => "status",
+            Failure::Json { .. } => "json",
+        }
+    }
+
     /// Whether this says that the service does not work.
     pub(crate) fn is_outage(&self) -> bool {
         matches!(self.failure, Failure::Unreachable | Failure::Timeout | Failure::Broken)

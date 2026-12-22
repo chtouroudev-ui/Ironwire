@@ -10,8 +10,12 @@ Rust code that uses Ironwire's proven crates through the shared library of
 - `ironwire-data`: PostgreSQL for its applications.
 - `ironwire-security`: who sends a request, and what they may do.
 - `ironwire-client`: HTTP calls to other services.
+- `ironwire-messaging`: events between services, with NATS JetStream and
+  PostgreSQL.
+- `ironwire-telemetry`: traces and metrics, with OpenTelemetry.
 - `ironwire-test`: a client for the tests of an application, without a network.
-- `examples/crud`: a sample application, to start from. `examples/bench-crud`:
+- `examples/crud`: a sample application, to start from. `examples/shop`: two
+  services that talk to each other. `examples/bench-crud`:
   the service of `bench/crud/SPEC.md`, to compare with other stacks.
 
 ## An application
@@ -208,11 +212,106 @@ What it does not do: HTTP/2, bodies as a stream, or finding and balancing
 services, which is the work of Docker Compose or Kubernetes. The URL of a call is
 yours to check: one that comes from outside can name any machine of your network.
 
+## Events between services
+
+`ironwire-messaging` tells other services what happened, through NATS JetStream:
+
+```rust
+// In a handler: the order and its event, or neither.
+let transaction = db.begin().await?;
+let order = ORDERS.save(&transaction, order).await?;
+publish(&transaction, "orders.placed", &OrderPlaced { order: order.id }).await?;
+transaction.commit().await?;
+
+// In another service: `db` is a transaction, committed if this succeeds.
+impl Handler for TakeOut {
+    async fn handle(&self, event: &Event, db: &DatabaseTransaction) -> Result<(), AppError> {
+        let OrderPlaced { order } = event.json()?;
+        ...
+    }
+}
+```
+
+`Migrator::migrations` of both needs `Box::new(EventTables)`, and `main` starts
+the work next to the server, and stops it after the server:
+
+```rust
+let messaging = Messaging::connect(&MessagingConfig::from_env()?).await?;
+let relay = messaging.start_relay(db.clone());                                             // sends
+let orders = messaging.start_consumer("stock", "orders.placed", db.clone(), TakeOut);      // receives
+Server::new(app, config).run().await?;
+orders.stop().await;
+relay.stop().await;
+```
+
+- **Nothing is lost:** `publish` writes into the table `outbox`, and the relay
+  deletes an event once NATS has stored it. If NATS is away, events wait there,
+  and the service goes on.
+- **Nothing is done twice:** NATS delivers an event again until it hears that it
+  was handled. The ID of each event goes into the table `inbox` in the handler's
+  transaction, so that the second time is noticed. **This holds for what is done
+  with `db` only**: a mail or an HTTP call can happen twice.
+- **Tries:** if a handler fails, panics or takes longer than
+  `EVENT_TIMEOUT_SECONDS` (20), its changes are undone, and the event comes again
+  after a pause that grows. After `NATS_MAX_DELIVERIES` (10) it goes to the stream
+  `EVENTS_DEAD`, with an error in the log, and stays there until you deal with it.
+  A database that is away is no failure of the event.
+- **No order:** events can come in another order than they were published in.
+- `NATS_URL` has to be set. `NATS_CREDENTIALS_FILE`, `NATS_STREAM` (`EVENTS`, shared
+  by services that talk to each other), `NATS_REPLICAS` (1), `NATS_MAX_AGE_DAYS`
+  (30: a consumer that is away for longer misses events).
+
+NATS answers before its disk has the event: a process that is killed loses
+nothing, but a machine without power can lose the last 2 minutes. If that
+matters, use 3 replicas, or `sync_interval: always` in the settings of NATS.
+
+## Traces and metrics
+
+`ironwire-telemetry` takes the place of `init_logging`:
+
+```rust
+let telemetry = Telemetry::start("orders")?;
+let app = Router::new().route("/orders", post(create)).layer(HttpLayer::new()).with_state(state);
+Server::new(app, Config::from_env()?).run().await?;
+telemetry.stop().await;
+```
+
+- Each request, each try of a call with `ironwire-client`, and each event
+  published or handled is a span, in one trace across all services (W3C Trace
+  Context). What a handler logs has the `trace_id` with it.
+- `http.server.request.duration` is a histogram by method, route and status.
+- They go to a collector over OTLP (protobuf on HTTP) if
+  `OTEL_EXPORTER_OTLP_ENDPOINT` is set, such as `http://collector:4318`. The other
+  variables of OpenTelemetry work too: `OTEL_SERVICE_NAME`,
+  `OTEL_TRACES_SAMPLER`, `OTEL_EXPORTER_OTLP_HEADERS`.
+- A span has the path of a request, and neither its query, a header nor a body.
+
+There are no metrics yet of the pool of connections, of calls or of events.
+
+## Two services
+
+`examples/shop` has the service `orders`, which asks the service `stock` over
+HTTP and then publishes an event for it. To run it, after `scripts/build-core.sh`,
+each in its own terminal:
+
+    scripts/postgres.sh start && scripts/nats-server.sh
+    framework/target/nats-server --addr 127.0.0.1 --jetstream --store_dir /tmp/shop-nats
+
+    scripts/shop.sh stock
+    scripts/shop.sh orders
+
+    curl -X PUT -H 'Content-Type: application/json' -d '{"quantity": 10}' http://127.0.0.1:8082/stock/tea
+    curl -H 'Content-Type: application/json' -d '{"sku": "tea", "quantity": 3}' http://127.0.0.1:8081/orders
+    curl http://127.0.0.1:8082/stock/tea        # 7, once the event has come
+
+Its tests kill both services and NATS, over and over, while clients order, and
+then compare the two databases.
+
 ## Build
 
     scripts/build-core.sh        # once, and after a change in ffi/ or crates/: needs bazel
     cd framework && cargo test   # needs no bazel, and skips the tests with a database
-    scripts/test-data.sh         # those, and the load test of examples/crud
+    scripts/test-data.sh         # those with PostgreSQL or NATS, and the load test of examples/crud
 
 The build script of `ironwire-core` links the library from the directory in
 `IRONWIRE_CORE_LIB_DIR`. By default that is `framework/core-lib/`

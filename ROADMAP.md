@@ -238,10 +238,11 @@ Steps of the Rust part, each with its own gate:
 4. `framework/ironwire-security`: sign-in (phase 11). Gate: every forged,
    expired or replayed token is refused, and none is in the log. Done, with
    no outside security review.
-5. Microservices (phase 12). `framework/ironwire-client`, HTTP calls to other
-   services: done. Then traces, metrics and messages, with a sample of two
-   services. Gate: to kill a service or the message server in the middle of
-   work loses no accepted event and applies none twice.
+5. Microservices (phase 12): `framework/ironwire-client` (HTTP calls),
+   `ironwire-messaging` (events, with NATS JetStream), `ironwire-telemetry`
+   (traces and metrics, with OpenTelemetry), and `examples/shop`, two services.
+   Gate: to kill a service or the message server in the middle of work loses
+   no accepted event and applies none twice. Done.
 6. A starter template, a getting-started guide and a container image. Gate:
    the guide, followed as written, gives a running and tested service.
 
@@ -339,7 +340,10 @@ the earlier plan, is dropped.
   client with time limits, retries and a circuit breaker, and request IDs
   passed on from call to call (done, `framework/ironwire-client`), health and
   readiness for an orchestrator, and settings from the environment (done,
-  `framework/ironwire-web`). Traces, metrics and messages come next.
+  `framework/ironwire-web`), events that are neither lost nor applied twice
+  (done, `framework/ironwire-messaging`), and traces across services with
+  metrics of requests (done, `framework/ironwire-telemetry`). Metrics of the
+  database, of calls and of events are still missing.
 - **Static files:** done (`crates/paths`, `static_dir`): paths proven to
   hold no `.` or `..` segment, no hidden file, plain bytes only.
 - **CORS:** done (`cors_origin`): one allowed origin or `*`, preflight
