@@ -29,22 +29,26 @@
 mod cors;
 mod credentials;
 mod fetch;
+mod introspection;
 mod jwks;
 mod jwt;
+mod logout;
 mod oidc;
 #[cfg(feature = "postgres")]
 mod postgres;
 mod seal;
 mod session;
+mod turns;
 mod user;
 
 pub use cors::Cors;
 pub use credentials::{AccessToken, ClientCredentials, CredentialsConfig};
+pub use introspection::{IntrospectionConfig, Introspector};
 pub use jwks::KeyCache;
 pub use jwt::{Algorithm, JwtConfig, JwtVerifier};
 pub use oidc::{Oidc, OidcConfig};
 #[cfg(feature = "postgres")]
-pub use postgres::{PostgresStore, SessionTable};
+pub use postgres::{PostgresStore, session_migrations};
 pub use seal::{NotAKey, SessionKey};
 pub use session::{MemoryStore, NewSession, SessionStore, Sessions, Stored};
-pub use user::{Auth, AuthUser, Guarded, RequireRole};
+pub use user::{Auth, AuthUser, Guarded, Require};

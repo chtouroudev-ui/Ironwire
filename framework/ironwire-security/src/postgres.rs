@@ -17,9 +17,13 @@ const CLEANING: Duration = Duration::from_secs(60);
 const BATCH: i64 = 1000;
 const MOST_BATCHES: usize = 20;
 
-/// Creates the table `ironwire_sessions`. Add it to `Migrator::migrations`:
-/// `Box::new(SessionTable)`.
-pub struct SessionTable;
+/// The migrations of the table `ironwire_sessions`. Add them to
+/// `Migrator::migrations`. A later version can have more, at the end.
+pub fn session_migrations() -> Vec<Box<dyn MigrationTrait>> {
+    vec![Box::new(SessionTable), Box::new(ProviderSessions)]
+}
+
+struct SessionTable;
 
 impl MigrationName for SessionTable {
     fn name(&self) -> &str {
@@ -51,12 +55,37 @@ impl MigrationTrait for SessionTable {
     }
 }
 
-/// Keeps sessions in the table of `SessionTable`, for all instances that share
+/// With the hash of the session that the provider has, so that it can end them.
+struct ProviderSessions;
+
+impl MigrationName for ProviderSessions {
+    fn name(&self) -> &str {
+        "ironwire_security_0002"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for ProviderSessions {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        let sql = "ALTER TABLE ironwire_sessions ADD COLUMN provider_key text;
+        CREATE INDEX ironwire_sessions_provider_key ON ironwire_sessions (provider_key) WHERE provider_key IS NOT NULL";
+        manager.get_connection().execute_unprepared(sql).await?;
+        Ok(())
+    }
+
+    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager.get_connection().execute_unprepared("ALTER TABLE ironwire_sessions DROP COLUMN provider_key").await?;
+        Ok(())
+    }
+}
+
+/// Keeps sessions in the table of `session_migrations`, for all instances that share
 /// the database.
 ///
 /// The table has hashes of the IDs that browsers have, so whoever reads it can
-/// be nobody else, and what the provider said about each user, in plain text. It
-/// has no token. The clock that counts is that of the database.
+/// be nobody else, and what the provider said about each user, in plain text. The
+/// only token in it is the ID token, encrypted, and only if the sign-out needs it.
+/// The clock that counts is that of the database.
 ///
 /// If the database is away, a request with a session is a 503, not a 401.
 #[derive(Clone)]
@@ -101,11 +130,12 @@ impl PostgresStore {
 impl SessionStore for PostgresStore {
     fn save(&self, session: NewSession) -> Stored<'_, ()> {
         Box::pin(async move {
-            let sql = "INSERT INTO ironwire_sessions (key, user_key, value, expires_at, ends_at)
-                VALUES ($1, $2, $3, now() + $4::float8 * interval '1 second', now() + least($4::float8, $5::float8) * interval '1 second')";
+            let sql = "INSERT INTO ironwire_sessions (key, user_key, value, expires_at, ends_at, provider_key)
+                VALUES ($1, $2, $3, now() + $4::float8 * interval '1 second', now() + least($4::float8, $5::float8) * interval '1 second', $6)";
             let lifetime = session.lifetime.as_secs_f64();
             let query = sqlx::query(sql).bind(session.key).bind(session.user).bind(session.value).bind(lifetime);
-            query.bind(session.idle.map(|it| it.as_secs_f64())).execute(&self.db).await?;
+            let query = query.bind(session.idle.map(|it| it.as_secs_f64())).bind(session.provider_session);
+            query.execute(&self.db).await?;
             self.clean();
             Ok(())
         })
@@ -141,11 +171,11 @@ impl SessionStore for PostgresStore {
         })
     }
 
-    fn remove_user<'a>(&'a self, user: &'a str) -> Stored<'a, u64> {
+    fn remove_all<'a>(&'a self, whose: &'a str) -> Stored<'a, u64> {
         Box::pin(async move {
-            let sql = "WITH gone AS (DELETE FROM ironwire_sessions WHERE user_key = $1 RETURNING ends_at)
+            let sql = "WITH gone AS (DELETE FROM ironwire_sessions WHERE user_key = $1 OR provider_key = $1 RETURNING ends_at)
                 SELECT count(*) FROM gone WHERE ends_at > now()";
-            let count: i64 = sqlx::query_scalar(sql).bind(user).fetch_one(&self.db).await?;
+            let count: i64 = sqlx::query_scalar(sql).bind(whose).fetch_one(&self.db).await?;
             Ok(count.try_into()?)
         })
     }

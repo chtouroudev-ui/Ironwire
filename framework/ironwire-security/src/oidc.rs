@@ -3,23 +3,28 @@
 
 use crate::fetch::{FetchError, Http, check_url};
 use crate::jwks::{KeyCache, KeySet, Keys};
-use crate::jwt::Algorithm;
+use crate::jwt::{Algorithm, JwtError};
+use crate::logout::{self, SignedOut};
 use crate::seal::SessionKey;
-use crate::session::{Login, SessionStore, Sessions};
+use crate::session::{Login, Record, SessionStore, Sessions};
+use crate::turns::{Turns, per_address};
 use crate::user::{AuthUser, roles_in};
 use http::{HeaderMap, HeaderValue, StatusCode, header};
 use ironwire_web::settings::{invalid, list, optional, required};
 use ironwire_web::{AppError, Method, PeerAddr, Query, Response, Router, get, post};
+use openidconnect::url::{Url, form_urlencoded};
 use openidconnect::core::{
-    CoreAuthDisplay, CoreAuthPrompt, CoreAuthenticationFlow, CoreErrorResponseType, CoreGenderClaim, CoreJsonWebKey,
-    CoreJsonWebKeySet, CoreJweContentEncryptionAlgorithm, CoreJwsSigningAlgorithm, CoreProviderMetadata,
-    CoreRevocableToken, CoreRevocationErrorResponse, CoreTokenIntrospectionResponse, CoreTokenType,
+    CoreAuthDisplay, CoreAuthPrompt, CoreAuthenticationFlow, CoreClaimName, CoreClaimType, CoreClientAuthMethod,
+    CoreErrorResponseType, CoreGenderClaim, CoreGrantType, CoreJsonWebKey, CoreJsonWebKeySet,
+    CoreJweContentEncryptionAlgorithm, CoreJweKeyManagementAlgorithm, CoreJwsSigningAlgorithm, CoreResponseMode,
+    CoreResponseType, CoreRevocableToken, CoreRevocationErrorResponse, CoreSubjectIdentifierType,
+    CoreTokenIntrospectionResponse, CoreTokenType,
 };
 use openidconnect::{
-    AccessTokenHash, AdditionalClaims, AuthorizationCode, ClaimsVerificationError, Client, ClientId, ClientSecret,
+    AccessTokenHash, AdditionalClaims, AdditionalProviderMetadata, AuthorizationCode, ClaimsVerificationError, Client, ClientId, ClientSecret,
     CsrfToken, DiscoveryError, EmptyExtraTokenFields, EndpointMaybeSet, EndpointNotSet, EndpointSet, IdTokenClaims,
     IdTokenFields, IdTokenVerifier, IssuerUrl, Nonce, OAuth2TokenResponse, PkceCodeChallenge, PkceCodeVerifier,
-    RedirectUrl, RequestTokenError, Scope, SignatureVerificationError, StandardErrorResponse, StandardTokenResponse,
+    ProviderMetadata, RedirectUrl, RequestTokenError, Scope, SignatureVerificationError, StandardErrorResponse, StandardTokenResponse,
     TokenResponse,
 };
 use serde::{Deserialize, Serialize};
@@ -27,10 +32,8 @@ use serde_json::{Map, Value};
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::io;
-use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tracing::Instrument;
 
 /// The claims that OpenID Connect does not define, such as the roles.
@@ -38,6 +41,31 @@ use tracing::Instrument;
 struct OtherClaims(Map<String, Value>);
 
 impl AdditionalClaims for OtherClaims {}
+
+/// What else the provider says about itself.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct OtherMetadata {
+    end_session_endpoint: Option<String>,
+    /// RFC 9207.
+    authorization_response_iss_parameter_supported: Option<bool>,
+}
+
+impl AdditionalProviderMetadata for OtherMetadata {}
+
+type Metadata = ProviderMetadata<
+    OtherMetadata,
+    CoreAuthDisplay,
+    CoreClientAuthMethod,
+    CoreClaimName,
+    CoreClaimType,
+    CoreGrantType,
+    CoreJweContentEncryptionAlgorithm,
+    CoreJweKeyManagementAlgorithm,
+    CoreJsonWebKey,
+    CoreResponseMode,
+    CoreResponseType,
+    CoreSubjectIdentifierType,
+>;
 
 type Tokens = StandardTokenResponse<
     IdTokenFields<
@@ -50,7 +78,7 @@ type Tokens = StandardTokenResponse<
     CoreTokenType,
 >;
 
-type Provider = Client<
+type OidcClient = Client<
     OtherClaims,
     CoreAuthDisplay,
     CoreGenderClaim,
@@ -73,6 +101,10 @@ type Provider = Client<
 /// Which provider to sign in at.
 #[derive(Clone)]
 pub struct OidcConfig {
+    /// What the application calls this provider, in lower case, for the paths
+    /// `/login/<name>` and `/backchannel-logout/<name>`. Empty for the only one,
+    /// whose paths are `/login` and `/backchannel-logout`.
+    pub name: String,
     /// `OIDC_ISSUER`: the provider. Its settings are read from
     /// `/.well-known/openid-configuration` under it.
     pub issuer: String,
@@ -83,6 +115,12 @@ pub struct OidcConfig {
     /// `OIDC_REDIRECT_URL`: where the provider sends the browser back to, such
     /// as `https://example.com/callback`. Its host is the application's own.
     pub redirect_url: String,
+    /// `OIDC_LOGOUT_URL`: a page of this application, such as
+    /// `https://example.com/`. With it, `POST /logout` also signs the user out at
+    /// the provider, which then sends the browser there. The provider has to know
+    /// it. Without it, the user stays signed in at the provider, and the next
+    /// `/login` may not even ask them for anything.
+    pub logout_url: Option<String>,
     /// `OIDC_SCOPES`: what to ask for besides `openid`. `profile`, `email`.
     pub scopes: Vec<String>,
     /// `OIDC_ALGORITHMS`: how ID tokens may be signed. RS256.
@@ -130,10 +168,12 @@ impl OidcConfig {
         redirect_url: impl Into<String>,
     ) -> OidcConfig {
         OidcConfig {
+            name: String::new(),
             issuer: issuer.into(),
             client_id: client_id.into(),
             client_secret,
             redirect_url: redirect_url.into(),
+            logout_url: None,
             scopes: vec!["profile".to_string(), "email".to_string()],
             algorithms: vec![Algorithm::RS256],
             roles_claim: "roles".to_string(),
@@ -150,6 +190,31 @@ impl OidcConfig {
         OidcConfig::from_variables(|name| std::env::var(name).ok())
     }
 
+    /// The settings of several providers. `OIDC_PROVIDERS` has their names, with
+    /// commas between them. With `google` in it, `OIDC_GOOGLE_ISSUER` takes the
+    /// place of `OIDC_ISSUER`, and so on; a `-` in a name is a `_` there. The other
+    /// variables count for all.
+    pub fn several_from_env() -> io::Result<Vec<OidcConfig>> {
+        OidcConfig::several_from_variables(|name| std::env::var(name).ok())
+    }
+
+    /// As `several_from_env`, with the variables from somewhere else.
+    pub fn several_from_variables(variable: impl Fn(&str) -> Option<String>) -> io::Result<Vec<OidcConfig>> {
+        let names: Option<Vec<String>> = list(&variable, "OIDC_PROVIDERS")?;
+        let names = names.ok_or_else(|| invalid("the variable OIDC_PROVIDERS is not set"))?;
+        let one = |name: String| {
+            let prefix = format!("OIDC_{}_", name.to_ascii_uppercase().replace('-', "_"));
+            let its = |it: &str| match it.strip_prefix("OIDC_") {
+                Some(rest) => variable(&format!("{prefix}{rest}")),
+                None => variable(it),
+            };
+            let config = OidcConfig::from_variables(its);
+            let config = config.map_err(|it| invalid(format!("the provider {name}, whose variables begin with {prefix}: {it}")))?;
+            Ok(OidcConfig { name, ..config })
+        };
+        names.into_iter().map(one).collect()
+    }
+
     /// As `from_env`, with the variables from somewhere else.
     pub fn from_variables(variable: impl Fn(&str) -> Option<String>) -> io::Result<OidcConfig> {
         let new = OidcConfig::new(
@@ -158,11 +223,9 @@ impl OidcConfig {
             optional(&variable, "OIDC_CLIENT_SECRET")?,
             required(&variable, "OIDC_REDIRECT_URL")?,
         );
-        // The same is true of both: whether clients have addresses of their own.
-        let is_behind_proxy = optional::<usize>(&variable, "MAX_CONNECTIONS_PER_ADDRESS")? == Some(0);
-        let sign_ins = if is_behind_proxy { 0 } else { new.sign_ins_per_address };
         Ok(OidcConfig {
-            sign_ins_per_address: optional(&variable, "SIGN_INS_PER_ADDRESS")?.unwrap_or(sign_ins),
+            sign_ins_per_address: per_address(&variable, "SIGN_INS_PER_ADDRESS", new.sign_ins_per_address)?,
+            logout_url: optional(&variable, "OIDC_LOGOUT_URL")?,
             scopes: list(&variable, "OIDC_SCOPES")?.unwrap_or(new.scopes),
             algorithms: list(&variable, "OIDC_ALGORITHMS")?.unwrap_or(new.algorithms),
             roles_claim: optional(&variable, "OIDC_ROLES_CLAIM")?.unwrap_or(new.roles_claim),
@@ -175,7 +238,7 @@ impl OidcConfig {
     }
 }
 
-/// Signs users in at a provider.
+/// Signs users in at a provider, or at one of several.
 ///
 /// ```no_run
 /// use ironwire_security::{Auth, AuthUser, MemoryStore, Oidc, OidcConfig};
@@ -192,72 +255,48 @@ impl OidcConfig {
 /// # }
 /// ```
 #[derive(Clone)]
-pub struct Oidc(Arc<Inner>);
+pub struct Oidc {
+    providers: Vec<Provider>,
+    sessions: Sessions,
+}
+
+#[derive(Clone)]
+struct Provider(Arc<Inner>);
 
 struct Inner {
     config: OidcConfig,
     http: Http,
-    provider: Provider,
+    client: OidcClient,
     issuer: IssuerUrl,
+    /// Whether its answers have to say that they are from it.
+    names_itself: bool,
+    /// Where it signs users out, if `logout_url` asks for that.
+    end_session: Option<Url>,
     keys: Keys,
     sessions: Sessions,
+    /// What a sealed sign-in is for: this provider and this client, though
+    /// another one or another application may have the same keys.
+    purpose: Vec<u8>,
     /// The path of `redirect_url`.
     callback: String,
     tries: Mutex<Tries>,
-    /// Places for requests to exchange a code, and how many each address has.
-    exchanges: Arc<Semaphore>,
-    shares: Arc<Shares>,
+    /// Places for requests to exchange a code.
+    turns: Turns,
 }
+
+/// What the sealed ID token of a session is for.
+const ID_TOKEN: &[u8] = b"id-token";
 
 /// How often one sign-in can ask the provider about a code. More than once only
 /// helps if the provider was away.
 const MOST_TRIES: u8 = 5;
 /// How many of the last sign-ins to count the tries of.
 const MOST_COUNTED: usize = 10_000;
-/// How many requests to exchange a code can be on their way at once, and how
-/// long one more waits for its turn.
+/// The longest ID token to send to the provider in a URL when a user signs out.
+/// Without it, the provider may ask the user whether they mean it.
+const MOST_HINT: usize = 6000;
+/// How many requests to exchange a code can be on their way at once.
 const MOST_EXCHANGES: usize = 32;
-const TURN: Duration = Duration::from_secs(5);
-
-/// The places of each address that has a sign-in on its way, with how many of
-/// its sign-ins there are, those that wait among them.
-#[derive(Default)]
-struct Shares(Mutex<HashMap<IpAddr, (Arc<Semaphore>, usize)>>);
-
-/// One of these sign-ins, until it is dropped.
-struct Share {
-    shares: Arc<Shares>,
-    address: IpAddr,
-    place: Option<OwnedSemaphorePermit>,
-}
-
-impl Shares {
-    /// Waits for one of the `limit` places of an address.
-    async fn enter(self: &Arc<Shares>, address: IpAddr, limit: usize) -> Share {
-        let places = {
-            let mut all = self.0.lock().unwrap_or_else(|it| it.into_inner());
-            let (places, count) = all.entry(address).or_insert_with(|| (Arc::new(Semaphore::new(limit)), 0));
-            *count += 1;
-            places.clone()
-        };
-        // Before it waits, so that one who gives up is no longer counted.
-        let mut share = Share { shares: self.clone(), address, place: None };
-        share.place = places.acquire_owned().await.ok();
-        share
-    }
-}
-
-impl Drop for Share {
-    fn drop(&mut self) {
-        let mut all = self.shares.0.lock().unwrap_or_else(|it| it.into_inner());
-        if let Some((_, count)) = all.get_mut(&self.address) {
-            *count -= 1;
-            if *count == 0 {
-                all.remove(&self.address);
-            }
-        }
-    }
-}
 
 /// How often the last sign-ins have asked the provider about a code. It only
 /// protects the provider, so each instance counts for itself, and may forget the
@@ -365,6 +404,95 @@ fn redirect(to: &str, cookies: impl IntoIterator<Item = HeaderValue>) -> Result<
 impl Oidc {
     /// Reads the settings of the provider, so it has to answer now.
     pub async fn discover(config: OidcConfig, store: impl SessionStore) -> io::Result<Oidc> {
+        Oidc::discover_all(vec![config], store).await
+    }
+
+    /// As `discover`, for several providers, which all have to answer now. A user
+    /// is known by the issuer and the subject together, so the same person is
+    /// another user at each. How long sessions last and what encrypts them comes
+    /// from the first.
+    pub async fn discover_all(configs: Vec<OidcConfig>, store: impl SessionStore) -> io::Result<Oidc> {
+        let first = configs.first().ok_or_else(|| invalid("a sign-in needs a provider"))?;
+        let named = |name: &'static str| move |error: FetchError| invalid(format!("{name}: {error}"));
+        // An answer that comes to the wrong one of two providers could be meant to
+        // mix them up, so each has a path of its own (RFC 9700, 4.4.2).
+        let mut paths = vec!["/".to_string(), "/logout".to_string()];
+        let mut origin = None;
+        for config in &configs {
+            let is_name = config.name.bytes().all(|it| matches!(it, b'a'..=b'z' | b'0'..=b'9' | b'-'));
+            if !is_name || (config.name.is_empty() && configs.len() > 1) {
+                return Err(invalid("each of several providers needs a name of a-z, 0-9 and -"));
+            }
+            let url = check_url(&config.redirect_url).map_err(named("the redirect URL"))?;
+            let own = [config.path("/login"), config.path("/backchannel-logout"), url.path().to_string()];
+            for path in own {
+                if paths.contains(&path) {
+                    let what = "each provider needs a name and a redirect URL of its own, with a path such as /callback";
+                    return Err(invalid(format!("{what}; {path} is there twice")));
+                }
+                paths.push(path);
+            }
+            if *origin.get_or_insert_with(|| url.origin()) != url.origin() {
+                return Err(invalid("the redirect URLs of the providers are not of the same site"));
+            }
+        }
+        let mut session_keys = first.session_keys.clone();
+        if session_keys.is_empty() {
+            tracing::info!("SESSION_KEYS is not set: only this instance can finish the sign-ins that it starts");
+            session_keys.push(SessionKey::random());
+        }
+        let url = check_url(&first.redirect_url).map_err(named("the redirect URL"))?;
+        let sessions = Sessions::new(store, &session_keys, first.session_lifetime, first.session_idle, &url)?;
+        let mut providers = Vec::new();
+        for config in configs {
+            let name = config.name.clone();
+            let provider = Provider::discover(config, sessions.clone()).await;
+            providers.push(provider.map_err(|it| match &*name {
+                "" => it,
+                name => io::Error::new(it.kind(), format!("the provider {name}: {it}")),
+            })?);
+        }
+        Ok(Oidc { providers, sessions })
+    }
+
+    /// The sessions that sign-ins start, for `Auth::with_sessions`.
+    pub fn sessions(&self) -> Sessions {
+        self.sessions.clone()
+    }
+
+    /// For each provider, `GET /login`, with an optional `return_to`, a path to go
+    /// to afterwards; the path of the redirect URL; and `POST /backchannel-logout`,
+    /// where the provider can say that a user has signed out there. For all,
+    /// `POST /logout`, which ends the session here, and with
+    /// `OidcConfig::logout_url` the one at the provider too.
+    pub fn routes<S: Clone + Send + Sync + 'static>(&self) -> Router<S> {
+        let oidc = self.clone();
+        let logout = move |method: Method, headers: HeaderMap| {
+            let oidc = oidc.clone();
+            async move { oidc.logout(&method, &headers).await }
+        };
+        let router = Router::new().route("/logout", post(logout));
+        self.providers.iter().fold(router, |router, it| it.routes(router))
+    }
+
+    async fn logout(&self, method: &Method, headers: &HeaderMap) -> Result<Response, AppError> {
+        let (cookie, record) = self.sessions.end(method, headers).await?;
+        let record = record.as_ref();
+        let provider = record.and_then(|it| self.providers.iter().find(|one| one.0.config.name == it.provider));
+        let to = provider.zip(record).and_then(|(provider, record)| provider.logout_url(record));
+        redirect(to.as_ref().map_or("/", |it| it.as_str()), [cookie])
+    }
+}
+
+impl OidcConfig {
+    /// A path of this provider.
+    fn path(&self, path: &str) -> String {
+        if self.name.is_empty() { path.to_string() } else { format!("{path}/{}", self.name) }
+    }
+}
+
+impl Provider {
+    async fn discover(config: OidcConfig, sessions: Sessions) -> io::Result<Provider> {
         if config.client_id.is_empty() || config.algorithms.is_empty() {
             return Err(invalid("a sign-in needs a client ID and an algorithm"));
         }
@@ -372,21 +500,16 @@ impl Oidc {
         check_url(&config.issuer).map_err(named("the issuer"))?;
         let redirect_url = check_url(&config.redirect_url).map_err(named("the redirect URL"))?;
         let callback = redirect_url.path().to_string();
-        if ["/", "/login", "/logout"].contains(&&*callback) {
-            return Err(invalid("the redirect URL needs a path of its own, such as /callback"));
-        }
-        let mut session_keys = config.session_keys.clone();
-        if session_keys.is_empty() {
-            tracing::info!("SESSION_KEYS is not set: only this instance can finish the sign-ins that it starts");
-            session_keys.push(SessionKey::random());
+        if let Some(url) = &config.logout_url
+            && check_url(url).map_err(named("the logout URL"))?.origin() != redirect_url.origin()
+        {
+            return Err(invalid("the logout URL and the redirect URL are not of the same site"));
         }
         let purpose = serde_json::to_vec(&("login", &config.issuer, &config.client_id, &config.redirect_url))?;
-        let sessions = Sessions::new(store, &session_keys, purpose, config.session_lifetime, config.session_idle, &redirect_url)?;
-
         let http = Http::new()?;
         let issuer = IssuerUrl::new(config.issuer.clone()).map_err(io::Error::other)?;
         // This also checks that it is about this very issuer.
-        let metadata = CoreProviderMetadata::discover_async(issuer.clone(), &http);
+        let metadata = Metadata::discover_async(issuer.clone(), &http);
         let metadata = metadata.await.map_err(|error| {
             let why = match error {
                 DiscoveryError::Request(error) => error.to_string(),
@@ -399,36 +522,40 @@ impl Oidc {
         if metadata.token_endpoint().is_none() {
             return Err(io::Error::other("the provider has no token endpoint"));
         }
+        let other = metadata.additional_metadata();
+        let names_itself = other.authorization_response_iss_parameter_supported == Some(true);
+        let end_session = match (&config.logout_url, &other.end_session_endpoint) {
+            (None, _) => None,
+            (Some(_), Some(url)) => Some(check_url(url).map_err(named("the logout endpoint"))?),
+            (Some(_), None) => {
+                return Err(invalid("there is a logout URL, but the provider has no end_session_endpoint"));
+            }
+        };
         let jwks = check_url(metadata.jwks_uri().as_str()).map_err(named("the JWKS URL"))?;
         let keys = Keys::new(http.clone(), jwks, config.algorithms.clone(), config.keys);
 
         let secret = config.client_secret.clone().map(ClientSecret::new);
         let redirect = RedirectUrl::new(config.redirect_url.clone()).map_err(io::Error::other)?;
-        let provider = Client::from_provider_metadata(metadata, ClientId::new(config.client_id.clone()), secret)
+        let client = Client::from_provider_metadata(metadata, ClientId::new(config.client_id.clone()), secret)
             .set_redirect_uri(redirect);
-        Ok(Oidc(Arc::new(Inner {
+        let turns = Turns::new(MOST_EXCHANGES, config.sign_ins_per_address);
+        Ok(Provider(Arc::new(Inner {
             config,
             http,
-            provider,
+            client,
             issuer,
+            names_itself,
+            end_session,
             keys,
             sessions,
+            purpose,
             callback,
             tries: Mutex::default(),
-            exchanges: Arc::new(Semaphore::new(MOST_EXCHANGES)),
-            shares: Arc::default(),
+            turns,
         })))
     }
 
-    /// The sessions that sign-ins start, for `Auth::with_sessions`.
-    pub fn sessions(&self) -> Sessions {
-        self.0.sessions.clone()
-    }
-
-    /// `GET /login`, with an optional `return_to`, a path to go to afterwards;
-    /// the path of the redirect URL; and `POST /logout`, which ends the session
-    /// here, not the one at the provider.
-    pub fn routes<S: Clone + Send + Sync + 'static>(&self) -> Router<S> {
+    fn routes<S: Clone + Send + Sync + 'static>(&self, router: Router<S>) -> Router<S> {
         let (login, callback, logout) = (self.clone(), self.clone(), self.clone());
         let login = move |Query(query): Query<LoginQuery>| {
             let oidc = login.clone();
@@ -451,19 +578,60 @@ impl Oidc {
                 })
             }
         };
-        let logout = move |method: Method, headers: HeaderMap| {
-            let oidc = logout.clone();
-            async move { redirect("/", [oidc.0.sessions.end(&method, &headers).await?]) }
+        let logout = move |body: String| {
+            let provider = logout.clone();
+            async move {
+                let answer = provider.signed_out(&body).await;
+                let answer = answer.map(|()| ([(header::CACHE_CONTROL, "no-store")], ()));
+                answer.map_err(|it| it.with_header(header::CACHE_CONTROL, HeaderValue::from_static("no-store")))
+            }
         };
-        Router::new()
-            .route("/login", get(login))
+        let config = &self.0.config;
+        router
+            .route(&config.path("/login"), get(login))
             .route(&self.0.callback, get(finish))
-            .route("/logout", post(logout))
+            .route(&config.path("/backchannel-logout"), post(logout))
+    }
+
+    /// Where the provider signs out the user of this session.
+    fn logout_url(&self, record: &Record) -> Option<Url> {
+        let config = &self.0.config;
+        let mut url = self.0.end_session.clone()?;
+        let hint = record.id_token.as_ref().and_then(|it| self.0.sessions.open(ID_TOKEN, it));
+        {
+            let mut query = url.query_pairs_mut();
+            query.append_pair("client_id", &config.client_id);
+            query.append_pair("post_logout_redirect_uri", config.logout_url.as_ref()?);
+            if let Some(token) = hint {
+                query.append_pair("id_token_hint", &token);
+            }
+        }
+        Some(url)
+    }
+
+    /// The provider says that somebody has signed out there.
+    async fn signed_out(&self, body: &str) -> Result<(), AppError> {
+        let bad = |why: &'static str| failed(StatusCode::BAD_REQUEST, "The logout token is not valid.", why);
+        let mut tokens = form_urlencoded::parse(body.as_bytes()).filter(|it| it.0 == "logout_token");
+        let (Some((_, token)), None) = (tokens.next(), tokens.next()) else { return Err(bad("there is not one token")) };
+        let issuer = self.0.issuer.as_str();
+        let read = logout::read(&self.0.keys, issuer, &self.0.config.client_id, &token).await;
+        let who = read.map_err(|error| match error {
+            JwtError::NoKeys(_) => AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause(error),
+            error => bad("the provider would not send this").with_cause(error),
+        })?;
+        let sessions = &self.0.sessions;
+        let count = match who {
+            SignedOut::Session(id) => sessions.end_provider_session(issuer, &id).await?,
+            SignedOut::User { subject, token, left } => sessions.end_all_once(issuer, &subject, &token, left).await?,
+        };
+        tracing::info!(sessions = count, "signed out by the provider");
+        Ok(())
     }
 
     async fn login(&self, query: LoginQuery) -> Result<Response, AppError> {
         let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
-        let request = self.0.provider.authorize_url(
+        let request = self.0.client.authorize_url(
             CoreAuthenticationFlow::AuthorizationCode,
             || CsrfToken::new_random_len(32),
             || Nonce::new_random_len(32),
@@ -476,22 +644,7 @@ impl Oidc {
             pkce_verifier: verifier.into_secret(),
             return_to: local_path(query.return_to),
         };
-        redirect(url.as_str(), [self.0.sessions.start_login(&login)?])
-    }
-
-    /// A place among the requests to the provider, for as long as it is kept.
-    async fn turn(&self, peer: Option<PeerAddr>) -> Result<impl Send + 'static, AppError> {
-        let limit = self.0.config.sign_ins_per_address;
-        let wait = async {
-            // First its own, so that one address has few in the queue of all.
-            let share = match peer {
-                Some(peer) if limit > 0 => Some(self.0.shares.enter(peer.network(), limit).await),
-                _ => None,
-            };
-            (self.0.exchanges.clone().acquire_owned().await, share)
-        };
-        let turn = tokio::time::timeout(TURN, wait).await;
-        turn.map_err(|_| AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause("too many sign-ins at once"))
+        redirect(url.as_str(), [self.0.sessions.start_login(&self.0.purpose, &login)?])
     }
 
     async fn callback(
@@ -500,14 +653,18 @@ impl Oidc {
         headers: &HeaderMap,
         peer: Option<PeerAddr>,
     ) -> Result<Response, AppError> {
-        let login = self.0.sessions.login(headers);
+        let login = self.0.sessions.login(&self.0.purpose, headers);
         let (login, expires) = login.ok_or_else(|| start_again("the browser has no sign-in to finish"))?;
         // `CsrfToken` compares in constant time.
         if query.state.map(CsrfToken::new) != Some(CsrfToken::new(login.state.clone())) {
             return Err(start_again("the state is missing or is another one"));
         }
-        if query.iss.is_some_and(|it| it != self.0.issuer.as_str()) {
-            return Err(not_trusted("the answer is from another issuer"));
+        match &query.iss {
+            Some(issuer) if issuer != self.0.issuer.as_str() => {
+                return Err(not_trusted("the answer is from another issuer"));
+            }
+            None if self.0.names_itself => return Err(not_trusted("the answer does not say which issuer it is from")),
+            _ => {}
         }
         if let Some(error) = query.error {
             let is_denied = error == "access_denied";
@@ -515,7 +672,9 @@ impl Oidc {
             return Err(not_trusted(cause));
         }
         let code = query.code.ok_or_else(|| not_trusted("the provider sent no code"))?;
-        let turn = self.turn(peer).await?;
+        let turn = self.0.turns.wait(peer).await.ok_or_else(|| {
+            AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause("too many sign-ins at once")
+        })?;
         if !self.tries().begin(&login.state) {
             return Err(start_again("the provider was asked too often about this sign-in"));
         }
@@ -541,7 +700,14 @@ impl Oidc {
         };
         let tokens = tokio::spawn(exchange.in_current_span()).await.map_err(AppError::internal)??;
         let user = self.user(&tokens, Nonce::new(login.nonce)).await?;
-        let session = self.0.sessions.start(&user, headers).await?;
+        let provider_session = user.claim::<String>("sid").filter(|it| !it.is_empty());
+        let id_token = tokens.id_token().map(|it| it.to_string());
+        let id_token = id_token.filter(|it| self.0.end_session.is_some() && it.len() <= MOST_HINT);
+        let id_token = id_token.map(|it| self.0.sessions.seal(ID_TOKEN, it.as_bytes())).transpose()?;
+        let record = Record { user, provider: self.0.config.name.clone(), id_token };
+        let session = self.0.sessions.start(&record, provider_session.as_deref(), headers).await?;
+        let session = session.ok_or_else(|| start_again("the provider has ended this sign-in meanwhile"))?;
+        let user = &record.user;
         tracing::info!(subject = user.subject(), "signed in");
         redirect(&login.return_to, [session, Sessions::forget_login()])
     }
@@ -551,7 +717,7 @@ impl Oidc {
     }
 
     async fn exchange(&self, code: String, verifier: String) -> Result<Tokens, AppError> {
-        let request = self.0.provider.exchange_code(AuthorizationCode::new(code))?;
+        let request = self.0.client.exchange_code(AuthorizationCode::new(code))?;
         let request = request.set_pkce_verifier(PkceCodeVerifier::new(verifier));
         request.request_async(&self.0.http).await.map_err(|error| match error {
             RequestTokenError::ServerResponse(_) => not_trusted("the provider refused the code"),
@@ -635,43 +801,6 @@ impl Oidc {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[tokio::test]
-    async fn an_address_has_its_places() {
-        let shares = Arc::new(Shares::default());
-        let [one, two] = ["192.0.2.1", "192.0.2.2"].map(|it| it.parse().unwrap());
-        let soon = Duration::from_millis(20);
-        let all = [shares.enter(one, 2).await, shares.enter(one, 2).await];
-        // Those that give up leave nothing behind.
-        for _ in 0..3 {
-            assert!(tokio::time::timeout(soon, shares.enter(one, 2)).await.is_err());
-        }
-        assert_eq!(shares.0.lock().unwrap()[&one].1, 2);
-        drop(shares.enter(two, 2).await);
-        let [first, second] = all;
-        drop(first);
-        let third = tokio::time::timeout(soon, shares.enter(one, 2)).await.unwrap();
-        assert!(tokio::time::timeout(soon, shares.enter(one, 2)).await.is_err());
-        drop((second, third));
-        assert!(shares.0.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn no_places_of_addresses_behind_a_proxy() {
-        let read = |more: &[(&str, &str)]| {
-            let given = [
-                ("OIDC_ISSUER", "https://id.example"),
-                ("OIDC_CLIENT_ID", "web"),
-                ("OIDC_REDIRECT_URL", "https://app.example/callback"),
-            ];
-            let all: HashMap<&str, &str> = given.iter().chain(more).copied().collect();
-            OidcConfig::from_variables(|name| all.get(name).map(|it| it.to_string())).unwrap().sign_ins_per_address
-        };
-        assert_eq!(read(&[]), 4);
-        assert_eq!(read(&[("MAX_CONNECTIONS_PER_ADDRESS", "50")]), 4);
-        assert_eq!(read(&[("MAX_CONNECTIONS_PER_ADDRESS", "0")]), 0);
-        assert_eq!(read(&[("MAX_CONNECTIONS_PER_ADDRESS", "0"), ("SIGN_INS_PER_ADDRESS", "9")]), 9);
-    }
 
     #[test]
     fn tries_are_counted_and_forgotten() {

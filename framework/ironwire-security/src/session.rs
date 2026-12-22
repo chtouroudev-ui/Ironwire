@@ -24,6 +24,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// HTTPS, and not from a subdomain.
 const SESSION: &str = "__Host-session";
 const LOGIN: &str = "__Host-login";
+/// The longest cookie that browsers have to accept.
+const MOST_COOKIE: usize = 4096;
 
 /// How long somebody may take to sign in at the provider.
 const LOGIN_TIME: Duration = Duration::from_secs(600);
@@ -50,8 +52,10 @@ pub trait SessionStore: Send + Sync + 'static {
     /// Forgets a key, whether it is there or not.
     fn remove<'a>(&'a self, key: &'a str) -> Stored<'a, ()>;
 
-    /// Ends all sessions of a `NewSession::user`, and says how many there were.
-    fn remove_user<'a>(&'a self, user: &'a str) -> Stored<'a, u64>;
+    /// Ends all sessions with this `NewSession::user`, or with this
+    /// `NewSession::provider_session`, and says how many there were. No text is
+    /// both.
+    fn remove_all<'a>(&'a self, whose: &'a str) -> Stored<'a, u64>;
 
     /// Notes that a key was used, for this long. True if it was not noted
     /// before: of several calls at once, for one only. In SQL, `INSERT ... ON
@@ -69,7 +73,10 @@ pub struct NewSession {
     pub key: String,
     /// A hash of the issuer and the subject, the same for all sessions of a user.
     pub user: String,
-    /// The user: what `AuthUser` has, as JSON.
+    /// A hash of the issuer and of its session, if it said which.
+    pub provider_session: Option<String>,
+    /// The user: what `AuthUser` has, and the ID token, encrypted, if the sign-out
+    /// needs it. As JSON.
     pub value: String,
     /// When it ends, used or not.
     pub lifetime: Duration,
@@ -94,6 +101,7 @@ struct Entries {
 
 struct Entry {
     user: Option<String>,
+    provider_session: Option<String>,
     value: String,
     expires_at: Instant,
     /// The end if nobody uses it again.
@@ -108,7 +116,7 @@ impl MemoryStore {
     }
 
     fn entries(&self, key: &str) -> MutexGuard<'_, Entries> {
-        let map = &self.maps[usize::from(!key.starts_with("login:"))];
+        let map = &self.maps[usize::from(key.starts_with("session:"))];
         map.lock().unwrap_or_else(|it| it.into_inner())
     }
 }
@@ -140,10 +148,10 @@ impl Default for MemoryStore {
 impl SessionStore for MemoryStore {
     fn save(&self, session: NewSession) -> Stored<'_, ()> {
         Box::pin(async move {
-            let NewSession { key, user, value, lifetime, idle } = session;
+            let NewSession { key, user, provider_session, value, lifetime, idle } = session;
             let now = Instant::now();
             let ends_at = now + idle.map_or(lifetime, |it| it.min(lifetime));
-            let entry = Entry { user: Some(user), value, expires_at: now + lifetime, ends_at };
+            let entry = Entry { user: Some(user), provider_session, value, expires_at: now + lifetime, ends_at };
             self.entries(&key).insert(self.capacity, key, entry)
         })
     }
@@ -165,12 +173,12 @@ impl SessionStore for MemoryStore {
         })
     }
 
-    fn remove_user<'a>(&'a self, user: &'a str) -> Stored<'a, u64> {
+    fn remove_all<'a>(&'a self, whose: &'a str) -> Stored<'a, u64> {
         Box::pin(async move {
             let now = Instant::now();
             let mut count = 0;
             self.entries("session:").values.retain(|_, it| {
-                let is_theirs = it.user.as_deref() == Some(user);
+                let is_theirs = [&it.user, &it.provider_session].iter().any(|it| it.as_deref() == Some(whose));
                 count += u64::from(is_theirs && it.ends_at > now);
                 !is_theirs
             });
@@ -186,7 +194,9 @@ impl SessionStore for MemoryStore {
                 return Ok(false);
             }
             let ends_at = now + lifetime;
-            entries.insert(self.capacity, key, Entry { user: None, value: String::new(), expires_at: ends_at, ends_at })?;
+            let entry =
+                Entry { user: None, provider_session: None, value: String::new(), expires_at: ends_at, ends_at };
+            entries.insert(self.capacity, key, entry)?;
             Ok(true)
         })
     }
@@ -209,6 +219,16 @@ pub(crate) struct Login {
     pub return_to: String,
 }
 
+/// What a session has to know.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Record {
+    pub user: AuthUser,
+    /// The `OidcConfig::name` of where the user has signed in.
+    pub provider: String,
+    /// The ID token, sealed, for the sign-out at the provider.
+    pub id_token: Option<String>,
+}
+
 /// The sessions of an application. `Oidc::sessions` has them.
 #[derive(Clone)]
 pub struct Sessions(Arc<Inner>);
@@ -216,9 +236,6 @@ pub struct Sessions(Arc<Inner>);
 struct Inner {
     store: Box<dyn SessionStore>,
     seals: Seals,
-    /// What a sealed sign-in is for: this provider and this client, though
-    /// another application may have the same keys.
-    purpose: Vec<u8>,
     /// How long a session lasts, used or not.
     lifetime: Duration,
     /// How long it lasts if nobody uses it.
@@ -239,9 +256,13 @@ fn key(kind: &str, id: &str) -> String {
     key
 }
 
-fn user_key(issuer: &str, subject: &str) -> String {
+fn pair_key(kind: &str, issuer: &str, id: &str) -> String {
     // As a list, so that no other pair has the same text.
-    key("user", &json!([issuer, subject]).to_string())
+    key(kind, &json!([issuer, id]).to_string())
+}
+
+fn user_key(issuer: &str, subject: &str) -> String {
+    pair_key("user", issuer, subject)
 }
 
 fn failed(error: BoxError) -> AppError {
@@ -270,7 +291,6 @@ impl Sessions {
     pub(crate) fn new(
         store: impl SessionStore,
         keys: &[SessionKey],
-        purpose: Vec<u8>,
         lifetime: Duration,
         idle: Option<Duration>,
         url: &Url,
@@ -280,7 +300,7 @@ impl Sessions {
         }
         let origin = url.origin().ascii_serialization();
         let seals = Seals::new(keys);
-        Ok(Sessions(Arc::new(Inner { store: Box::new(store), seals, purpose, lifetime, idle, origin })))
+        Ok(Sessions(Arc::new(Inner { store: Box::new(store), seals, lifetime, idle, origin })))
     }
 
     fn read<T: DeserializeOwned>(text: &[u8]) -> Option<Dated<T>> {
@@ -288,19 +308,29 @@ impl Sessions {
         (dated.expires > seconds(SystemTime::now())).then_some(dated)
     }
 
-    /// The cookie with a sign-in that has started.
-    pub(crate) fn start_login(&self, login: &Login) -> Result<HeaderValue, AppError> {
+    /// Encrypts something. It can only be opened for the same purpose.
+    pub(crate) fn seal(&self, purpose: &[u8], text: &[u8]) -> Result<String, AppError> {
+        self.0.seals.seal(purpose, text).ok_or_else(|| AppError::internal("a value could not be sealed"))
+    }
+
+    /// `None` too if the key is no longer there.
+    pub(crate) fn open(&self, purpose: &[u8], sealed: &str) -> Option<String> {
+        String::from_utf8(self.0.seals.open(purpose, sealed)?).ok()
+    }
+
+    /// The cookie with a sign-in that has started, for this purpose: the provider
+    /// and the client, so that no other one can end it.
+    pub(crate) fn start_login(&self, purpose: &[u8], login: &Login) -> Result<HeaderValue, AppError> {
         let expires = seconds(SystemTime::now() + LOGIN_TIME);
         let text = serde_json::to_vec(&Dated { expires, value: login })?;
-        let sealed = self.0.seals.seal(&self.0.purpose, &text);
-        let sealed = sealed.ok_or_else(|| AppError::internal("a sign-in could not be sealed"))?;
-        Ok(cookie(LOGIN, &sealed, LOGIN_TIME))
+        Ok(cookie(LOGIN, &self.seal(purpose, &text)?, LOGIN_TIME))
     }
 
     /// The sign-in that this browser has started, and when it expires. This
     /// does not use it up: `use_login` does.
-    pub(crate) fn login(&self, headers: &HeaderMap) -> Option<(Login, SystemTime)> {
-        let text = self.0.seals.open(&self.0.purpose, &cookie_of(headers, LOGIN)?)?;
+    pub(crate) fn login(&self, purpose: &[u8], headers: &HeaderMap) -> Option<(Login, SystemTime)> {
+        let sealed = cookie_of(headers, LOGIN).filter(|it| it.len() <= MOST_COOKIE)?;
+        let text = self.0.seals.open(purpose, &sealed)?;
         let dated = Sessions::read(&text)?;
         Some((dated.value, UNIX_EPOCH + Duration::from_secs(dated.expires)))
     }
@@ -325,19 +355,36 @@ impl Sessions {
 
     /// Starts a session, always with a new ID, so that nobody can choose it
     /// before, and ends the one that the browser had.
-    pub(crate) async fn start(&self, user: &AuthUser, headers: &HeaderMap) -> Result<HeaderValue, AppError> {
+    /// `None` if the provider has ended its own session (`sid`) meanwhile.
+    pub(crate) async fn start(
+        &self,
+        record: &Record,
+        provider_session: Option<&str>,
+        headers: &HeaderMap,
+    ) -> Result<Option<HeaderValue>, AppError> {
         // 256 bits of it are random.
         let id = CsrfToken::new_random_len(32).into_secret();
+        let user = &record.user;
         let session = NewSession {
             key: key("session", &id),
             user: user_key(user.issuer(), user.subject()),
-            value: serde_json::to_string(user)?,
+            provider_session: provider_session.map(|it| pair_key("provider", user.issuer(), it)),
+            value: serde_json::to_string(record)?,
             lifetime: self.0.lifetime,
             idle: self.0.idle,
         };
         self.0.store.save(session).await.map_err(failed)?;
+        // `end_provider_session` notes the end first and then looks for sessions,
+        // so either it finds this one or this finds the note.
+        if let Some(it) = provider_session {
+            let ended = self.0.store.load(&pair_key("ended", user.issuer(), it), None).await.map_err(failed)?;
+            if ended.is_some() {
+                self.0.store.remove(&key("session", &id)).await.map_err(failed)?;
+                return Ok(None);
+            }
+        }
         self.remove(headers).await?;
-        Ok(cookie(SESSION, &id, self.0.lifetime))
+        Ok(Some(cookie(SESSION, &id, self.0.lifetime)))
     }
 
     async fn remove(&self, headers: &HeaderMap) -> Result<(), AppError> {
@@ -347,11 +394,46 @@ impl Sessions {
         Ok(())
     }
 
-    /// Ends the session, and returns the cookie that makes the browser forget.
-    pub(crate) async fn end(&self, method: &Method, headers: &HeaderMap) -> Result<HeaderValue, AppError> {
+    /// Ends the session, and returns the cookie that makes the browser forget,
+    /// and what there was.
+    pub(crate) async fn end(
+        &self,
+        method: &Method,
+        headers: &HeaderMap,
+    ) -> Result<(HeaderValue, Option<Record>), AppError> {
         self.check_origin(method, headers)?;
+        let record = self.record(headers).await?;
         self.remove(headers).await?;
-        Ok(cookie(SESSION, "", Duration::ZERO))
+        Ok((cookie(SESSION, "", Duration::ZERO), record))
+    }
+
+    /// Ends the sessions that began with this one of the provider, also one that
+    /// is about to begin.
+    pub(crate) async fn end_provider_session(&self, issuer: &str, id: &str) -> Result<u64, AppError> {
+        let noted = self.0.store.use_once(pair_key("ended", issuer, id), LOGIN_TIME).await;
+        let count = self.0.store.remove_all(&pair_key("provider", issuer, id)).await.map_err(failed)?;
+        noted.map(|_| count).map_err(failed)
+    }
+
+    /// As `end_all`, but once for each token that says so: it could come again
+    /// after the user has signed in again.
+    pub(crate) async fn end_all_once(
+        &self,
+        issuer: &str,
+        subject: &str,
+        token: &str,
+        left: Duration,
+    ) -> Result<u64, AppError> {
+        let note = pair_key("logout", issuer, token);
+        if !self.0.store.use_once(note.clone(), left).await.map_err(failed)? {
+            return Ok(0);
+        }
+        let ended = self.end_all(issuer, subject).await;
+        if ended.is_err() {
+            // The provider can try again.
+            let _ = self.0.store.remove(&note).await;
+        }
+        ended
     }
 
     /// Ends all sessions of a user, on every device and in every instance that
@@ -361,18 +443,22 @@ impl Sessions {
     /// It does not stop somebody who is signing in at this moment, or who does so
     /// later: that is up to the provider. An access token is no session.
     pub async fn end_all(&self, issuer: &str, subject: &str) -> Result<u64, AppError> {
-        self.0.store.remove_user(&user_key(issuer, subject)).await.map_err(failed)
+        self.0.store.remove_all(&user_key(issuer, subject)).await.map_err(failed)
     }
 
     pub(crate) async fn user(&self, method: &Method, headers: &HeaderMap) -> Result<Option<AuthUser>, AppError> {
+        let record = self.record(headers).await?;
+        if record.is_some() {
+            self.check_origin(method, headers)?;
+        }
+        Ok(record.map(|it| it.user))
+    }
+
+    async fn record(&self, headers: &HeaderMap) -> Result<Option<Record>, AppError> {
         let Some(id) = cookie_of(headers, SESSION) else { return Ok(None) };
         let text = self.0.store.load(&key("session", &id), self.0.idle).await.map_err(failed)?;
         // One of another version of the application is as good as none.
-        let user: Option<AuthUser> = text.and_then(|it| serde_json::from_str(&it).ok());
-        if user.is_some() {
-            self.check_origin(method, headers)?;
-        }
-        Ok(user)
+        Ok(text.and_then(|it| serde_json::from_str(&it).ok()))
     }
 
     /// 403 for a request that changes something and that a page of another site
@@ -405,7 +491,7 @@ mod tests {
         let url = Url::parse("https://app.example/callback").unwrap();
         let hour = Duration::from_secs(3600);
         let sessions =
-            Sessions::new(MemoryStore::default(), &[SessionKey::random()], b"login".to_vec(), hour, None, &url).unwrap();
+            Sessions::new(MemoryStore::default(), &[SessionKey::random()], hour, None, &url).unwrap();
         let headers = |sealed: &str| {
             let mut headers = HeaderMap::new();
             headers.insert(header::COOKIE, HeaderValue::try_from(format!("{LOGIN}={sealed}")).unwrap());
@@ -421,11 +507,16 @@ mod tests {
         for (expires, is_good) in [(now + 60, true), (now - 1, false), (0, false)] {
             let text = serde_json::to_vec(&Dated { expires, value: login() }).unwrap();
             let sealed = sessions.0.seals.seal(b"login", &text).unwrap();
-            assert_eq!(sessions.login(&headers(&sealed)).is_some(), is_good, "{expires}");
+            assert_eq!(sessions.login(b"login", &headers(&sealed)).is_some(), is_good, "{expires}");
+            assert!(sessions.login(b"other", &headers(&sealed)).is_none());
         }
-        let cookie = sessions.start_login(&login()).unwrap();
+        // One that no browser would keep, though it is sealed as it should be.
+        let long = Dated { expires: now + 60, value: Login { return_to: "/".repeat(4000), ..login() } };
+        let long = sessions.0.seals.seal(b"login", &serde_json::to_vec(&long).unwrap()).unwrap();
+        assert!(sessions.login(b"login", &headers(&long)).is_none());
+        let cookie = sessions.start_login(b"login", &login()).unwrap();
         let cookie = Cookie::parse(cookie.to_str().unwrap().to_string()).unwrap();
-        let expires = seconds(sessions.login(&headers(cookie.value())).unwrap().1);
+        let expires = seconds(sessions.login(b"login", &headers(cookie.value())).unwrap().1);
         assert!((now + 600..now + 610).contains(&expires), "{expires}");
     }
 }

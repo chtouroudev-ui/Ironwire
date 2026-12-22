@@ -5,11 +5,11 @@ mod browser;
 mod common;
 
 use browser::{Browser, ORIGIN, application_with, config};
-use common::Provider;
+use common::{CLIENT, Provider, now};
 use ironwire_data::sea_orm_migration::prelude::*;
 use ironwire_data::testing::TestDatabase;
 use ironwire_data::{DataConfig, Database, sqlx};
-use ironwire_security::{NewSession, OidcConfig, PostgresStore, SessionKey, SessionStore, SessionTable};
+use ironwire_security::{NewSession, OidcConfig, PostgresStore, SessionKey, SessionStore, session_migrations};
 use ironwire_test::TestClient;
 use std::io::Write;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -20,7 +20,17 @@ struct Migrator;
 #[async_trait::async_trait]
 impl MigratorTrait for Migrator {
     fn migrations() -> Vec<Box<dyn MigrationTrait>> {
-        vec![Box::new(SessionTable)]
+        session_migrations()
+    }
+}
+
+/// The application as it was before providers could end sessions.
+struct Before;
+
+#[async_trait::async_trait]
+impl MigratorTrait for Before {
+    fn migrations() -> Vec<Box<dyn MigrationTrait>> {
+        session_migrations().into_iter().take(1).collect()
     }
 }
 
@@ -36,7 +46,11 @@ impl World {
         let (provider, test) = (Provider::start().await, TestDatabase::create().await);
         let db = test.connect().await;
         db.migrate::<Migrator>().await.unwrap();
-        let config = OidcConfig { session_keys: vec![SessionKey::random()], ..config(&provider) };
+        let end = serde_json::json!({"end_session_endpoint": format!("{}/end", provider.url)});
+        provider.change(|it| it.more_metadata = end.as_object().unwrap().clone());
+        let config = config(&provider);
+        let logout_url = Some(format!("{ORIGIN}/"));
+        let config = OidcConfig { session_keys: vec![SessionKey::random()], logout_url, ..config };
         World { provider, test, db, config }
     }
 
@@ -215,6 +229,58 @@ async fn all_sessions_of_a_user_end_everywhere() {
     world.end().await;
 }
 
+#[tokio::test]
+#[ignore = "needs PostgreSQL"]
+async fn the_provider_ends_a_session_everywhere() {
+    let world = World::new().await;
+    let (first, second) = (world.instance().await, world.instance().await);
+    let (mut one, mut other) = (Browser::new(&first), Browser::new(&second));
+    for (browser, id) in [(&mut one, "one"), (&mut other, "other")] {
+        world.provider.change(|it| it.change_claims = Some(Box::new(move |it| drop(it.insert("sid".into(), id.into())))));
+        assert_eq!(browser.sign_in().await.status(), 303);
+    }
+    let token = world.provider.key().token(
+        "RS256",
+        &serde_json::json!({
+            "iss": world.provider.url, "aud": CLIENT, "iat": now(), "exp": now() + 120, "jti": "a", "sid": "one",
+            "events": {"http://schemas.openid.net/event/backchannel-logout": {}},
+        }),
+    );
+    let mut late = Browser::new(&first);
+    world.provider.change(|it| it.change_claims = Some(Box::new(|it| drop(it.insert("sid".into(), "one".into())))));
+    let url = late.login("/login").await;
+    let back = late.authorize(&url).await;
+    // It says so to one instance, and it counts at all.
+    let response = second.post("/backchannel-logout").body(format!("logout_token={token}")).send().await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(one.get("/me").await.status(), 401);
+    assert_eq!(other.get("/me").await.status(), 200);
+    // So does it for a sign-in that is still on its way.
+    assert_eq!(late.get(&back).await.status(), 400);
+    // The provider gets the ID token back from an instance that did not get it.
+    other.app = first;
+    let response = other.send("POST", "/logout", &[("Origin", ORIGIN)]).await;
+    assert!(response.header("location").contains("&id_token_hint=ey"), "{}", response.header("location"));
+    world.end().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL"]
+async fn an_older_table_gets_its_new_column() {
+    let test = TestDatabase::create().await;
+    let db = test.connect().await;
+    db.migrate::<Before>().await.unwrap();
+    let old = "INSERT INTO ironwire_sessions VALUES ('session:1', 'user:1', 'old', now() + interval '1 hour', now() + interval '1 hour')";
+    sqlx::query(old).execute(db.pool()).await.unwrap();
+    db.migrate::<Migrator>().await.unwrap();
+    db.migrate::<Migrator>().await.unwrap();
+    let store = PostgresStore::new(db.clone());
+    assert_eq!(store.load("session:1", None).await.unwrap().as_deref(), Some("old"));
+    assert_eq!(store.remove_all("user:1").await.unwrap(), 1);
+    db.close().await;
+    test.remove().await;
+}
+
 /// That is no sign-out: the browser keeps its session, and can go on later.
 #[tokio::test]
 #[ignore = "needs PostgreSQL"]
@@ -347,6 +413,7 @@ async fn what_has_ended_is_deleted() {
     let same = NewSession {
         key: "session:7".to_string(),
         user: "user:2".to_string(),
+        provider_session: None,
         value: "other".to_string(),
         lifetime: Duration::from_secs(60),
         idle: None,

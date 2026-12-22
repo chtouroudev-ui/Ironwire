@@ -120,7 +120,7 @@ async fn main() -> std::io::Result<()> {
 | `ironwire-core` | safe Rust calls to the proven crates |
 | `ironwire-web` | server, routes, typed arguments, validation, middleware, errors, health checks; limits on memory, slow clients and connections of one address; safe headers for browsers |
 | `ironwire-data` | PostgreSQL with SeaORM and SQLx: pool, repositories, transactions, migrations |
-| `ironwire-security` | access tokens (JWT), roles, sign-in with OpenID Connect that keeps nothing until it is finished and that one client cannot hold up for the others, sessions in memory or in PostgreSQL, CORS; **no outside security review** |
+| `ironwire-security` | access tokens (JWT, or checked by their issuer), roles and scopes, sign-in and sign-out with OpenID Connect at one or several providers, where a sign-in keeps nothing until it is finished and one client cannot hold it up for the others, sessions in memory or in PostgreSQL, CORS; **no outside security review** |
 | `ironwire-client` | HTTP calls to other services: time limits, retries, a circuit breaker |
 | `ironwire-messaging` | events between services with NATS JetStream: none lost, none applied twice, and one that is too long does not hold up the others |
 | `ironwire-telemetry` | traces across services and metrics, with OpenTelemetry |
@@ -187,7 +187,8 @@ application are built in Rust around the proven core, in
 [`framework/`](#the-framework), with HTTP calls, events and traces between
 services, and a starter for new applications: the six steps that were planned
 are done. Neither it nor its dependencies have had an outside review. See
-[ROADMAP.md](ROADMAP.md).
+[ROADMAP.md](ROADMAP.md). What comes next
+is in its [backlog](ROADMAP.md#backlog).
 
 ## Repository layout
 

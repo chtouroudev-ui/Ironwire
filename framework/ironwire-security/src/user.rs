@@ -1,9 +1,10 @@
 //! Who sends a request, and what they may do.
 
+use crate::introspection::Introspector;
 use crate::jwt::{JwtError, JwtVerifier};
 use crate::session::Sessions;
-use http::{HeaderMap, HeaderValue, Method, StatusCode, header};
-use ironwire_web::{AppError, FromRef, FromRequest, IntoResponse, Request, Response};
+use http::{Extensions, HeaderMap, HeaderValue, Method, StatusCode, header};
+use ironwire_web::{AppError, FromRef, FromRequest, IntoResponse, PeerAddr, Request, Response};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -25,6 +26,9 @@ pub struct AuthUser {
     issuer: String,
     subject: String,
     roles: Vec<String>,
+    /// Sessions from before there were any have none.
+    #[serde(default)]
+    scopes: Vec<String>,
     claims: Map<String, Value>,
 }
 
@@ -32,7 +36,13 @@ impl AuthUser {
     /// A user that something other than this crate has authenticated, such as a
     /// test.
     pub fn new(issuer: impl Into<String>, subject: impl Into<String>, roles: Vec<String>) -> AuthUser {
-        AuthUser { issuer: issuer.into(), subject: subject.into(), roles, claims: Map::new() }
+        AuthUser { issuer: issuer.into(), subject: subject.into(), roles, scopes: Vec::new(), claims: Map::new() }
+    }
+
+    /// The same user with these scopes instead of others.
+    pub fn with_scopes(mut self, scopes: Vec<String>) -> AuthUser {
+        self.scopes = scopes;
+        self
     }
 
     pub(crate) fn with_claims(mut self, claims: Map<String, Value>) -> AuthUser {
@@ -65,6 +75,22 @@ impl AuthUser {
         if self.has_role(role) { Ok(()) } else { Err(forbidden()) }
     }
 
+    /// What the user, or whoever else gave out the access token, lets its holder
+    /// do (`scope`, or `scp`). A sign-in in a browser has none: its user is there
+    /// in person.
+    pub fn scopes(&self) -> &[String] {
+        &self.scopes
+    }
+
+    pub fn has_scope(&self, scope: &str) -> bool {
+        self.scopes.iter().any(|it| it == scope)
+    }
+
+    /// 403 unless the access token has the scope: for a rule inside of a handler.
+    pub fn require_scope(&self, scope: &str) -> Result<(), AppError> {
+        if self.has_scope(scope) { Ok(()) } else { Err(insufficient(scope)) }
+    }
+
     /// A claim of the token, if it is there and fits the type.
     pub fn claim<T: DeserializeOwned>(&self, name: &str) -> Option<T> {
         self.claims.get(name).and_then(|it| T::deserialize(it).ok())
@@ -76,6 +102,7 @@ impl fmt::Debug for AuthUser {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut out = f.debug_struct("AuthUser");
         out.field("issuer", &self.issuer).field("subject", &self.subject).field("roles", &self.roles);
+        out.field("scopes", &self.scopes);
         out.finish_non_exhaustive()
     }
 }
@@ -95,6 +122,29 @@ pub(crate) fn roles_in(claims: &Map<String, Value>, name: &str) -> Vec<String> {
     }
 }
 
+/// The scopes of an access token. Some servers call them `scp`.
+pub(crate) fn scopes_in(claims: &Map<String, Value>) -> Vec<String> {
+    roles_in(claims, if claims.contains_key("scope") { "scope" } else { "scp" })
+}
+
+/// Whether a token is only good with a proof that its sender has some key
+/// (RFC 7800). Without the check of that proof, it could be a stolen one.
+pub(crate) fn is_bound(claims: &Map<String, Value>) -> bool {
+    claims.get("cnf").is_some_and(|it| !it.is_null())
+}
+
+/// The characters of RFC 6749. No others can be in the header of a refusal.
+fn is_scope(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|it| matches!(it, 0x21 | 0x23..=0x5b | 0x5d..=0x7e))
+}
+
+fn insufficient(scope: &str) -> AppError {
+    let error = AppError::new(StatusCode::FORBIDDEN).with_detail("The access token does not have the scope for this.");
+    let named = if is_scope(scope) { format!(", scope=\"{scope}\"") } else { String::new() };
+    let challenge = HeaderValue::try_from(format!("Bearer error=\"insufficient_scope\"{named}"));
+    challenge.into_iter().fold(error, |error, it| error.with_header(header::WWW_AUTHENTICATE, it))
+}
+
 fn unauthorized(challenge: &'static str, detail: &'static str) -> AppError {
     let error = AppError::new(StatusCode::UNAUTHORIZED).with_detail(detail);
     error.with_header(header::WWW_AUTHENTICATE, HeaderValue::from_static(challenge))
@@ -105,18 +155,31 @@ fn forbidden() -> AppError {
 }
 
 fn refused(error: JwtError) -> AppError {
-    if let JwtError::NoKeys(_) = error {
+    let wait = match error {
+        JwtError::NoKeys(_) => Some("30"),
+        JwtError::NoAnswer(_) => Some("1"),
+        _ => None,
+    };
+    if let Some(wait) = wait {
         let answer = AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause(error);
-        return answer.with_header(header::RETRY_AFTER, HeaderValue::from_static("30"));
+        return answer.with_header(header::RETRY_AFTER, HeaderValue::from_static(wait));
     }
     unauthorized("Bearer error=\"invalid_token\"", "The access token is not valid.").with_cause(error)
 }
 
-/// How an application knows its users. Without `with_jwt` or `with_sessions`,
+/// Who checks access tokens.
+#[derive(Clone)]
+enum Tokens {
+    Here(JwtVerifier),
+    /// The authorization server.
+    There(Introspector),
+}
+
+/// How an application knows its users. Without any of the `with_` functions,
 /// nobody is ever signed in.
 #[derive(Clone, Default)]
 pub struct Auth {
-    jwt: Option<JwtVerifier>,
+    tokens: Option<Tokens>,
     sessions: Option<Sessions>,
     /// The same for clones only.
     id: Arc<()>,
@@ -137,7 +200,15 @@ impl Auth {
 
     /// Accepts access tokens: `Authorization: Bearer ...`.
     pub fn with_jwt(mut self, verifier: JwtVerifier) -> Auth {
-        self.jwt = Some(verifier);
+        self.tokens = Some(Tokens::Here(verifier));
+        self.id = Arc::default();
+        self
+    }
+
+    /// Accepts access tokens as `with_jwt`, but asks the authorization server
+    /// about them. It takes the place of `with_jwt`: one `Auth` has one of them.
+    pub fn with_introspection(mut self, introspector: Introspector) -> Auth {
+        self.tokens = Some(Tokens::There(introspector));
         self.id = Arc::default();
         self
     }
@@ -151,26 +222,48 @@ impl Auth {
 
     /// A middleware for `route_layer`: 401 unless somebody is signed in, and
     /// 403 unless they have the role.
-    pub fn require_role(&self, role: impl Into<String>) -> RequireRole {
-        RequireRole { auth: self.clone(), role: Some(role.into().into()) }
+    pub fn require_role(&self, role: impl Into<String>) -> Require {
+        Require { auth: self.clone(), rule: Rule::Role(role.into().into()) }
+    }
+
+    /// A middleware for `route_layer`: 401 unless somebody is signed in, and
+    /// 403 unless their access token has the scope. The session of a browser has
+    /// no scopes, so it never passes.
+    ///
+    /// # Panics
+    ///
+    /// If it cannot be the name of a scope, such as one with a space in it.
+    pub fn require_scope(&self, scope: impl Into<String>) -> Require {
+        let scope = scope.into();
+        assert!(is_scope(&scope), "{scope:?} is not one scope");
+        Require { auth: self.clone(), rule: Rule::Scope(scope.into()) }
     }
 
     /// A middleware for `route_layer`: 401 unless somebody is signed in.
-    pub fn require_user(&self) -> RequireRole {
-        RequireRole { auth: self.clone(), role: None }
+    pub fn require_user(&self) -> Require {
+        Require { auth: self.clone(), rule: Rule::User }
     }
 
-    /// The user of a request with this method and these headers.
-    pub async fn authenticate(&self, method: &Method, headers: &HeaderMap) -> Result<AuthUser, AppError> {
+    /// The user of a request with this method, these headers and extensions.
+    pub async fn authenticate(
+        &self,
+        method: &Method,
+        headers: &HeaderMap,
+        extensions: &Extensions,
+    ) -> Result<AuthUser, AppError> {
         let mut tokens = headers.get_all(header::AUTHORIZATION).iter();
-        if let Some(verifier) = &self.jwt
+        if let Some(verifier) = &self.tokens
             && let Some(value) = tokens.next()
         {
             // A bad token is a 401 even if there is a session too.
             let token = value.to_str().ok().and_then(|it| it.split_once(' '));
             let token = token.filter(|it| it.0.eq_ignore_ascii_case("bearer")).map(|it| it.1.trim());
             let (Some(token), None) = (token, tokens.next()) else { return Err(refused(JwtError::Malformed)) };
-            return verifier.verify(token).await.map_err(refused);
+            let user = match verifier {
+                Tokens::Here(verifier) => verifier.verify(token).await,
+                Tokens::There(introspector) => introspector.verify(token, PeerAddr::of(extensions)).await,
+            };
+            return user.map_err(refused);
         }
         if let Some(sessions) = &self.sessions
             && let Some(user) = sessions.user(method, headers).await?
@@ -187,7 +280,7 @@ impl Auth {
         {
             return Ok(known.user.clone());
         }
-        let user = self.authenticate(request.method(), request.headers()).await?;
+        let user = self.authenticate(request.method(), request.headers(), request.extensions()).await?;
         request.extensions_mut().insert(Identified { by: self.id.clone(), user: user.clone() });
         Ok(user)
     }
@@ -204,14 +297,22 @@ where
     }
 }
 
-/// Lets a request pass if its user has a role. `Auth::require_role` makes it.
 #[derive(Clone)]
-pub struct RequireRole {
-    auth: Auth,
-    role: Option<Arc<str>>,
+enum Rule {
+    User,
+    Role(Arc<str>),
+    Scope(Arc<str>),
 }
 
-impl<S> Layer<S> for RequireRole {
+/// Lets a request pass if its user may. The `require_` functions of `Auth` make
+/// it.
+#[derive(Clone)]
+pub struct Require {
+    auth: Auth,
+    rule: Rule,
+}
+
+impl<S> Layer<S> for Require {
     type Service = Guarded<S>;
 
     fn layer(&self, inner: S) -> Guarded<S> {
@@ -219,10 +320,10 @@ impl<S> Layer<S> for RequireRole {
     }
 }
 
-/// What `RequireRole` makes of a service.
+/// What `Require` makes of a service.
 #[derive(Clone)]
 pub struct Guarded<S> {
-    rule: RequireRole,
+    rule: Require,
     inner: S,
 }
 
@@ -249,9 +350,12 @@ where
                 Ok(user) => user,
                 Err(error) => return Ok(error.into_response()),
             };
-            if let Some(role) = &rule.role
-                && let Err(error) = user.require_role(role)
-            {
+            let allowed = match &rule.rule {
+                Rule::User => Ok(()),
+                Rule::Role(role) => user.require_role(role),
+                Rule::Scope(scope) => user.require_scope(scope),
+            };
+            if let Err(error) = allowed {
                 return Ok(error.into_response());
             }
             inner.call(request).await

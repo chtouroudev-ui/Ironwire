@@ -189,6 +189,10 @@ let app = Router::new()
   `auth.require_user()` and `auth.require_role("ADMIN")` are middleware for
   routes: 401, and 403 without the role. `user.require_role(...)?` is for a rule
   inside of a handler.
+- **`auth.require_scope("items:write")`** and `user.require_scope(...)?` look at the
+  scopes of the access token (`scope`, or `scp`): what its holder may do, which can
+  be less than what the user may. The 403 names the scope that is missing. The
+  session of a browser has no scopes, so such a route is not for browsers.
 - **Access tokens** (`JWT_ISSUER`, `JWT_AUDIENCE`, `JWT_JWKS_URL`): signed JWTs
   with this exact issuer, one of these audiences, a subject and an end.
   `JWT_ALGORITHMS` (RS256) is the list of what is allowed; a token has no say in
@@ -199,14 +203,60 @@ let app = Router::new()
   10 minutes, and read again when a token names an unknown one, at most every 30
   seconds. If the issuer is away, they are used for up to an hour; then the
   answer is 503.
+- **Tokens that only the issuer can check**, or that it can take back:
+  `Auth::with_introspection(Introspector::new(IntrospectionConfig::from_env()?)?)`
+  instead of `with_jwt` asks it about each token (RFC 7662). Its settings:
+  `INTROSPECTION_URL`, `INTROSPECTION_CLIENT_ID`, `INTROSPECTION_CLIENT_SECRET`,
+  `INTROSPECTION_ISSUER`, `INTROSPECTION_AUDIENCE`, `INTROSPECTION_ROLES_CLAIM`.
+  - An answer has to name one of the audiences and a subject. Some servers name an
+    audience only if they are told to; without one, every token is refused.
+  - An answer is kept for `INTROSPECTION_CACHE_SECONDS` (10), but never after the end
+    of the token: **one that is taken back can be good for that long**. 0 asks for
+    each request. Memory has a hash of each token, not the token, for at most 11,000
+    of them.
+  - Requests with the same token wait for one answer. At most 64 questions are with
+    the server at once, and `INTROSPECTIONS_PER_ADDRESS` (16) for one address, with
+    the same rules behind a proxy as `SIGN_INS_PER_ADDRESS` below.
+  - If the server gives no answer, or does not let the application ask, that is a
+    503, never a yes.
+- **A token that is bound to a key** of its sender (`cnf`: DPoP, mTLS) is refused.
+  Nothing here checks that key, so it could be a stolen one.
 - **Browsers** sign in with OpenID Connect: authorization code, PKCE, `state` and
   `nonce`, each used once. `Oidc::discover(OidcConfig::from_env()?,
   MemoryStore::default())` has `routes()` (`/login`, the path of
-  `OIDC_REDIRECT_URL`, and `POST /logout`) and the `sessions()` for
-  `Auth::with_sessions`. Its settings: `OIDC_ISSUER`, `OIDC_CLIENT_ID`,
+  `OIDC_REDIRECT_URL`, `POST /logout` and `POST /backchannel-logout`) and the
+  `sessions()` for `Auth::with_sessions`. Its settings: `OIDC_ISSUER`, `OIDC_CLIENT_ID`,
   `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL`, `OIDC_SCOPES`, `OIDC_ALGORITHMS`,
   `OIDC_ROLES_CLAIM`, `SESSION_SECONDS` (8 hours), `SESSION_IDLE_SECONDS` (1 hour; 0
   is no limit), `SESSION_KEYS`.
+- **Signing out.** `POST /logout` ends the session here. With `OIDC_LOGOUT_URL`, a
+  page of the application that the provider knows, it also sends the browser to the
+  provider, which signs the user out there and sends the browser to that page. Use a
+  form for it: `fetch` cannot follow to another site. Without this setting, the user
+  stays signed in at the provider, and the next `/login` may let them in without a
+  question.
+  - The ID token goes with it, in the URL, as the standard has it, so the log of the
+    provider can have it. For this, the session keeps it, encrypted with
+    `SESSION_KEYS`. If it is longer than 6,000 characters or the key is gone, the
+    provider may ask the user whether they mean it.
+- **The provider can end sessions too** (OpenID Connect Back-Channel Logout), when a
+  user signs out elsewhere or an administrator does it. Tell it the address
+  `/backchannel-logout`, which it has to reach itself, not through the browser. It
+  sends a signed token, which has to be for this client, not over, and nothing else
+  than such a token. It names a session (`sid`), or the user, all of whose sessions
+  then end.
+  - A sign-in that is on its way ends too if the token names its session. If it only
+    names the user, one that finishes a moment later stays.
+  - If the store is away, the answer is 503. It is up to the provider to try again.
+- **Several providers:** `Oidc::discover_all(OidcConfig::several_from_env()?, store)`.
+  `OIDC_PROVIDERS=google,staff` has their names, `OIDC_GOOGLE_ISSUER` and so on what
+  each needs, and the paths are `/login/google` and `/backchannel-logout/google`.
+  - Each needs a redirect URL of its own, and a sign-in that began at one cannot end
+    at another. A provider that says it names itself in its answers (RFC 9207) has to.
+  - All have to answer when the application starts.
+  - **The same person is another user at each**, since a user is the issuer and the
+    subject together. Do not join them by the e-mail address, which one provider may
+    not have checked.
 - **A sign-in that is not finished** is kept by the browser only, in a cookie that
   is encrypted (AES-256-GCM-SIV) and good for 10 minutes, so that starting many
   takes no room. The store gets its `state` when the browser comes back with a code,
@@ -247,13 +297,14 @@ let app = Router::new()
   users who stay signed in when the application starts again:
 
   ```rust
-  // `Migrator::migrations` needs `Box::new(SessionTable)`.
+  // `Migrator::migrations` needs all of `session_migrations()`.
   let oidc = Oidc::discover(OidcConfig::from_env()?, PostgresStore::new(db.clone())).await?;
   ```
 
   - A sign-out counts in all instances at once. All need the same `SESSION_KEYS`.
-  - The table `ironwire_sessions` has a hash (SHA-256) of each ID, never the ID, and
-    no token: who reads it cannot sign in with it. **It has the claims of each user
+  - The table `ironwire_sessions` has a hash (SHA-256) of each ID, never the ID. The
+    only token in it is the ID token, encrypted, and only with `OIDC_LOGOUT_URL`: who
+    reads it cannot sign in with it. **It has the claims of each user
     in plain text**, such as the name and the e-mail address, until the session is
     deleted; `OIDC_SCOPES` decides which there are. Who can write to it can be
     anybody.
@@ -275,9 +326,10 @@ let app = Router::new()
 - The log says why a token or a sign-in was refused, and never has the token.
 
 What it does not do: passwords (that is the provider's work), refresh tokens,
-a sign-out at the provider, encrypted tokens, or tokens that only the issuer can
-check (introspection). An access token is good until its end, even if the issuer
-takes it back, and a session keeps its roles until its own.
+encrypted tokens, or proofs that a token belongs to its
+sender (DPoP, mTLS). It gives out no tokens either: it is no authorization server,
+for which there is Keycloak, for example. A JWT is good until its end, even if the
+issuer takes it back, and a session keeps its roles until its own.
 
 `cargo audit` names `rsa` 0.9 (RUSTSEC-2023-0071): how long work with a private RSA
 key takes tells something about the key. Here there is no such key, only signatures

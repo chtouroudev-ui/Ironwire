@@ -28,7 +28,10 @@ pub async fn application_with(config: OidcConfig, store: impl SessionStore) -> T
 
 /// With this time limit for a handler.
 pub async fn application_within(config: OidcConfig, store: impl SessionStore, limit: Duration) -> TestClient {
-    let oidc = Oidc::discover(config, store).await.unwrap();
+    application_of(Oidc::discover(config, store).await.unwrap(), limit)
+}
+
+pub fn application_of(oidc: Oidc, limit: Duration) -> TestClient {
     let (auth, sessions) = (Auth::new().with_sessions(oidc.sessions()), oidc.sessions());
     let admin = Router::new()
         .route("/", get(async || "admin").post(async || "changed"))
@@ -118,7 +121,11 @@ impl Browser {
 
     /// Signs in as far as the last step, whose response it returns.
     pub async fn sign_in(&mut self) -> TestResponse {
-        let url = self.login("/login").await;
+        self.sign_in_at("/login").await
+    }
+
+    pub async fn sign_in_at(&mut self, path: &str) -> TestResponse {
+        let url = self.login(path).await;
         let back = self.authorize(&url).await;
         self.get(&back).await
     }

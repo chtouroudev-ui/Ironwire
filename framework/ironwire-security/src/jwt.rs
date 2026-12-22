@@ -1,11 +1,11 @@
 //! Access tokens that are signed JWTs (RFC 7519), checked as RFC 8725 asks.
 
 use crate::fetch::{Http, check_url};
-use crate::jwks::{KeyCache, KeySet, Keys, KeysError};
-use crate::user::{AuthUser, roles_in};
+use crate::jwks::{KeyCache, Keys, KeysError};
+use crate::user::{AuthUser, is_bound, roles_in, scopes_in};
 use ironwire_web::settings::{invalid, list, optional, required};
 use jsonwebtoken::errors::ErrorKind;
-use jsonwebtoken::{Validation, decode, decode_header};
+use jsonwebtoken::{Header, Validation, decode, decode_header};
 use openidconnect::core::CoreJwsSigningAlgorithm;
 use serde_json::{Map, Value};
 use std::fmt;
@@ -137,6 +137,13 @@ pub(crate) enum JwtError {
     Audience,
     /// It lacks a claim that it has to have.
     Claim(&'static str),
+    /// The authorization server says that it is not good, or not any more.
+    Inactive,
+    /// Its sender has to prove more than that they have it, which is not checked
+    /// here.
+    Bound,
+    /// It may be right, but the authorization server did not say so.
+    NoAnswer(&'static str),
     /// It may be right, but there are no keys to check it with.
     NoKeys(KeysError),
 }
@@ -153,6 +160,9 @@ impl fmt::Display for JwtError {
             JwtError::Issuer => "the token has another issuer",
             JwtError::Audience => "the token is for another audience",
             JwtError::Claim(name) => return write!(f, "the token has no valid claim {name}"),
+            JwtError::Inactive => "the token is not active, says the authorization server",
+            JwtError::Bound => "the token is bound to a key or a certificate of its sender (cnf)",
+            JwtError::NoAnswer(why) => why,
             JwtError::NoKeys(error) => return error.fmt(f),
         })
     }
@@ -205,43 +215,60 @@ impl JwtVerifier {
     }
 
     pub(crate) async fn verify(&self, token: &str) -> Result<AuthUser, JwtError> {
-        // What the token says of itself is only used to find the key. It has no
-        // say in the algorithm: `validation` has those that fit the key.
-        let header = decode_header(token).map_err(|it| refused(it.kind()))?;
-        if header.crit.is_some() {
-            return Err(JwtError::Malformed);
-        }
-        let id = header.kid.as_deref();
-        let set = self.0.keys.current().await.map_err(JwtError::NoKeys)?;
-        if set.find(id).is_some() {
-            return self.verify_with(token, id, &set);
-        }
-        // Perhaps the issuer has a new key.
-        let set = self.0.keys.newer_than(&set).await.ok_or(JwtError::UnknownKey)?;
-        self.verify_with(token, id, &set)
-    }
-
-    fn verify_with(&self, token: &str, id: Option<&str>, set: &KeySet) -> Result<AuthUser, JwtError> {
         let config = &self.0.config;
-        let key = set.find(id).ok_or(JwtError::UnknownKey)?;
-        let mut validation = Validation::new(key.algorithms[0]);
-        validation.algorithms = key.algorithms.clone();
-        validation.leeway = config.leeway.as_secs();
-        validation.validate_nbf = true;
-        validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
-        validation.set_issuer(&[&config.issuer]);
-        validation.set_audience(&config.audiences);
-        let token = decode::<Map<String, Value>>(token, &key.key, &validation).map_err(|it| refused(it.kind()))?;
-        let claims = token.claims;
-
-        // The library takes a list with the right issuer in it. RFC 7519 has no
-        // lists there.
-        if claims.get("iss").and_then(Value::as_str) != Some(&config.issuer) {
-            return Err(JwtError::Issuer);
+        let expected = Expected { issuer: &config.issuer, audiences: &config.audiences, leeway: config.leeway };
+        let (_, claims) = verified(&self.0.keys, token, &expected).await?;
+        if is_bound(&claims) {
+            return Err(JwtError::Bound);
         }
         let subject = claims.get("sub").and_then(Value::as_str).filter(|it| !it.is_empty());
         let subject = subject.ok_or(JwtError::Claim("sub"))?.to_string();
         let roles = roles_in(&claims, &config.roles_claim);
-        Ok(AuthUser::new(config.issuer.clone(), subject, roles).with_claims(claims))
+        let user = AuthUser::new(config.issuer.clone(), subject, roles).with_scopes(scopes_in(&claims));
+        Ok(user.with_claims(claims))
     }
+}
+
+/// What every token of an issuer has to say.
+pub(crate) struct Expected<'a> {
+    pub issuer: &'a str,
+    /// It needs one of them.
+    pub audiences: &'a [String],
+    pub leeway: Duration,
+}
+
+/// The claims of a token that the issuer has signed for one of the audiences, and
+/// that has begun and has an end.
+pub(crate) async fn verified(
+    keys: &Keys,
+    token: &str,
+    expected: &Expected<'_>,
+) -> Result<(Header, Map<String, Value>), JwtError> {
+    // What the token says of itself is only used to find the key. It has no say
+    // in the algorithm: `validation` has those that fit the key.
+    let header = decode_header(token).map_err(|it| refused(it.kind()))?;
+    if header.crit.is_some() {
+        return Err(JwtError::Malformed);
+    }
+    let id = header.kid.as_deref();
+    let mut set = keys.current().await.map_err(JwtError::NoKeys)?;
+    if set.find(id).is_none() {
+        // Perhaps the issuer has a new key.
+        set = keys.newer_than(&set).await.ok_or(JwtError::UnknownKey)?;
+    }
+    let key = set.find(id).ok_or(JwtError::UnknownKey)?;
+    let mut validation = Validation::new(key.algorithms[0]);
+    validation.algorithms = key.algorithms.clone();
+    validation.leeway = expected.leeway.as_secs();
+    validation.validate_nbf = true;
+    validation.set_required_spec_claims(&["exp", "iss", "aud"]);
+    validation.set_issuer(&[expected.issuer]);
+    validation.set_audience(expected.audiences);
+    let claims = decode::<Map<String, Value>>(token, &key.key, &validation).map_err(|it| refused(it.kind()))?.claims;
+    // The library takes a list with the right issuer in it. RFC 7519 has no
+    // lists there.
+    if claims.get("iss").and_then(Value::as_str) != Some(expected.issuer) {
+        return Err(JwtError::Issuer);
+    }
+    Ok((header, claims))
 }
