@@ -6,7 +6,7 @@ use crate::common::{CLIENT, Provider, SECRET};
 use cookie::Cookie;
 use ironwire_security::{Auth, AuthUser, MemoryStore, Oidc, OidcConfig, SessionStore};
 use ironwire_test::{TestClient, TestResponse};
-use ironwire_web::{Config, Router, get, post};
+use ironwire_web::{Config, HeaderMap, Method, Router, get, post};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -32,6 +32,7 @@ pub async fn application_within(config: OidcConfig, store: impl SessionStore, li
 }
 
 pub fn application_of(oidc: Oidc, limit: Duration) -> TestClient {
+    let tokens = oidc.clone();
     let (auth, sessions) = (Auth::new().with_sessions(oidc.sessions()), oidc.sessions());
     let admin = Router::new()
         .route("/", get(async || "admin").post(async || "changed"))
@@ -39,6 +40,16 @@ pub fn application_of(oidc: Oidc, limit: Duration) -> TestClient {
     let app = Router::new()
         .route("/me", get(async |user: AuthUser| user.subject().to_string()))
         .route("/email", get(async |user: AuthUser| user.claim::<String>("email").unwrap_or_default()))
+        .route(
+            "/token",
+            {
+                let token = move |method: Method, headers: HeaderMap| {
+                    let oidc = tokens.clone();
+                    async move { oidc.access_token(&method, &headers).await.map(|it| it.secret().to_string()) }
+                };
+                get(token.clone()).post(token)
+            },
+        )
         .route("/change", post(async |_: AuthUser| "changed"))
         .route(
             "/everywhere",

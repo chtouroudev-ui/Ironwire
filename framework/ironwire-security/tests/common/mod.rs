@@ -164,6 +164,13 @@ pub struct Behaviour {
     pub introspection: Option<(StatusCode, &'static str)>,
     /// More that it says about itself.
     pub more_metadata: Map<String, Value>,
+    /// The refresh tokens that are good now. It gives out some if there are any,
+    /// and each works once.
+    pub refresh_tokens: Option<Vec<String>>,
+    /// They work as often as somebody likes, so it gives out no new ones.
+    pub refresh_tokens_stay: bool,
+    /// Gives out an ID token for a refresh token too, after this change.
+    pub renewed_claims: Option<ChangeClaims>,
     /// Says in its answers who it is.
     pub names_itself: bool,
     grants: HashMap<String, Grant>,
@@ -204,6 +211,9 @@ impl Provider {
             introspection: None,
             more_metadata: Map::new(),
             names_itself: false,
+            refresh_tokens: None,
+            refresh_tokens_stay: false,
+            renewed_claims: None,
             grants: HashMap::new(),
         };
         let provider = Arc::new(Provider {
@@ -229,6 +239,7 @@ impl Provider {
                     let status = provider.behaviour.lock().unwrap().token_status;
                     match status {
                         Some(status) => (status, "<h1>Sorry</h1>").into_response(),
+                        None if body.contains("grant_type=refresh_token") => provider.refresh(&headers, &body),
                         None => provider.token(&headers, &body).into_response(),
                     }
                 }
@@ -331,6 +342,41 @@ impl Provider {
         (StatusCode::FOUND, [("location", to)], ())
     }
 
+    fn refresh(&self, headers: &HeaderMap, body: &str) -> Response {
+        let refused = |why: &str| (StatusCode::BAD_REQUEST, Json(json!({"error": why}))).into_response();
+        let basic = format!("Basic {}", STANDARD.encode(format!("{CLIENT}:{SECRET}")));
+        if headers.get("authorization").and_then(|it| it.to_str().ok()) != Some(&*basic) {
+            return refused("invalid_client");
+        }
+        let token = body.split('&').find_map(|it| it.strip_prefix("refresh_token=")).unwrap_or_default();
+        let mut behaviour = self.behaviour.lock().unwrap();
+        let tokens = behaviour.refresh_tokens.get_or_insert_default();
+        let Some(at) = tokens.iter().position(|it| it == token) else {
+            // As real ones do: somebody has stolen it, so nobody gets any more.
+            tokens.clear();
+            return refused("invalid_grant");
+        };
+        let (access, refresh) = (random(), random());
+        let mut answer = json!({"access_token": access, "token_type": "Bearer"});
+        behaviour.secrets.extend([access, refresh.clone()]);
+        if !behaviour.refresh_tokens_stay {
+            behaviour.refresh_tokens.get_or_insert_default()[at] = refresh.clone();
+            answer["refresh_token"] = json!(refresh);
+        }
+        if let Some(lifetime) = behaviour.token_lifetime {
+            answer["expires_in"] = json!(lifetime);
+        }
+        if let Some(change) = &behaviour.renewed_claims {
+            let mut claims = json!({
+                "iss": self.url, "aud": CLIENT, "sub": "user-1", "exp": now() + 300, "iat": now(),
+                "email": "new@example.com", "realm_access": {"roles": ["OTHER"]},
+            });
+            change(claims.as_object_mut().unwrap());
+            answer["id_token"] = json!(behaviour.signing.0.token(behaviour.signing.1, &claims));
+        }
+        Json(answer).into_response()
+    }
+
     fn token(&self, headers: &HeaderMap, body: &str) -> Result<Json<Value>, AppError> {
         // The values here are base64 or simple words, but for the URL.
         let decode = |it: &str| it.replace("%3A", ":").replace("%2F", "/").replace('+', " ");
@@ -351,6 +397,12 @@ impl Provider {
         }
         if form["grant_type"] == "client_credentials" {
             return Ok(Json(answer));
+        }
+        if let Some(tokens) = &mut behaviour.refresh_tokens {
+            let token = random();
+            tokens.push(token.clone());
+            behaviour.secrets.push(token.clone());
+            answer["refresh_token"] = json!(token);
         }
         let grant = behaviour.grants.remove(&form["code"]).ok_or_else(refused)?;
         behaviour.secrets.push(form["code_verifier"].clone());
