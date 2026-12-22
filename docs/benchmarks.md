@@ -554,3 +554,58 @@ kernel and Tokio's scheduling.
   was idle for a minute, but could not reserve it. The load average in the raw
   output is still that of our own load test.
 - The log was off, for both. With it on, a line per request costs more.
+
+## The same CRUD service in Node, Python, Go and Spring
+
+One small service over PostgreSQL ([`bench/crud/SPEC.md`](../bench/crud/SPEC.md):
+read, list, create, update, delete, with validation), written the ordinary
+way in four stacks. **Ironwire is not in this table yet**: it has no
+PostgreSQL service to measure. It will be added on the same specification,
+and measured with the others again on one machine.
+
+Method: `bench/crud/run.py bench`. Each application is one process alone on
+one CPU core, with 10 database connections; PostgreSQL has two other cores
+and the load generator (`wrk`, 64 keep-alive connections) the fourth. Every
+application first passes the 6,557 checks of `check.py`. Each scenario is
+loaded until its rate stops growing, then measured for 15 s; the numbers are
+medians of 3 rounds, each on a freshly started application and a table of
+10,000 rows. Raw output, with the lowest and highest rounds:
+[`benchmarks/2026-12-21-crud/`](benchmarks/2026-12-21-crud/).
+
+Requests per second on one core, once warm:
+
+| Scenario | Go | Spring Boot | Node (Fastify) | Python (FastAPI) |
+|---|---|---|---|---|
+| `GET /health`, no database | 48,334 | 34,891 | 29,433 | 8,727 |
+| read one item | 23,414 | 14,988 | 15,007 | 3,882 |
+| list 20 items | 13,596 | 12,374 | 8,772 | 3,161 |
+| update | 21,112 | 12,401 | 14,754 | 3,376 |
+| create | 20,544 | 13,143 | 14,357 | 3,498 |
+
+Latency, start and memory:
+
+| | Go | Spring Boot | Node (Fastify) | Python (FastAPI) |
+|---|---|---|---|---|
+| read, at full load: p50 / p99 | 2.5 / 4.8 ms | 2.9 / 23.1 ms | 4.0 / 7.2 ms | 14.9 / 26.3 ms |
+| read, at 1,000 requests/s: p50 / p99 | 0.38 / 0.81 ms | 0.44 / 2.21 ms | 0.46 / 1.05 ms | 0.86 / 2.46 ms |
+| start to first item served | 31 ms | 6.1 s | 0.29 s | 0.37 s |
+| memory at rest / after load | 12 / 19 MiB | 216 / 290 MiB | 68 / 104 MiB | 53 / 55 MiB |
+
+No request failed. How to read this:
+
+- **Spring needs time.** In its first 10 s of reads it served about 4,800
+  requests per second, a third of its warm rate, and took 60 to 80 s more to
+  get there, after a minute of `/health` load. With one core, the compiler
+  and the application share it; more cores would shorten this and the 6 s
+  start.
+- **Differences under about 30% mean little.** Rounds of one application
+  differ by up to 35% (3% to 35% by scenario), on a shared virtual machine.
+  Node and Spring are level on reads.
+- The application's core was full in every full-load scenario and
+  PostgreSQL's cores at most 69% busy, so this measures the applications,
+  not the database. In a real service with slower queries, the gap shrinks.
+- `wrk` sends the next request only after an answer, so latency at full load
+  mostly shows the queue; the fixed-rate line is the one to compare.
+- `synchronous_commit` is off, so writes do not measure the disk. The
+  numbers of `server/` above come from other machines and more cores and
+  cannot be compared with these.
