@@ -104,8 +104,12 @@ Phase 7 (`v0.8.0`) gives it a handler API: responses are written by proven
 code (no header injection, lengths that read back as written), the
 `Connection` rule of RFC 9112 is proven, and the demo application
 (`server/src/app.rt`) uses only `Request` and `Response` from
-`crates/ironwire`. Phases 8 to 12 take Ironwire toward a usable backend
-framework: JSON, a sturdy server, PostgreSQL, sign-in and deployment. See
+`crates/ironwire`. Phase 8 adds proven JSON validation, and phase 9
+(`v0.9.0`) a sturdy server: a proven connection state machine, a
+configuration file, an access log and a graceful stop. Phase 12 adds a
+container image behind HTTPS, static files behind a proven path check,
+metrics and CORS. The database, sign-in, request validation and a sample
+application are built in Rust around the proven core, in `framework/`. See
 [ROADMAP.md](ROADMAP.md).
 
 ## Repository layout
