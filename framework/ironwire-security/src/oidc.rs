@@ -874,7 +874,7 @@ impl Provider {
     ) -> Result<AccessToken, AppError> {
         let sessions = &self.0.sessions;
         // Since it was read, another instance may have renewed them and be done.
-        let Some(newer) = sessions.record_of(session).await? else {
+        let Some(newer) = sessions.record_to_renew(session).await? else {
             return Err(sign_in_again("the session has ended"));
         };
         *record = newer;

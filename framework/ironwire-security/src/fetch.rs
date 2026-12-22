@@ -63,6 +63,9 @@ pub(crate) fn check_url(text: &str) -> Result<Url, FetchError> {
     }
 }
 
+/// How long a request can take, with its answer.
+pub(crate) const LONGEST: Duration = Duration::from_secs(10);
+
 /// Follows no redirect, so that the provider's answers cannot send requests,
 /// or the client secret, elsewhere.
 #[derive(Clone, Debug)]
@@ -73,7 +76,7 @@ impl Http {
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(3))
-            .timeout(Duration::from_secs(10))
+            .timeout(LONGEST)
             .user_agent("ironwire-security")
             .build();
         client.map(Http).map_err(io::Error::other)

@@ -409,10 +409,10 @@ async fn an_instance_that_was_killed_holds_up_nobody_for_long() {
     let start = Instant::now();
     assert_eq!(browser.get("/token").await.status(), 200);
     assert!((600..3000).contains(&start.elapsed().as_millis()), "{:?}", start.elapsed());
-    // Longer than the 13 seconds that a request to the provider can take, with some
-    // for the database, and not much longer.
+    // To read the session, 5 seconds; three requests to the provider, 10 each; to keep
+    // the new tokens, 10. A renewal that is still on its way has the right to it.
     let rights = store.rights.lock().unwrap().clone();
-    assert!(rights[1..].iter().all(|it| (20..=60).contains(&it.as_secs())), "{rights:?}");
+    assert!(rights[1..].iter().all(|it| it.as_secs() == 45), "{rights:?}");
     // Each one gives the right back.
     assert!(store.use_once(format!("renewal:{session}"), Duration::from_secs(1)).await.unwrap());
 }
