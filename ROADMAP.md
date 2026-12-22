@@ -416,10 +416,22 @@ copied into this repository.
      about `set` and `take`, so the writers into a buffer came with their own.
    - Left: time limits (it makes no timer call; systemd's `RuntimeMaxSec=`
      stands in), and a limit that names the descriptor of a read.
-2. **A guarantee card for each crate:** what is proven, the axioms, the
+2. **A guarantee card for each crate** (done): what is proven, the axioms, the
    system calls and the toolchain, on one short page.
    - Gate: the cards are generated from the build's verdicts, not written by
      hand, and a script fails when one is out of date.
+   - Result: [`docs/cards/`](docs/cards/README.md), written by
+     `scripts/cards.py` for the 13 crates and `oneconn`. From the build it
+     takes the verdicts made, the axioms they list (`*.verdict.axioms`; none
+     today) and the compiler's fingerprint; from the sources, each contract
+     word for word, the marks, the `Allows.antt` table and any `admit` or
+     `postulate` (none). `--check` fails, with a diff, when a card is out of
+     date; a changed contract was caught that way.
+   - Limits: a crate has no verdict of its own, so its card goes by its test
+     programs' verdicts, which hold the whole crate; and the script reads
+     the last successful build's outputs, so run it after a build that
+     passed. Five crates state no `Allows.antt` yet (accesslog, config,
+     ironwire, json, paths); their cards say so.
 3. **A prebuilt toolchain for contributors**, instead of hours of
    bootstrap. The one of segments.rs says it is built from the commit that
    we pin (`3237c14`); it also ships recorded proof results that are not
