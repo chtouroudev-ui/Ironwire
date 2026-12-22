@@ -32,6 +32,44 @@ cd rattle && ./bootstrap.sh
 A successful run ends with "Stages 4 and 5 are equal" and leaves the compiler
 in `rattle/rattle/build/rattle`. It can stay silent for an hour.
 
+### Or: a prebuilt toolchain, checked against the bootstrap
+
+[segments.rs](https://segments.rs/install), an unofficial distribution of
+Rattle not affiliated with Anthropic, ships the same commit prebuilt. Its
+compiler is byte-identical to the one our bootstrap made, and we checked
+that every Ironwire proof passes with it (see below). It saves the hours of
+the bootstrap; you then trust that the bundle you download has that
+compiler, which the steps below check by its hash.
+
+```sh
+V=2026.12.17
+curl -fsSO https://dist.segments.rs/$V/SHA256SUMS
+curl -fsSO https://dist.segments.rs/$V/rattle-$V-x86_64-linux.tar.gz
+grep " rattle-$V-x86_64-linux.tar.gz$" SHA256SUMS | sha256sum -c
+mkdir rattle-$V && tar -xzf rattle-$V-x86_64-linux.tar.gz -C rattle-$V --strip-components=1
+(cd rattle-$V && sha256sum -c --quiet SHA256SUMS)
+sha256sum rattle-$V/src/rattle/build/rattle
+# must print f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+```
+
+Then use `rattle-$V/src/rattle` as the path in step 2. The bundle also has
+recorded results of Rattle's own logic and standard library, used only with
+`--define checked=take`; leave that option out (or pass
+`--define checked=off`, the default) and the first build checks them all
+again, as with the bootstrap. The bundle's Rattle is Apache-2.0; its extra
+tools (`rattle-new`, `rattle-try`, `rattlings`) and `install.sh` are under the
+PolyForm Small Business licence, and Ironwire needs none of them.
+
+**What we checked** (2026-12-22, bundle `2026.12.17`): the archive matched
+`SHA256SUMS`; its files matched the bundle's own list; its compiler's SHA-256
+equalled our bootstrap's (`f33002fb…`); its source tree equalled
+anthropics/rattle at `3237c14` file for file. In a separate container with a
+fresh Bazel cache and no network for build steps, `bazel build
+--define checked=off //crates/... //oneconn` passed in 7 minutes (Rattle's
+logic and standard library checked again included), `bazel test
+//crates/...` passed 13 of 13, and `oneconn.verdict` was byte-identical to
+the one built with our own toolchain.
+
 ## 2. Point Ironwire at Rattle
 
 ```sh
