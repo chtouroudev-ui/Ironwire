@@ -1753,6 +1753,8 @@ dependencies = [
 name = "ironwire-data"
 version = "0.0.0"
 dependencies = [
+ "async-stream",
+ "futures-util",
  "ironwire-data",
  "ironwire-test",
  "ironwire-web",
@@ -3935,6 +3937,7 @@ dependencies = [
  "sqlx-postgres",
  "sqlx-sqlite",
  "syn 2.0.119",
+ "thiserror 2.0.21",
  "tokio",
  "url",
 ]

@@ -75,7 +75,7 @@ requests, for the same reason. `docs/benchmarks.md` has its speed.
 ## A database
 
 `ironwire-data` puts one pool of PostgreSQL connections in the state of an
-application, for SeaORM 2 (`db.orm()`) and for plain SQLx (`db.pool()`):
+application, for SeaORM 2 (`db.orm()`) and for plain SQLx (`&db`):
 
 ```rust
 const ITEMS: Repository<item::Model, i64> = Repository::new();
@@ -95,6 +95,26 @@ async fn move_stock(State(db): State<Database>, ...) -> Result<StatusCode, AppEr
 
 - `Repository<T, ID>` has `find_by_id`, `save` (an insert without a key, else an
   update) and `delete`. For other queries, use the SeaORM entity.
+- **Plain SQL**: `sqlx::query_as("SELECT ... WHERE id = $1").bind(id).fetch_one(&db)`.
+  `&db` is the fastest way to run one statement. SQLx sends a `Sync` and waits for
+  the answer each time that it gets a connection back; `&db` hands a connection
+  whose statement has ended well straight to the next one. Under load that is 22%
+  to 34% more requests on one core ([numbers](../docs/benchmarks.md)).
+  - **What does not gain**: `db.orm()`, `Repository`, `db.begin()` and `db.pool()`.
+    They go through the pool of SQLx, as before, and share its limit. While they use
+    it and it has no connection left, `&db` gives each of its own back at once too.
+  - A connection whose statement was cancelled, failed, or was not read to its end
+    goes back to SQLx, which cleans and tests it. After a statement other than
+    `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `VALUES` or `WITH`, or one of
+    `raw_sql`, it is closed, so that no `SET` or `BEGIN` reaches another request.
+    That makes such a statement slow: it is for the start, not for each request.
+  - **What it cannot see** is a function that changes the session, such as
+    `SELECT set_config('a', 'b', false)` or `pg_advisory_lock`. The next user of the
+    connection has that too, as with any pool: use `SET LOCAL`, `set_config(..., true)`
+    and `pg_advisory_xact_lock` in a transaction. The same goes for a `SET` on
+    `db.pool()` or `db.orm()`.
+  - `db.pool()` is for what needs a connection of its own, such as `COPY`, `LISTEN`
+    or several statements in a row.
 - `db.migrate::<Migrator>()` runs the migrations of `sea-orm-migration` that are
   missing, all or none; services that start at once wait for each other.
 - **Errors**: a unique or foreign key that breaks is a 409, an update of no row a

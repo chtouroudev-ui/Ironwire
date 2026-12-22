@@ -1,5 +1,6 @@
 //! The pool of connections.
 
+use crate::lease::{Leases, Others};
 use crate::{DataConfig, DataError};
 use ironwire_web::BoxError;
 use sea_orm::{ConnectionTrait, DatabaseConnection, DatabaseTransaction, SqlxPostgresConnector, TransactionTrait};
@@ -7,6 +8,7 @@ use sea_orm_migration::MigratorTrait;
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 use sqlx::{Connection, Executor};
 use std::str::FromStr;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// A connection that was idle for longer is tested before it is used, since
@@ -17,10 +19,17 @@ const TRUSTED: Duration = Duration::from_secs(1);
 const MIGRATING: i64 = i64::from_be_bytes(*b"ironwire");
 
 /// A PostgreSQL database. A clone is the same pool.
+///
+/// `&Database` runs one statement of SQLx, and is the fastest way to do so:
+///
+/// ```ignore
+/// let name: String = sqlx::query_scalar("SELECT name FROM items WHERE id = $1").bind(7).fetch_one(&db).await?;
+/// ```
 #[derive(Clone, Debug)]
 pub struct Database {
     pool: PgPool,
     orm: DatabaseConnection,
+    pub(crate) leases: Arc<Leases>,
 }
 
 impl Database {
@@ -30,6 +39,8 @@ impl Database {
         // The error of `sqlx` could repeat a part of the URL.
         let connect = PgConnectOptions::from_str(&config.url).map_err(|_| "the URL of the database is not valid")?;
         let timeout = format!("SET statement_timeout = {}", config.statement_timeout.as_millis());
+        let others = Others::new();
+        let note = others.clone();
         let pool = PgPoolOptions::new()
             .min_connections(config.pool_size)
             .max_connections(config.pool_size)
@@ -42,7 +53,8 @@ impl Database {
                 Box::pin(async move { connection.execute(timeout).await.map(|_| ()) })
             })
             .test_before_acquire(false)
-            .before_acquire(|connection, state| {
+            .before_acquire(move |connection, state| {
+                note.note();
                 Box::pin(async move {
                     // False makes the pool take another one, or open one.
                     Ok(state.idle_for < TRUSTED || connection.ping().await.is_ok())
@@ -56,7 +68,11 @@ impl Database {
             open.push(pool.acquire().await?);
         }
         drop(open);
-        Ok(Database { orm: SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone()), pool })
+        Ok(Database {
+            orm: SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone()),
+            leases: Leases::new(pool.clone(), others),
+            pool,
+        })
     }
 
     /// The pool, for SeaORM and for `Repository`.
@@ -64,7 +80,8 @@ impl Database {
         &self.orm
     }
 
-    /// The pool, for SQLx.
+    /// The pool, for what SQLx needs a connection of its own for. For a single
+    /// statement, `&Database` does the same with one round trip less.
     pub fn pool(&self) -> &PgPool {
         &self.pool
     }
@@ -92,11 +109,17 @@ impl Database {
 
     /// Asks the database for an answer, for `Router::ready_check`.
     pub async fn ping(&self) -> Result<(), BoxError> {
-        Ok(self.pool.acquire().await?.ping().await?)
+        let mut lease = self.leases.acquire().await?;
+        lease.connection().ping().await?;
+        lease.done(true);
+        Ok(())
     }
 
     /// Closes the connections, once each is free.
     pub async fn close(&self) {
-        self.pool.close().await;
+        let closed = self.pool.close();
+        // From here on it takes none back, so that this is all of them.
+        self.leases.clear();
+        closed.await;
     }
 }

@@ -32,6 +32,9 @@
 - `bench-web.sh [ROUNDS] [REQUESTS]`: compares that demo with the
   experimental server, which has the same routes: speed, latency, processor
   time and memory.
+- `bench-data.py BEFORE AFTER OUT`: compares two builds of
+  `framework/examples/bench-crud` in turn, with the requests and the database
+  of `bench/crud/run.py`.
 - `postgres.sh start|stop|remove`: a PostgreSQL in a container of its own, on
   127.0.0.1 only, for the tests of `framework/`.
 - `new-app.sh DIRECTORY`: makes a new application out of `framework/starter`.

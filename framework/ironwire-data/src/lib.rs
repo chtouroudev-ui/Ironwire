@@ -1,7 +1,8 @@
 //! PostgreSQL for `ironwire-web` applications.
 //!
 //! - `Database`: a pool of connections, which goes in the state of an
-//!   application. SeaORM (`orm`) and plain SQLx (`pool`) share it.
+//!   application. SeaORM (`orm`) and plain SQLx (`&Database` for one statement,
+//!   `pool` for the rest) share it.
 //! - `Repository`: find, save and delete the rows of one table.
 //! - `Database::begin`: a transaction, undone unless it is committed.
 //! - `Database::migrate`: brings the tables up to date at the start.
@@ -17,6 +18,7 @@
 mod config;
 mod database;
 mod error;
+mod lease;
 mod repository;
 #[cfg(feature = "testing")]
 pub mod testing;
