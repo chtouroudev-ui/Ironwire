@@ -31,6 +31,10 @@ claim in this repository honest.
    (`scripts/check-all.sh`: build, proofs, tests).
 4. In the pull request, state which properties your change proves, which it
    only tests, and which it assumes.
+5. If you change a contract, a `specs/Allows.antt` table or a build rule,
+   write the cards again after the build and the tests
+   (`scripts/cards.py --bin bazel-bin`); `--check` fails when one is out of
+   date.
 
 ## Specifications
 

@@ -84,7 +84,10 @@ wrong, the proven code is wrong too. Read the spec in
 `crates/<module>/specs/` before relying on a guarantee. The full boundary
 between proven, tested and assumed is in [docs/trust.md](docs/trust.md),
 with the [known Rattle limitations](docs/trust.md#known-rattle-limitations-and-what-ironwire-does-about-them)
-and how Ironwire handles each.
+and how Ironwire handles each. Each proven module also has a
+[guarantee card](docs/cards/README.md), written by `scripts/cards.py` from
+the sources and the build: every contract word for word, what it may do
+besides computing, its axioms (none) and the compiler that checked it.
 
 ## The framework
 

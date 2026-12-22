@@ -12,6 +12,13 @@ added axiom (none of `specs/`, `proofs/` or `src/` uses `admit` or
 `postulate`). `bazel build //oneconn` checks the one-connection server the
 same way. `server/`, `ffi/` and `framework/` hold no proof.
 
+The [guarantee cards](cards/README.md) give, for each module, what the
+build itself records: each contract as the source states it, the
+`Allows.antt` table, the verdicts made, the axioms they list and the
+compiler's fingerprint. `scripts/cards.py` writes them, and fails with
+`--check` when one no longer matches the code or the build. This table says
+in words what those contracts mean and what they rest on.
+
 ## Per-module status
 
 | Module | Proven | Only tested | Assumed |
