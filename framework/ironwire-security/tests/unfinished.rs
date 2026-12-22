@@ -6,29 +6,32 @@ mod common;
 
 use browser::{Browser, ORIGIN, application_with, application_within, config};
 use common::Provider;
-use ironwire_security::{MemoryStore, OidcConfig, SessionKey, SessionStore, Stored};
+use ironwire_security::{MemoryStore, NewSession, OidcConfig, SessionKey, SessionStore, Stored};
 use ironwire_web::StatusCode;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 /// A store that several applications share.
 #[derive(Clone)]
 struct Shared(Arc<MemoryStore>);
 
 impl SessionStore for Shared {
-    fn save(&self, key: String, value: String, expires: SystemTime) -> Stored<'_, ()> {
-        self.0.save(key, value, expires)
+    fn save(&self, session: NewSession) -> Stored<'_, ()> {
+        self.0.save(session)
     }
-    fn load<'a>(&'a self, key: &'a str) -> Stored<'a, Option<String>> {
-        self.0.load(key)
+    fn load<'a>(&'a self, key: &'a str, idle: Option<Duration>) -> Stored<'a, Option<String>> {
+        self.0.load(key, idle)
+    }
+    fn remove_user<'a>(&'a self, user: &'a str) -> Stored<'a, u64> {
+        self.0.remove_user(user)
     }
     fn remove<'a>(&'a self, key: &'a str) -> Stored<'a, ()> {
         self.0.remove(key)
     }
-    fn use_once(&self, key: String, expires: SystemTime) -> Stored<'_, bool> {
-        self.0.use_once(key, expires)
+    fn use_once(&self, key: String, lifetime: Duration) -> Stored<'_, bool> {
+        self.0.use_once(key, lifetime)
     }
 }
 

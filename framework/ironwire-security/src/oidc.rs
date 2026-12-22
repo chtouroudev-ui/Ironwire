@@ -92,6 +92,9 @@ pub struct OidcConfig {
     /// `SESSION_SECONDS`: how long a session lasts. 8 hours. A role that the
     /// provider takes away still counts until then.
     pub session_lifetime: Duration,
+    /// `SESSION_IDLE_SECONDS`: how long a session lasts that nobody uses, give or
+    /// take a tenth. 1 hour; 0 (`None`) is no limit but the one above.
+    pub session_idle: Option<Duration>,
     /// `SESSION_KEYS`: what encrypts a sign-in while the browser keeps it. The
     /// first encrypts, and all decrypt. Several instances need the same: to
     /// change the key, add the new one at the end everywhere, then move it to
@@ -135,6 +138,7 @@ impl OidcConfig {
             algorithms: vec![Algorithm::RS256],
             roles_claim: "roles".to_string(),
             session_lifetime: Duration::from_secs(8 * 3600),
+            session_idle: Some(Duration::from_secs(3600)),
             session_keys: Vec::new(),
             sign_ins_per_address: 4,
             keys: KeyCache::default(),
@@ -163,6 +167,8 @@ impl OidcConfig {
             algorithms: list(&variable, "OIDC_ALGORITHMS")?.unwrap_or(new.algorithms),
             roles_claim: optional(&variable, "OIDC_ROLES_CLAIM")?.unwrap_or(new.roles_claim),
             session_lifetime: optional(&variable, "SESSION_SECONDS")?.map_or(new.session_lifetime, Duration::from_secs),
+            session_idle: optional(&variable, "SESSION_IDLE_SECONDS")?
+                .map_or(new.session_idle, |it| Some(it).filter(|it| *it > 0).map(Duration::from_secs)),
             session_keys: list(&variable, "SESSION_KEYS")?.unwrap_or_default(),
             ..new
         })
@@ -375,7 +381,7 @@ impl Oidc {
             session_keys.push(SessionKey::random());
         }
         let purpose = serde_json::to_vec(&("login", &config.issuer, &config.client_id, &config.redirect_url))?;
-        let sessions = Sessions::new(store, &session_keys, purpose, config.session_lifetime, &redirect_url)?;
+        let sessions = Sessions::new(store, &session_keys, purpose, config.session_lifetime, config.session_idle, &redirect_url)?;
 
         let http = Http::new()?;
         let issuer = IssuerUrl::new(config.issuer.clone()).map_err(io::Error::other)?;
@@ -581,9 +587,13 @@ impl Oidc {
         if subject.is_empty() {
             return Err(not_trusted("the ID token has no subject"));
         }
-        let Value::Object(claims) = serde_json::to_value(&claims)? else {
+        let Value::Object(mut claims) = serde_json::to_value(&claims)? else {
             return Err(AppError::internal("the claims are no object"));
         };
+        // They have done their work, and are no business of a store.
+        for name in ["nonce", "at_hash", "c_hash"] {
+            claims.remove(name);
+        }
         let roles = roles_in(&claims, &self.0.config.roles_claim);
         Ok(AuthUser::new(self.0.issuer.to_string(), subject, roles).with_claims(claims))
     }

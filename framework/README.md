@@ -205,7 +205,8 @@ let app = Router::new()
   `OIDC_REDIRECT_URL`, and `POST /logout`) and the `sessions()` for
   `Auth::with_sessions`. Its settings: `OIDC_ISSUER`, `OIDC_CLIENT_ID`,
   `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL`, `OIDC_SCOPES`, `OIDC_ALGORITHMS`,
-  `OIDC_ROLES_CLAIM`, `SESSION_SECONDS` (8 hours), `SESSION_KEYS`.
+  `OIDC_ROLES_CLAIM`, `SESSION_SECONDS` (8 hours), `SESSION_IDLE_SECONDS` (1 hour; 0
+  is no limit), `SESSION_KEYS`.
 - **A sign-in that is not finished** is kept by the browser only, in a cookie that
   is encrypted (AES-256-GCM-SIV) and good for 10 minutes, so that starting many
   takes no room. The store gets its `state` when the browser comes back with a code,
@@ -236,9 +237,34 @@ let app = Router::new()
   else becomes `/`.
 - **Sessions** are kept by the application, and the cookie only has a random ID:
   `__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`. A request that changes
-  something is a 403 if a page of another site sent it. `MemoryStore` is for one
-  instance, and forgets everybody when it stops; for several, implement
-  `SessionStore` on a database.
+  something is a 403 if a page of another site sent it. A session ends
+  `SESSION_SECONDS` after the sign-in, or `SESSION_IDLE_SECONDS` (give or take a
+  tenth) after its last use.
+- **`Sessions::end_all(issuer, subject)`** ends every session of one user, on all
+  devices: when an account is closed, or loses a role.
+- **`MemoryStore`** is for one instance, and forgets everybody when it stops.
+  **`PostgresStore`**, with the feature `postgres`, is for several instances, and for
+  users who stay signed in when the application starts again:
+
+  ```rust
+  // `Migrator::migrations` needs `Box::new(SessionTable)`.
+  let oidc = Oidc::discover(OidcConfig::from_env()?, PostgresStore::new(db.clone())).await?;
+  ```
+
+  - A sign-out counts in all instances at once. All need the same `SESSION_KEYS`.
+  - The table `ironwire_sessions` has a hash (SHA-256) of each ID, never the ID, and
+    no token: who reads it cannot sign in with it. **It has the claims of each user
+    in plain text**, such as the name and the e-mail address, until the session is
+    deleted; `OIDC_SCOPES` decides which there are. Who can write to it can be
+    anybody.
+  - The clock of the database decides when a session ends, and each request with a
+    session is a query. A use is written down at most once in a tenth of
+    `SESSION_IDLE_SECONDS`.
+  - If the database is away, a request with a session is a 503, not a 401, and the
+    session goes on when it is back.
+  - Rows that have ended are deleted in batches, when somebody signs in and at most
+    once a minute for each instance. Without sign-ins they stay, but let nobody in.
+- For another database, implement `SessionStore`.
 - **`ClientCredentials`** (`CLIENT_TOKEN_URL`, `CLIENT_ID`, `CLIENT_SECRET`,
   `CLIENT_SCOPES`, `CLIENT_AUDIENCE`) gets tokens for the application itself, and
   keeps each until shortly before its end. If there is none, all who wait get the

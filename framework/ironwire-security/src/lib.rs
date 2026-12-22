@@ -32,6 +32,8 @@ mod fetch;
 mod jwks;
 mod jwt;
 mod oidc;
+#[cfg(feature = "postgres")]
+mod postgres;
 mod seal;
 mod session;
 mod user;
@@ -41,6 +43,8 @@ pub use credentials::{AccessToken, ClientCredentials, CredentialsConfig};
 pub use jwks::KeyCache;
 pub use jwt::{Algorithm, JwtConfig, JwtVerifier};
 pub use oidc::{Oidc, OidcConfig};
+#[cfg(feature = "postgres")]
+pub use postgres::{PostgresStore, SessionTable};
 pub use seal::{NotAKey, SessionKey};
-pub use session::{MemoryStore, SessionStore, Sessions, Stored};
+pub use session::{MemoryStore, NewSession, SessionStore, Sessions, Stored};
 pub use user::{Auth, AuthUser, Guarded, RequireRole};

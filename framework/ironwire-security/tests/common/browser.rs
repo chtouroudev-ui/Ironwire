@@ -29,7 +29,7 @@ pub async fn application_with(config: OidcConfig, store: impl SessionStore) -> T
 /// With this time limit for a handler.
 pub async fn application_within(config: OidcConfig, store: impl SessionStore, limit: Duration) -> TestClient {
     let oidc = Oidc::discover(config, store).await.unwrap();
-    let auth = Auth::new().with_sessions(oidc.sessions());
+    let (auth, sessions) = (Auth::new().with_sessions(oidc.sessions()), oidc.sessions());
     let admin = Router::new()
         .route("/", get(async || "admin").post(async || "changed"))
         .route_layer(auth.require_role("ADMIN"));
@@ -37,6 +37,13 @@ pub async fn application_within(config: OidcConfig, store: impl SessionStore, li
         .route("/me", get(async |user: AuthUser| user.subject().to_string()))
         .route("/email", get(async |user: AuthUser| user.claim::<String>("email").unwrap_or_default()))
         .route("/change", post(async |_: AuthUser| "changed"))
+        .route(
+            "/everywhere",
+            post(move |user: AuthUser| {
+                let sessions = sessions.clone();
+                async move { sessions.end_all(user.issuer(), user.subject()).await.map(|it| it.to_string()) }
+            }),
+        )
         .nest("/admin", admin)
         .merge(oidc.routes())
         .with_state(auth);

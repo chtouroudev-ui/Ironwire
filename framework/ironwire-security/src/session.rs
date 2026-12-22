@@ -11,6 +11,7 @@ use openidconnect::CsrfToken;
 use reqwest::Url;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -39,21 +40,41 @@ pub type Stored<'a, T> = Pin<Box<dyn Future<Output = Result<T, BoxError>> + Send
 /// in. Several instances of an application need a store that they share, such
 /// as a table of their database.
 pub trait SessionStore: Send + Sync + 'static {
-    fn save(&self, key: String, value: String, expires: SystemTime) -> Stored<'_, ()>;
+    fn save(&self, session: NewSession) -> Stored<'_, ()>;
 
-    /// The value, unless it has expired.
-    fn load<'a>(&'a self, key: &'a str) -> Stored<'a, Option<String>>;
+    /// The value, unless the session has ended: nothing else checks that. With a
+    /// time to be idle, this is a use, from which that time begins again; to write
+    /// less, a store can note it only after a tenth of that time.
+    fn load<'a>(&'a self, key: &'a str, idle: Option<Duration>) -> Stored<'a, Option<String>>;
 
     /// Forgets a key, whether it is there or not.
     fn remove<'a>(&'a self, key: &'a str) -> Stored<'a, ()>;
 
-    /// Notes that a key was used, until it expires. True if it was not noted
+    /// Ends all sessions of a `NewSession::user`, and says how many there were.
+    fn remove_user<'a>(&'a self, user: &'a str) -> Stored<'a, u64>;
+
+    /// Notes that a key was used, for this long. True if it was not noted
     /// before: of several calls at once, for one only. In SQL, `INSERT ... ON
     /// CONFLICT DO NOTHING` says how many rows it added.
     ///
     /// An error if there is no room: never forget a key to make room, or it
     /// could be used again.
-    fn use_once(&self, key: String, expires: SystemTime) -> Stored<'_, bool>;
+    fn use_once(&self, key: String, lifetime: Duration) -> Stored<'_, bool>;
+}
+
+/// What a store has to keep of a session.
+#[derive(Clone)]
+pub struct NewSession {
+    /// A hash of the ID that the browser has.
+    pub key: String,
+    /// A hash of the issuer and the subject, the same for all sessions of a user.
+    pub user: String,
+    /// The user: what `AuthUser` has, as JSON.
+    pub value: String,
+    /// When it ends, used or not.
+    pub lifetime: Duration,
+    /// When it ends if nobody uses it.
+    pub idle: Option<Duration>,
 }
 
 /// Keeps sessions in memory: for one instance, until it stops.
@@ -66,9 +87,17 @@ pub struct MemoryStore {
 
 #[derive(Default)]
 struct Entries {
-    values: HashMap<String, (String, SystemTime)>,
+    values: HashMap<String, Entry>,
     /// When the expired ones were last thrown out.
     cleaned_at: Option<Instant>,
+}
+
+struct Entry {
+    user: Option<String>,
+    value: String,
+    expires_at: Instant,
+    /// The end if nobody uses it again.
+    ends_at: Instant,
 }
 
 impl MemoryStore {
@@ -85,18 +114,18 @@ impl MemoryStore {
 }
 
 impl Entries {
-    fn insert(&mut self, capacity: usize, key: String, value: String, expires: SystemTime) -> Result<(), BoxError> {
+    fn insert(&mut self, capacity: usize, key: String, entry: Entry) -> Result<(), BoxError> {
         // At most once a second, since it looks at all of them.
         let is_full = self.values.len() >= capacity;
         if is_full && self.cleaned_at.is_none_or(|it| it.elapsed() > Duration::from_secs(1)) {
-            let now = SystemTime::now();
-            self.values.retain(|_, it| it.1 > now);
-            self.cleaned_at = Some(Instant::now());
+            let now = Instant::now();
+            self.values.retain(|_, it| it.ends_at > now);
+            self.cleaned_at = Some(now);
         }
         if self.values.len() >= capacity {
             return Err("the store of sessions is full".into());
         }
-        self.values.insert(key, (value, expires));
+        self.values.insert(key, entry);
         Ok(())
     }
 }
@@ -109,14 +138,23 @@ impl Default for MemoryStore {
 }
 
 impl SessionStore for MemoryStore {
-    fn save(&self, key: String, value: String, expires: SystemTime) -> Stored<'_, ()> {
-        Box::pin(async move { self.entries(&key).insert(self.capacity, key, value, expires) })
+    fn save(&self, session: NewSession) -> Stored<'_, ()> {
+        Box::pin(async move {
+            let NewSession { key, user, value, lifetime, idle } = session;
+            let now = Instant::now();
+            let ends_at = now + idle.map_or(lifetime, |it| it.min(lifetime));
+            let entry = Entry { user: Some(user), value, expires_at: now + lifetime, ends_at };
+            self.entries(&key).insert(self.capacity, key, entry)
+        })
     }
 
-    fn load<'a>(&'a self, key: &'a str) -> Stored<'a, Option<String>> {
+    fn load<'a>(&'a self, key: &'a str, idle: Option<Duration>) -> Stored<'a, Option<String>> {
         Box::pin(async move {
-            let entries = self.entries(key);
-            Ok(entries.values.get(key).filter(|it| it.1 > SystemTime::now()).map(|it| it.0.clone()))
+            let now = Instant::now();
+            let mut entries = self.entries(key);
+            let Some(entry) = entries.values.get_mut(key).filter(|it| it.ends_at > now) else { return Ok(None) };
+            entry.ends_at = idle.map_or(entry.expires_at, |it| entry.expires_at.min(now + it));
+            Ok(Some(entry.value.clone()))
         })
     }
 
@@ -127,19 +165,34 @@ impl SessionStore for MemoryStore {
         })
     }
 
-    fn use_once(&self, key: String, expires: SystemTime) -> Stored<'_, bool> {
+    fn remove_user<'a>(&'a self, user: &'a str) -> Stored<'a, u64> {
+        Box::pin(async move {
+            let now = Instant::now();
+            let mut count = 0;
+            self.entries("session:").values.retain(|_, it| {
+                let is_theirs = it.user.as_deref() == Some(user);
+                count += u64::from(is_theirs && it.ends_at > now);
+                !is_theirs
+            });
+            Ok(count)
+        })
+    }
+
+    fn use_once(&self, key: String, lifetime: Duration) -> Stored<'_, bool> {
         Box::pin(async move {
             let mut entries = self.entries(&key);
-            if entries.values.get(&key).is_some_and(|it| it.1 > SystemTime::now()) {
+            let now = Instant::now();
+            if entries.values.get(&key).is_some_and(|it| it.ends_at > now) {
                 return Ok(false);
             }
-            entries.insert(self.capacity, key, String::new(), expires)?;
+            let ends_at = now + lifetime;
+            entries.insert(self.capacity, key, Entry { user: None, value: String::new(), expires_at: ends_at, ends_at })?;
             Ok(true)
         })
     }
 }
 
-/// A value with its end, which is checked here too, whatever the store does.
+/// A value with its end.
 #[derive(Serialize, Deserialize)]
 struct Dated<T> {
     expires: u64,
@@ -168,6 +221,8 @@ struct Inner {
     purpose: Vec<u8>,
     /// How long a session lasts, used or not.
     lifetime: Duration,
+    /// How long it lasts if nobody uses it.
+    idle: Option<Duration>,
     /// Where the pages of the application come from: `https://example.com`.
     origin: String,
 }
@@ -182,6 +237,11 @@ fn key(kind: &str, id: &str) -> String {
         let _ = write!(key, "{byte:02x}");
     }
     key
+}
+
+fn user_key(issuer: &str, subject: &str) -> String {
+    // As a list, so that no other pair has the same text.
+    key("user", &json!([issuer, subject]).to_string())
 }
 
 fn failed(error: BoxError) -> AppError {
@@ -212,18 +272,18 @@ impl Sessions {
         keys: &[SessionKey],
         purpose: Vec<u8>,
         lifetime: Duration,
+        idle: Option<Duration>,
         url: &Url,
     ) -> io::Result<Sessions> {
-        if lifetime.is_zero() {
+        if lifetime.is_zero() || idle.is_some_and(|it| it.is_zero()) {
             return Err(invalid("a session cannot last 0 seconds"));
         }
         let origin = url.origin().ascii_serialization();
         let seals = Seals::new(keys);
-        Ok(Sessions(Arc::new(Inner { store: Box::new(store), seals, purpose, lifetime, origin })))
+        Ok(Sessions(Arc::new(Inner { store: Box::new(store), seals, purpose, lifetime, idle, origin })))
     }
 
     fn read<T: DeserializeOwned>(text: &[u8]) -> Option<Dated<T>> {
-        // One of another version of the application is as good as none.
         let dated: Dated<T> = serde_json::from_slice(text).ok()?;
         (dated.expires > seconds(SystemTime::now())).then_some(dated)
     }
@@ -248,7 +308,8 @@ impl Sessions {
     /// Whether this is the first time that a sign-in goes on. The store only
     /// has those that got this far.
     pub(crate) async fn use_login(&self, state: &str, expires: SystemTime) -> Result<bool, AppError> {
-        self.0.store.use_once(key("login", state), expires).await.map_err(failed)
+        let lifetime = expires.duration_since(SystemTime::now()).unwrap_or_default();
+        self.0.store.use_once(key("login", state), lifetime).await.map_err(failed)
     }
 
     /// Gives back the room of a sign-in that came to nothing.
@@ -267,9 +328,14 @@ impl Sessions {
     pub(crate) async fn start(&self, user: &AuthUser, headers: &HeaderMap) -> Result<HeaderValue, AppError> {
         // 256 bits of it are random.
         let id = CsrfToken::new_random_len(32).into_secret();
-        let expires = SystemTime::now() + self.0.lifetime;
-        let text = serde_json::to_string(&Dated { expires: seconds(expires), value: user })?;
-        self.0.store.save(key("session", &id), text, expires).await.map_err(failed)?;
+        let session = NewSession {
+            key: key("session", &id),
+            user: user_key(user.issuer(), user.subject()),
+            value: serde_json::to_string(user)?,
+            lifetime: self.0.lifetime,
+            idle: self.0.idle,
+        };
+        self.0.store.save(session).await.map_err(failed)?;
         self.remove(headers).await?;
         Ok(cookie(SESSION, &id, self.0.lifetime))
     }
@@ -288,10 +354,21 @@ impl Sessions {
         Ok(cookie(SESSION, "", Duration::ZERO))
     }
 
+    /// Ends all sessions of a user, on every device and in every instance that
+    /// shares the store, and says how many there were: when an account is closed,
+    /// or loses a role. `AuthUser` has the issuer and the subject.
+    ///
+    /// It does not stop somebody who is signing in at this moment, or who does so
+    /// later: that is up to the provider. An access token is no session.
+    pub async fn end_all(&self, issuer: &str, subject: &str) -> Result<u64, AppError> {
+        self.0.store.remove_user(&user_key(issuer, subject)).await.map_err(failed)
+    }
+
     pub(crate) async fn user(&self, method: &Method, headers: &HeaderMap) -> Result<Option<AuthUser>, AppError> {
         let Some(id) = cookie_of(headers, SESSION) else { return Ok(None) };
-        let text = self.0.store.load(&key("session", &id)).await.map_err(failed)?;
-        let user = text.and_then(|it| Self::read(it.as_bytes())).map(|it| it.value);
+        let text = self.0.store.load(&key("session", &id), self.0.idle).await.map_err(failed)?;
+        // One of another version of the application is as good as none.
+        let user: Option<AuthUser> = text.and_then(|it| serde_json::from_str(&it).ok());
         if user.is_some() {
             self.check_origin(method, headers)?;
         }
@@ -328,7 +405,7 @@ mod tests {
         let url = Url::parse("https://app.example/callback").unwrap();
         let hour = Duration::from_secs(3600);
         let sessions =
-            Sessions::new(MemoryStore::default(), &[SessionKey::random()], b"login".to_vec(), hour, &url).unwrap();
+            Sessions::new(MemoryStore::default(), &[SessionKey::random()], b"login".to_vec(), hour, None, &url).unwrap();
         let headers = |sealed: &str| {
             let mut headers = HeaderMap::new();
             headers.insert(header::COOKIE, HeaderValue::try_from(format!("{LOGIN}={sealed}")).unwrap());
