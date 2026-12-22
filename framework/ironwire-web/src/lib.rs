@@ -46,7 +46,7 @@ mod validate;
 pub use body::Body;
 pub use config::Config;
 pub use error::{AppError, BoxError, InvalidField};
-pub use extract::{FromRef, FromRequest, Json, Path, PeerAddr, Query, RequestId, State};
+pub use extract::{Form, FromRef, FromRequest, Json, Path, PeerAddr, Query, RequestId, State};
 pub use handler::Handler;
 pub use headers::{SafeHeaders, WithSafeHeaders};
 pub use logging::{init_logging, log_layer};

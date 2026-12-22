@@ -415,9 +415,10 @@ does; `framework/README.md` says what it does not do. None of it is proven.
 | `kafka`, `rabbitmq`, `amqp`, `amqp-rabbitmq` | `ironwire-messaging`, with NATS JetStream, RabbitMQ or Kafka | done |
 | `batch`, `batch-jdbc` | `ironwire-batch`: long work in parts that goes on where it stopped, with PostgreSQL | done, without steps at the same time |
 | `graphql` | `ironwire-graphql`: with limits on depth, cost, length and time | done, without subscriptions |
-| `thymeleaf`, `freemarker`, `mustache`, `groovy-templates` | HTML templates | planned (13) |
+| `thymeleaf`, `freemarker`, `mustache`, `groovy-templates` | `ironwire-html`: templates that are checked when they are compiled; `Form` of `ironwire-web` | done |
 | `elasticsearch`, `data-elasticsearch` | search | planned (14) |
 | `ldap`, `data-ldap` | a directory of users | planned (15) |
+| none: `server.ssl` of Spring Boot | HTTPS in `ironwire-web`, as an option, see below | planned (16) |
 | `grpc-client`, `grpc-server` | gRPC | not now: it needs HTTP/2, see the [study](docs/study-http2.md) |
 | `security-oauth2-authorization-server`, `oauth2-authorization-server` | | not here: use Keycloak or another one that is reviewed; `scripts/test-keycloak.sh` tests with it |
 | `security-saml2` | | not here: signed XML is hard to get right, and Keycloak turns SAML into OpenID Connect |
@@ -433,6 +434,13 @@ does; `framework/README.md` says what it does not do. None of it is proven.
 | `cassandra`, `data-cassandra`, `data-cassandra-reactive`, `couchbase`, `data-couchbase`, `data-couchbase-reactive`, `neo4j`, `data-neo4j` | | not planned: use the crate of the database next to `ironwire-web` |
 | `batch-data-mongodb` | | not planned: `batch` will keep its state in PostgreSQL |
 | `cloudfoundry`, `sendgrid` | | not planned: one hosting platform, and one mail service, which also takes SMTP |
+
+**HTTPS in the framework** comes after LDAP and search: a feature of `ironwire-web` with
+[rustls](https://github.com/rustls/rustls), off unless it is asked for, with certificates from
+files that can be renewed without a restart, and an optional port that only sends browsers to
+HTTPS. It will be tested and not proven. Caddy stays the default, in `deploy/` and in the
+docs, and is what gets certificates by itself: this feature will not. TLS written in Rattle
+stays out of scope.
 
 ## Backlog
 

@@ -12,7 +12,11 @@ use std::borrow::Cow;
 use std::fmt::Display;
 
 /// Names and decoded values, in their order.
-pub(crate) struct Params<'a>(Vec<(Cow<'a, str>, Cow<'a, str>)>);
+pub(crate) struct Params<'a> {
+    all: Vec<(Cow<'a, str>, Cow<'a, str>)>,
+    /// Whether a browser has made them of what somebody filled in.
+    is_form: bool,
+}
 
 fn invalid(field: &str, message: &str) -> InvalidField {
     InvalidField { field: field.to_string(), message: message.to_string() }
@@ -35,7 +39,7 @@ impl<'a> Params<'a> {
             let value = raw.and_then(|it| decode(it, true)).ok_or_else(|| invalid(name, "is not valid"))?;
             all.push((Cow::Borrowed(name), value));
         }
-        Ok(Params(all))
+        Ok(Params { all, is_form: false })
     }
 
     /// The pairs of a query. `+` is a space, as in a form.
@@ -50,11 +54,17 @@ impl<'a> Params<'a> {
         let mut all = Vec::new();
         for pair in query.split('&').filter(|it| !it.is_empty()) {
             let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
-            let name = text(name).ok_or_else(|| invalid("", "a name in the query is not valid"))?;
+            let name = text(name).ok_or_else(|| invalid("", "a name is not valid"))?;
             let value = text(value).ok_or_else(|| invalid(&name, "is not valid"))?;
             all.push((name, value));
         }
-        Ok(Params(all))
+        Ok(Params { all, is_form: false })
+    }
+
+    /// The fields of a form. For what was left empty, `None` will do, and a box that was
+    /// ticked is `true`.
+    pub fn of_form(body: &'a str) -> Result<Params<'a>, InvalidField> {
+        Ok(Params { is_form: true, ..Params::of_query(body)? })
     }
 
     pub fn read<T: for<'de> Deserialize<'de>>(self) -> Result<T, InvalidField> {
@@ -113,9 +123,9 @@ impl de::Error for ParamError {
 impl<'a> Params<'a> {
     /// The one value there is.
     fn one(self) -> Result<Named<'a>, ParamError> {
-        let mut all = self.0.into_iter();
+        let mut all = self.all.into_iter();
         match (all.next(), all.next()) {
-            (Some((name, value)), None) => Ok(Named(name, Value(value))),
+            (Some((name, value)), None) => Ok(Named(name, Value(value, self.is_form))),
             _ => Err(ParamError(invalid("", "needs exactly one value"))),
         }
     }
@@ -145,7 +155,7 @@ impl<'de> Deserializer<'de> for Params<'_> {
     }
 
     fn deserialize_option<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, ParamError> {
-        if self.0.is_empty() { visitor.visit_none() } else { visitor.visit_some(self) }
+        if self.all.is_empty() { visitor.visit_none() } else { visitor.visit_some(self) }
     }
 
     fn deserialize_unit<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, ParamError> {
@@ -173,7 +183,7 @@ impl<'de> Deserializer<'de> for Params<'_> {
     }
 
     fn deserialize_seq<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, ParamError> {
-        visitor.visit_seq(Items { left: self.0.into_iter(), value: None })
+        visitor.visit_seq(Items { left: self.all.into_iter(), is_form: self.is_form, value: None })
     }
 
     fn deserialize_tuple<V: Visitor<'de>>(self, _: usize, visitor: V) -> Result<V::Value, ParamError> {
@@ -190,7 +200,7 @@ impl<'de> Deserializer<'de> for Params<'_> {
     }
 
     fn deserialize_map<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, ParamError> {
-        visitor.visit_map(Items { left: self.0.into_iter(), value: None })
+        visitor.visit_map(Items { left: self.all.into_iter(), is_form: self.is_form, value: None })
     }
 
     fn deserialize_struct<V: Visitor<'de>>(
@@ -217,6 +227,7 @@ struct Named<'a>(Cow<'a, str>, Value<'a>);
 
 struct Items<'a> {
     left: std::vec::IntoIter<(Cow<'a, str>, Cow<'a, str>)>,
+    is_form: bool,
     /// The value of the name that was read last.
     value: Option<Named<'a>>,
 }
@@ -226,7 +237,7 @@ impl<'de> de::SeqAccess<'de> for Items<'_> {
 
     fn next_element_seed<T: DeserializeSeed<'de>>(&mut self, seed: T) -> Result<Option<T::Value>, ParamError> {
         let Some((name, value)) = self.left.next() else { return Ok(None) };
-        seed.deserialize(Value(value)).map(Some).map_err(|it| it.at(&name))
+        seed.deserialize(Value(value, self.is_form)).map(Some).map_err(|it| it.at(&name))
     }
 }
 
@@ -237,7 +248,7 @@ impl<'de> de::MapAccess<'de> for Items<'_> {
         let Some((name, value)) = self.left.next() else { return Ok(None) };
         let key: StrDeserializer<'_, ParamError> = (&*name).into_deserializer();
         let key = seed.deserialize(key)?;
-        self.value = Some(Named(name, Value(value)));
+        self.value = Some(Named(name, Value(value, self.is_form)));
         Ok(Some(key))
     }
 
@@ -247,8 +258,8 @@ impl<'de> de::MapAccess<'de> for Items<'_> {
     }
 }
 
-/// One value, as text. Its type says what it is read as.
-struct Value<'a>(Cow<'a, str>);
+/// One value, as text, and whether it is of a form. Its type says what it is read as.
+struct Value<'a>(Cow<'a, str>, bool);
 
 macro_rules! parsed {
     ($($method:ident $visit:ident $message:literal,)*) => {$(
@@ -269,7 +280,6 @@ impl<'de> Deserializer<'de> for Value<'_> {
     type Error = ParamError;
 
     parsed! {
-        deserialize_bool visit_bool "must be true or false",
         deserialize_i8 visit_i8 "must be a whole number in range",
         deserialize_i16 visit_i16 "must be a whole number in range",
         deserialize_i32 visit_i32 "must be a whole number in range",
@@ -284,12 +294,23 @@ impl<'de> Deserializer<'de> for Value<'_> {
         deserialize_f64 visit_f64 "must be a number",
     }
 
+    fn deserialize_bool<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, ParamError> {
+        match &*self.0 {
+            "true" => visitor.visit_bool(true),
+            // What a browser sends for a box that was ticked.
+            "on" if self.1 => visitor.visit_bool(true),
+            "false" => visitor.visit_bool(false),
+            _ => Err(ParamError(invalid("", "must be true or false"))),
+        }
+    }
+
     fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, ParamError> {
         visitor.visit_string(self.0.into_owned())
     }
 
     fn deserialize_option<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, ParamError> {
-        visitor.visit_some(self)
+        // A browser also sends a field in which nobody wrote anything.
+        if self.1 && self.0.is_empty() { visitor.visit_none() } else { visitor.visit_some(self) }
     }
 
     fn deserialize_newtype_struct<V: Visitor<'de>>(
@@ -381,5 +402,22 @@ mod tests {
         assert_eq!(path::<u32>("/users/1/posts/2").unwrap_err(), ": needs exactly one value");
         let one = Params::of_path("/:id", "/12").and_then(Params::read::<u64>);
         assert_eq!(one, Ok(12));
+    }
+
+    /// Only a browser with a form leaves out and shortens like this.
+    #[test]
+    fn a_query_is_no_form() {
+        #[derive(Deserialize, Debug, PartialEq)]
+        struct Search {
+            count: Option<u8>,
+            #[serde(default)]
+            all: bool,
+        }
+        let form = |text| Params::of_form(text).and_then(Params::read::<Search>);
+        let query = |text| Params::of_query(text).and_then(Params::read::<Search>);
+        assert_eq!(form("count=&all=on").unwrap(), Search { count: None, all: true });
+        assert_eq!(query("count=1&all=true").unwrap(), Search { count: Some(1), all: true });
+        assert_eq!(query("count=").unwrap_err().field, "count");
+        assert_eq!(query("all=on").unwrap_err().field, "all");
     }
 }

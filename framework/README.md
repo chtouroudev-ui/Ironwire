@@ -16,6 +16,7 @@ Rust code that uses Ironwire's proven crates through the shared library of
 - `ironwire-telemetry`: traces and metrics, with OpenTelemetry.
 - `ironwire-manage`: health, information and metrics, on an address of their own.
 - `ironwire-openapi`: OpenAPI documents, from the routes and their types.
+- `ironwire-html`: pages from templates, and what a form needs.
 - `ironwire-graphql`: GraphQL with limits on what a query can cost.
 - `ironwire-jobs`: work at certain times, on one instance at a time.
 - `ironwire-batch`: long work in small parts, which goes on where it stopped.
@@ -228,6 +229,40 @@ many items with one `SELECT`, use the `DataLoader` of `async-graphql`; nothing h
 a query for each item. Its `LruCache` is of a version with a known fault,
 [RUSTSEC-2026-0253](https://rustsec.org/advisories/RUSTSEC-2026-0253), which needs a key that
 panics when it is dropped. No text or number does that, and nothing here uses that cache.
+
+## HTML pages and forms
+
+`ironwire-html` answers with pages from [`askama`](https://crates.io/crates/askama) (0.16.1,
+September 2026), which checks the templates when the program is compiled.
+
+```rust
+#[derive(Template)]
+#[template(askama = ironwire_html::askama, path = "people.html")]   // in templates/
+struct People { names: Vec<String> }
+
+async fn people(State(db): State<Database>) -> Result<Page<People>, AppError> {
+    Ok(Page(People { names: names(&db).await? }))
+}
+
+async fn add(new: Result<Valid<Form<New>>, AppError>) -> Result<SeeOther, Page<NewPage>> {
+    // On an error, show the form again with `error.fields()`.
+    // After success, `SeeOther::to("/people")`: then nobody sends it twice by accident.
+}
+```
+
+- What a template prints is escaped, between tags and in attributes with quotes. Not with the
+  filter `safe`, and not in a template whose name does not end in `.html`.
+- Each page has a `Content-Security-Policy`: a browser runs only scripts that are files of
+  this site, and none that is written into the page. So a link to `javascript:` that a user
+  has written does nothing, and neither does something that you forgot to escape. Styles
+  have to be files too. A page can set another policy.
+- `Form<T>`, in `ironwire-web`, reads a form that was sent with `method="post"`: a field that
+  was left empty is `None`, a box that was ticked `true`. `Valid<Form<T>>` checks it.
+- The sessions of `ironwire-security` refuse a form that a page of another site sends.
+- `SeeOther::to` only leads to pages of this site.
+
+It does not do: forms with files, several values with one name (as from a list in which many
+can be chosen), templates that change while the program runs, and texts in several languages.
 
 ## A database
 

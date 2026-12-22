@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 /// What a handler can take as an argument.
 ///
-/// Arguments are read from left to right. `Json`, `Bytes`, `String` and
+/// Arguments are read from left to right. `Json`, `Form`, `Bytes`, `String` and
 /// `Request` take the body, so a handler can have one of them.
 pub trait FromRequest<S>: Sized {
     /// The response if it cannot be read.
@@ -125,6 +125,38 @@ impl<S: Sync> FromRequest<S> for String {
     async fn from_request(request: &mut Request, _: &S) -> Result<Self, AppError> {
         let bytes = Vec::from(whole_body(request).await?);
         String::from_utf8(bytes).map_err(|_| AppError::bad_request("The body is not UTF-8."))
+    }
+}
+
+/// The fields of an HTML form that was sent with `method="post"`, as a struct or a map.
+///
+/// 415 for another `Content-Type`, also for a form with files; 400 if it cannot be read, and
+/// 422 with the field if it does not fit the type. A field that was left empty is `None` for
+/// an `Option`. A box that was ticked is `true`; one that was not is not sent at all, so its
+/// field needs `#[serde(default)]`. A name can be there once only.
+///
+/// A page of another site can send a form with the cookies of a user. The sessions of
+/// `ironwire-security` refuse that; whoever reads cookies without them has to.
+#[derive(Clone, Copy, Debug)]
+pub struct Form<T>(pub T);
+
+impl<S: Sync, T: DeserializeOwned> FromRequest<S> for Form<T> {
+    type Rejection = AppError;
+
+    async fn from_request(request: &mut Request, _: &S) -> Result<Self, AppError> {
+        let kind = request.headers().get(header::CONTENT_TYPE).and_then(|it| it.to_str().ok());
+        let kind = kind.and_then(|it| it.split(';').next()).unwrap_or("").trim();
+        if !kind.eq_ignore_ascii_case("application/x-www-form-urlencoded") {
+            let error = AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+            return Err(error.with_detail("The Content-Type has to be application/x-www-form-urlencoded."));
+        }
+        let bytes = whole_body(request).await?;
+        let text = std::str::from_utf8(&bytes).map_err(|_| AppError::bad_request("The form is not UTF-8."))?;
+        let fields = Params::of_form(text).map_err(|it| bad_field("The form is not valid.", it))?;
+        fields.read().map(Form).map_err(|field| {
+            let error = AppError::new(StatusCode::UNPROCESSABLE_ENTITY);
+            error.with_detail("The form does not have the expected fields.").with_fields(vec![field])
+        })
     }
 }
 
