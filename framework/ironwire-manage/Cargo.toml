@@ -1,0 +1,23 @@
+[package]
+name = "ironwire-manage"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Health, information and metrics of an ironwire-web application, on an address of their own"
+license = "Apache-2.0"
+
+[dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+ironwire-web = { path = "../ironwire-web" }
+serde = { version = "1", features = ["derive"] }
+subtle = "2.6"
+tokio = { version = "1", features = ["net", "rt", "sync", "time"] }
+tower-layer = "0.3"
+tower-service = "0.3"
+tracing = "0.1"
+
+[dev-dependencies]
+ironwire-telemetry = { path = "../ironwire-telemetry", features = ["prometheus"] }
+ironwire-test = { path = "../ironwire-test" }
+serde_json = "1"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }

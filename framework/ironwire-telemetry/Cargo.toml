@@ -7,6 +7,8 @@ description = "Traces and metrics of ironwire-web applications, with OpenTelemet
 license = "Apache-2.0"
 
 [features]
+# `Telemetry::prometheus`, the metrics as text for a Prometheus that asks for them.
+prometheus = ["dep:opentelemetry-prometheus", "dep:prometheus"]
 # `testing::Collector`, for the tests of an application.
 testing = ["dep:opentelemetry-proto", "dep:prost", "tokio/net"]
 
@@ -18,7 +20,9 @@ opentelemetry-http = { version = "0.33", default-features = false }
 # Protobuf over HTTP, from threads of its own.
 opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "metrics", "reqwest-blocking-client", "reqwest-rustls", "trace"] }
 opentelemetry-proto = { version = "0.33", optional = true, default-features = false, features = ["gen-tonic-messages", "metrics", "trace"] }
+opentelemetry-prometheus = { version = "0.33", optional = true, default-features = false }
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["metrics", "trace"] }
+prometheus = { version = "0.14", optional = true, default-features = false }
 prost = { version = "0.14", optional = true }
 tokio = { version = "1", features = ["rt"] }
 tower-layer = "0.3"
