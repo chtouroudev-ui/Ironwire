@@ -220,8 +220,11 @@ Caddy for HTTPS.
 ## Build
 
 Building requires x86-64 Linux with AVX2, 16 GiB RAM, Bazelisk installed as
-`bazel`, and a built Rattle toolchain. Point Bazel at your Rattle checkout in
-`user.bazelrc` (copy `user.bazelrc.example`), then:
+`bazel`, and a Rattle toolchain: built from source (hours), or the prebuilt
+one of segments.rs, whose compiler we checked is byte-identical to our
+bootstrap's and passes every Ironwire proof (minutes; see
+[docs/setup.md](docs/setup.md)). Point Bazel at it in `user.bazelrc` (copy
+`user.bazelrc.example`), then:
 
     bazel build //crates/...         # compile AND check every proof
 

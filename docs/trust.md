@@ -127,7 +127,12 @@ what we checked on Rattle commit `3237c14`.
   0 and writes to descriptor 1.
 - **Build time.** Building the Rattle toolchain takes hours, and the
   toolchain binary itself is not covered by a theorem: the compiler is
-  trusted, as listed above.
+  trusted, as listed above. The prebuilt toolchain of segments.rs
+  (`docs/setup.md`) adds nothing to that trust as long as its compiler's
+  SHA-256 is the one our bootstrap made (`f33002fb…`), which the steps
+  there check; leave out `--define checked=take`, or the recorded results
+  of Rattle's logic and standard library in its bundle are taken without
+  being checked again.
 
 ## Rules for this file
 

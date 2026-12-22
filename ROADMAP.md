@@ -498,7 +498,7 @@ copied into this repository.
      `compile` and the `push_` writers of `response` and `accesslog`, and
      `ironwire`'s `Response`, may allocate; nothing makes a system call
      but `oneconn`'s `main`.
-3. **A prebuilt toolchain for contributors**, instead of hours of
+3. **A prebuilt toolchain for contributors** (done), instead of hours of
    bootstrap. The one of segments.rs says it is built from the commit that
    we pin (`3237c14`); it also ships recorded proof results that are not
    checked again by default.
@@ -507,6 +507,13 @@ copied into this repository.
      results turned off (`--define checked=off`).
    - Gate: the hashes are equal and every proof passes. Only then is it an
      option in `docs/setup.md`, next to the bootstrap.
+   - Result: met. Bundle `2026.12.17`: compiler SHA-256 `f33002fb…`, equal
+     to our bootstrap's; source tree equal to `3237c14`; its licence is
+     Apache-2.0 for Rattle (its own tools are PolyForm and not used). With
+     `--define checked=off`, a fresh cache and no network for build steps,
+     `//crates/...` and `//oneconn` built in 7 minutes, 13 of 13 tests
+     passed, and `oneconn.verdict` was byte-identical to ours. Now an
+     option in [docs/setup.md](docs/setup.md), with the hash to check.
 4. **HTTP/2, a study first** (studied: not now). Frames, HPACK and streams are a large piece of
    work, and a reverse proxy can already speak HTTP/2 to browsers.
    - Gate: a written spec and an estimate, then a decision to build or drop.
