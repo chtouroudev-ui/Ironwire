@@ -310,7 +310,8 @@ fn bodies_and_persistence() {
     let most = ChunkSize::Complete { size: usize::MAX, line: 18 };
     assert_eq!(chunk_size(b"ffffffffffffffff\r\n"), most);
     assert_eq!(chunk_size(b"10000000000000000\r\n"), ChunkSize::Invalid);
-    assert_eq!(chunk_size(b"5;x=y\r\n"), ChunkSize::Invalid);
+    assert_eq!(chunk_size(b"5;x=y\r\n"), ChunkSize::Complete { size: 5, line: 7 });
+    assert_eq!(chunk_size(b"5;x\ny\r\n"), ChunkSize::Invalid);
     assert_eq!(chunk_size(b"5\r"), ChunkSize::Partial);
 
     assert!(persistent(Version::Http11, b"\r\n", 0));

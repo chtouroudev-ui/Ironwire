@@ -14,7 +14,7 @@
   mutated requests to the experimental server, checks that every answer
   is whole and well framed and that the server never hangs or dies, and
   compares the first head with httparse; see `docs/benchmarks.md`.
-- `conform.sh`: checks the experimental server against 38 cases from RFC
+- `conform.sh`: checks the experimental server against 42 cases from RFC
   9112 and RFC 9110, in both modes; fails when a MUST is not met, unless it
   is a documented deviation.
 - `build-core.sh`: builds `ffi/` and copies `libironwire_core.so`, and what

@@ -32,14 +32,15 @@ framing = record {
   loop-left-measure = λ now. now.left;
 }
 
--- The state (i, acc, cr) is the spec's own state after `i` bytes.
+-- The state (i, acc, cr, ext) is the spec's own state after `i` bytes.
 abbrev pub chunk_size {𝓁} : chunk_size-given {𝓁, _}
 chunk_size = record {
   loop-b = λ now.
-    (specs.size_from now.i now.acc now.cr now.b-iterator ≡ specs.chunk_size now.buf.now)
+    (specs.size_from now.i now.acc now.cr now.ext now.b-iterator ≡ specs.chunk_size now.buf.now)
     × (now.i + length now.b-iterator ≡ length now.buf.now)
     × (now.acc ≤ 18446744073709551615)
-    × (now.cr ≡ true → 2 ≤ now.i);
+    × (now.cr ≡ true → 2 ≤ now.i)
+    × (now.ext ≡ true → 2 ≤ now.i);
 }
 
 -- The chunks before `pos` hold `total` bytes of data, and the spec goes on
