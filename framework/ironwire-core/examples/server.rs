@@ -32,7 +32,7 @@ async fn serve(mut stream: TcpStream) -> std::io::Result<()> {
         let (mut start, mut answers, mut is_last) = (0, Vec::new(), false);
         loop {
             calls += 1;
-            let head = if calls % 256 == 0 {
+            let head = if calls.is_multiple_of(256) {
                 // On a thread that Tokio may have just started.
                 let copy = buffer[start..].to_vec();
                 tokio::task::spawn_blocking(move || parse_head(&copy)).await?

@@ -1,10 +1,11 @@
 # framework
 
-Rust code that uses Ironwire's proven parser through the shared library of
+Rust code that uses Ironwire's proven crates through the shared library of
 `ffi/`. **Unproven**, all of it: see `docs/trust.md`.
 
-- `ironwire-core`: a safe `parse_head`, its tests, and a Tokio server and
-  load generator that only serve to test it (`examples/`).
+- `ironwire-core`: safe calls to the parsers, the router, the connection
+  machine and the response writers, their tests, and a Tokio server and load generator that only
+  serve to test them (`examples/`).
 
 ## Build
 

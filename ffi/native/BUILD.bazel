@@ -1,15 +1,20 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary")
 
-# Prints what parse_head answers when Rattle calls it, for the tests of
+# Prints what the proven crates answer when Rattle calls them, for the tests of
 # framework/ to compare with what the shared library answers. Unproven driver.
 rattle_binary(
     name = "native",
     o3 = True,
     proved = False,
     deps = [
+        "//crates/body",
+        "//crates/connection",
         "//crates/headers",
+        "//crates/lifecycle",
         "//crates/request",
         "//crates/request_line",
+        "//crates/response",
+        "//crates/router",
         "@rattle//library/std",
     ],
 )

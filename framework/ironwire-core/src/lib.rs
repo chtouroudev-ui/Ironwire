@@ -1,27 +1,25 @@
-//! Safe calls to Ironwire's request head parser, which is Rattle code in the
-//! shared library `libironwire_core.so` (`ffi/` in this repository).
+//! Safe calls to Ironwire's HTTP parsers, router and response writers, which
+//! are Rattle code in the shared library `libironwire_core.so` (`ffi/` in this
+//! repository).
 //!
-//! UNPROVEN. The parser inside the library is proven as a Rattle crate, but
-//! nothing here is: not this wrapper, not the exported function, and not the
+//! UNPROVEN. The functions that the library exports call proven Rattle crates,
+//! but nothing here is proven: not this wrapper, not those exports, and not the
 //! joined library, which has no verdict. See `docs/trust.md`.
 //!
-//! Do not call it from a signal handler: Rattle does not allow that.
+//! Do not call it from a signal handler: Rattle does not allow that. A call
+//! costs about 15 ns before it does anything, so prefer a function that does
+//! more at once, such as [`read_fields`].
 
-/// The C struct. `ffi/src/lib.rt` declares the same one; change both together.
-#[repr(C)]
-struct RawHead {
-    status: u32,
-    error: u32,
-    method_len: usize,
-    target_len: usize,
-    version: usize,
-    field_count: usize,
-    end: usize,
-}
+mod lifecycle;
+mod raw;
+mod routes;
+mod write;
 
-unsafe extern "C" {
-    fn ironwire_parse_head(bytes: *const u8, length: usize) -> RawHead;
-}
+pub use lifecycle::{Action, Event, Lifecycle, Phase};
+pub use routes::{Dispatch, RouteTable, check_value, param, query_value};
+pub use write::{push_content_length, push_field, push_status};
+
+use raw::{RawAnswer, RawHead};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Version {
@@ -75,7 +73,7 @@ pub fn parse_head(buf: &[u8]) -> Head {
     // SAFETY: the pointer and length are a live slice's, the function only
     // reads those bytes and keeps no pointer, and the struct is the same on
     // both sides. It may be called on any thread.
-    let raw = unsafe { ironwire_parse_head(buf.as_ptr(), buf.len()) };
+    let raw = unsafe { raw::ironwire_parse_head(buf.as_ptr(), buf.len()) };
     match (raw.status, raw.error) {
         (0, 0) => {
             let version = match raw.version {
@@ -117,4 +115,149 @@ fn unknown(raw: &RawHead) -> ! {
         "libironwire_core.so gave an impossible answer: status {}, error {}, {} {} {} {} {}",
         raw.status, raw.error, raw.method_len, raw.target_len, raw.version, raw.field_count, raw.end
     )
+}
+
+/// The answer of a function is not one that it can give.
+#[cold]
+fn impossible(function: &str, answer: &RawAnswer) -> ! {
+    panic!("libironwire_core.so gave an impossible answer to {function}: {answer:?}")
+}
+
+/// `buf[start..start + len]`, which the proofs say is inside `buf`.
+#[inline]
+fn part(buf: &[u8], start: usize, len: usize) -> &[u8] {
+    &buf[start..][..len]
+}
+
+/// How many bytes of a target come before its `?`, or all of them.
+#[inline]
+pub fn path_len(target: &[u8]) -> usize {
+    // SAFETY: a live slice that is only read.
+    unsafe { raw::ironwire_path_len(target.as_ptr(), target.len()) }
+}
+
+/// Where a header field is in the buffer that it was read from. The default
+/// is an empty field at the start.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FieldAt {
+    name_start: usize,
+    name_len: usize,
+    value_start: usize,
+    value_len: usize,
+}
+
+impl FieldAt {
+    /// Its name in `buf`, the buffer that it was read from.
+    #[inline]
+    pub fn name<'a>(&self, buf: &'a [u8]) -> &'a [u8] {
+        part(buf, self.name_start, self.name_len)
+    }
+
+    /// Its value in `buf`, without the white space around it.
+    #[inline]
+    pub fn value<'a>(&self, buf: &'a [u8]) -> &'a [u8] {
+        part(buf, self.value_start, self.value_len)
+    }
+}
+
+/// What the start of a buffer says about one field line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    /// The field, and the length of its line with the CRLF.
+    Complete(FieldAt, usize),
+    Partial,
+    BadName,
+    BadValue,
+}
+
+/// Reads one field line at the start of `buf`.
+pub fn parse_field(buf: &[u8]) -> Field {
+    let mut at = FieldAt::default();
+    // SAFETY: a live slice that is only read, and a live struct that has the
+    // same layout on both sides.
+    let answer = unsafe { raw::ironwire_parse_field(buf.as_ptr(), buf.len(), &mut at) };
+    match answer.status {
+        0 => Field::Complete(at, answer.c),
+        1 => Field::Partial,
+        2 => Field::BadName,
+        3 => Field::BadValue,
+        _ => impossible("parse_field", &answer),
+    }
+}
+
+/// Reads field lines from the start of `block` into `out`, until `out` is full
+/// or a line is not a whole, valid field. Returns how many it read. With the
+/// block of a complete head, `out[..field_count]` is all its fields.
+#[inline]
+pub fn read_fields(block: &[u8], out: &mut [FieldAt]) -> usize {
+    // SAFETY: a live slice that is only read, and one of structs that have the
+    // same layout on both sides.
+    unsafe { raw::ironwire_parse_fields(block.as_ptr(), block.len(), out.as_mut_ptr(), out.len()) }
+}
+
+/// How the body of a request is framed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Framing {
+    NoBody,
+    /// One `Content-Length`: the body has this many bytes.
+    Sized(usize),
+    /// One `Transfer-Encoding: chunked`.
+    Chunked,
+    /// Two framing fields, a bad length, or a coding other than `chunked`.
+    Invalid,
+}
+
+/// How the body is framed, from the header block of a complete head and its
+/// number of fields. `Chunked` in an HTTP/1.0 request is for the caller to
+/// refuse.
+#[inline]
+pub fn framing(block: &[u8], field_count: usize) -> Framing {
+    // SAFETY: a live slice that is only read.
+    let answer = unsafe { raw::ironwire_framing(block.as_ptr(), block.len(), field_count) };
+    match answer.status {
+        0 => Framing::NoBody,
+        1 => Framing::Sized(answer.a),
+        2 => Framing::Chunked,
+        3 => Framing::Invalid,
+        _ => impossible("framing", &answer),
+    }
+}
+
+/// What the start of a buffer says about a chunk's size line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChunkSize {
+    Complete {
+        /// How many bytes of data the chunk has. It can be any `usize`.
+        size: usize,
+        /// The length of the size line with its CRLF.
+        line: usize,
+    },
+    Partial,
+    Invalid,
+}
+
+/// Reads a chunk's size line at the start of `buf`.
+#[inline]
+pub fn chunk_size(buf: &[u8]) -> ChunkSize {
+    // SAFETY: a live slice that is only read.
+    let answer = unsafe { raw::ironwire_chunk_size(buf.as_ptr(), buf.len()) };
+    match answer.status {
+        0 => ChunkSize::Complete { size: answer.a, line: answer.b },
+        1 => ChunkSize::Partial,
+        2 => ChunkSize::Invalid,
+        _ => impossible("chunk_size", &answer),
+    }
+}
+
+/// Whether the connection stays open after a request with this version and
+/// header block, by RFC 9112, section 9.3.
+#[inline]
+pub fn persistent(version: Version, block: &[u8], field_count: usize) -> bool {
+    let version = match version {
+        Version::Http10 => 10,
+        Version::Http11 => 11,
+    };
+    // SAFETY: a live slice that is only read.
+    unsafe { raw::ironwire_persistent(version, block.as_ptr(), block.len(), field_count) }
 }
