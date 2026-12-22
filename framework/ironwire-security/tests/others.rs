@@ -5,7 +5,8 @@ mod common;
 use common::{CLIENT, Provider, SECRET};
 use ironwire_security::{Auth, ClientCredentials, Cors, CredentialsConfig};
 use ironwire_test::TestClient;
-use ironwire_web::{Request, Router, get, post};
+use ironwire_web::{Request, Router, StatusCode, get, post};
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 fn credentials(provider: &Provider) -> CredentialsConfig {
@@ -55,6 +56,29 @@ async fn client_credentials() {
         client.token().await.unwrap();
         assert_eq!(count(), before + 2, "{lifetime:?}");
     }
+
+    // One request and one error for all who wait, and for a moment after.
+    let away = (Some(StatusCode::BAD_GATEWAY), Duration::from_millis(300));
+    provider.change(|it| (it.token_status, it.token_delay) = away);
+    client.forget().await;
+    let before = provider.token_calls();
+    let all: Vec<_> = (0..20)
+        .map(|_| {
+            let client = client.clone();
+            tokio::spawn(async move { client.token().await.unwrap_err() })
+        })
+        .collect();
+    for error in all {
+        let error = error.await.unwrap();
+        assert_eq!((error.status().as_u16(), error.cause().is_some()), (503, true));
+    }
+    assert!(client.token().await.is_err());
+    assert_eq!(provider.token_calls(), before + 1);
+    // Then it is asked again.
+    provider.change(|it| (it.token_status, it.token_delay) = (None, Duration::ZERO));
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    client.token().await.unwrap();
+    assert_eq!(provider.token_calls(), before + 2);
 
     let wrong = CredentialsConfig { client_secret: "wrong".to_string(), ..credentials(&provider) };
     let error = ClientCredentials::new(wrong).unwrap().token().await.unwrap_err();

@@ -111,6 +111,14 @@ impl<'c> AsyncHttpClient<'c> for Http {
     type Future = Pin<Box<dyn Future<Output = Result<HttpResponse, FetchError>> + Send + 'c>>;
 
     fn call(&'c self, request: HttpRequest) -> Self::Future {
-        Box::pin(self.send(request))
+        Box::pin(async move {
+            let response = self.send(request).await?;
+            // It says nothing about the request, only that it cannot answer now.
+            let status = response.status();
+            if status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS {
+                return Err(FetchError::Status(status));
+            }
+            Ok(response)
+        })
     }
 }

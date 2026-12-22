@@ -26,6 +26,8 @@ use tokio::time::{Instant, Sleep, sleep_until, timeout, timeout_at};
 
 /// How much room to have before a read.
 const READ: usize = 8 << 10;
+/// How much of each body does not count for `max_bodies`.
+const FREE: usize = 8 << 10;
 /// How much to write at once. A longer body is written in pieces.
 const WRITE: usize = 64 << 10;
 /// The most fields of a head that the parser accepts, and of trailers.
@@ -96,6 +98,9 @@ struct Connection<I> {
     skip: bool,
     /// When the request that is being read has to be complete.
     due: Option<Instant>,
+    /// When the body that is being read is too far behind `min_upload_rate`.
+    /// Each byte moves it on.
+    slow_at: Option<Instant>,
     /// When the wait for the next request ends.
     idle: Instant,
     /// What was not written yet.
@@ -106,7 +111,7 @@ pub(crate) async fn run<I>(io: I, peer: Option<SocketAddr>, shared: Arc<Shared>)
 where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let idle = Instant::now() + shared.config.idle_timeout;
+    let idle = Instant::now() + shared.config.first_request_timeout;
     let mut stage = shared.stage.subscribe();
     let connection = Connection {
         io,
@@ -121,6 +126,7 @@ where
         held: Held::new(shared.clone()),
         skip: true,
         due: None,
+        slow_at: None,
         idle,
         output: Vec::new(),
         shared,
@@ -163,11 +169,20 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                 (Action::Read, _) => {
                     self.flush().await?;
                     match self.fill().await? {
-                        Some(0) => life.on(Event::Eof),
+                        Some(0) => {
+                            life.on(Event::Eof);
+                            return Ok(());
+                        }
                         Some(_) => continue,
-                        None => life.on(Event::Idle),
-                    };
-                    return Ok(());
+                        None if self.slow_at.is_some_and(|it| it <= Instant::now()) => {
+                            life.on(Event::Invalid);
+                            AppError::new(StatusCode::REQUEST_TIMEOUT).with_detail("The body came too slowly.")
+                        }
+                        None => {
+                            life.on(Event::Idle);
+                            return Ok(());
+                        }
+                    }
                 }
                 (Action::BadRequest, Err(Refusal::Invalid(error))) => error,
                 (Action::TooLarge, _) => AppError::new(StatusCode::PAYLOAD_TOO_LARGE),
@@ -217,9 +232,17 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
     /// Reads more. `None` if there was nothing for too long, or if the server
     /// is stopping and no request has begun.
     async fn fill(&mut self) -> io::Result<Option<usize>> {
-        self.input.reserve(READ);
+        let room = match &self.pending {
+            // No more than what is missing: see `next_request`.
+            Some(Pending { body: Unread::Sized(length), .. }) if *length <= FREE => {
+                length.saturating_sub(self.input.len()).max(1)
+            }
+            _ => READ,
+        };
+        self.input.reserve(room);
         let mut read = pin!(self.io.read_buf(&mut self.input));
         let end = self.due.unwrap_or(self.idle);
+        let end = self.slow_at.map_or(end, |it| it.min(end));
         let read = poll_fn(|cx| {
             if let Poll::Ready(it) = read.as_mut().poll(cx) {
                 return Poll::Ready(Some(it));
@@ -242,6 +265,11 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
         });
         let Some(count) = read.await else { return Ok(None) };
         let count = count?;
+        if let Some(slow_at) = &mut self.slow_at {
+            let config = &self.shared.config;
+            let earned = Duration::from_secs_f64(count as f64 / config.min_upload_rate as f64);
+            *slow_at = (*slow_at + earned).min(Instant::now() + config.upload_grace);
+        }
         if self.due.is_none() && count > 0 {
             self.due = Some(Instant::now() + self.shared.config.read_timeout);
         }
@@ -294,7 +322,7 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
         let limit = self.shared.config.max_body;
         match read_body(&mut self.input, &mut pending.body, limit)? {
             Some(body) => {
-                if !body.is_empty() && !self.held.set(body.len()) {
+                if body.len() > FREE && !self.held.set(body.len() - FREE) {
                     return Err(busy());
                 }
                 if body.len() > READ {
@@ -303,6 +331,7 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                     self.input = BytesMut::from(&*self.input);
                 }
                 self.skip = true;
+                self.slow_at = None;
                 self.due = None;
                 if !self.input.is_empty() {
                     self.due = Some(Instant::now() + self.shared.config.read_timeout);
@@ -315,12 +344,25 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                     Unread::Sized(_) => 0,
                     Unread::Chunks(data, _) | Unread::Trailers(data) => data.len(),
                 };
-                if !self.held.set(done + self.input.len()) {
+                if !self.held.set((done + self.input.len()).saturating_sub(FREE)) {
                     return Err(busy());
                 }
                 if std::mem::take(&mut pending.expects_continue) {
                     push_status(&mut self.output, 100, b"Continue");
                     self.output.extend_from_slice(b"\r\n");
+                }
+                if self.slow_at.is_none() && self.shared.config.min_upload_rate > 0 {
+                    self.slow_at = Some(Instant::now() + self.shared.config.upload_grace);
+                }
+                if let Unread::Sized(length) = pending.body
+                    && length <= FREE
+                    && self.input.capacity() > length
+                {
+                    // It does not count, so it gets no more room than it needs: the
+                    // buffer would grow to twice of that, and has room for a head.
+                    let mut exact = BytesMut::with_capacity(length);
+                    exact.extend_from_slice(&self.input);
+                    self.input = exact;
                 }
                 self.pending = Some(pending);
                 Ok(None)

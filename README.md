@@ -117,11 +117,11 @@ async fn main() -> std::io::Result<()> {
 | Crate | What it is for |
 |---|---|
 | `ironwire-core` | safe Rust calls to the proven crates |
-| `ironwire-web` | server, routes, typed arguments, validation, middleware, errors, health checks |
+| `ironwire-web` | server, routes, typed arguments, validation, middleware, errors, health checks; limits on memory, slow clients and connections of one address; safe headers for browsers |
 | `ironwire-data` | PostgreSQL with SeaORM and SQLx: pool, repositories, transactions, migrations |
 | `ironwire-security` | access tokens (JWT), roles, sign-in with OpenID Connect that keeps nothing until it is finished, CORS; **no outside security review** |
 | `ironwire-client` | HTTP calls to other services: time limits, retries, a circuit breaker |
-| `ironwire-messaging` | events between services with NATS JetStream: none lost, none applied twice |
+| `ironwire-messaging` | events between services with NATS JetStream: none lost, none applied twice, and one that is too long does not hold up the others |
 | `ironwire-telemetry` | traces across services and metrics, with OpenTelemetry |
 | `ironwire-test` | a client that tests an application without a network |
 

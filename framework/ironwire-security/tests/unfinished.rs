@@ -7,6 +7,7 @@ mod common;
 use browser::{Browser, ORIGIN, application_with, application_within, config};
 use common::Provider;
 use ironwire_security::{MemoryStore, OidcConfig, SessionKey, SessionStore, Stored};
+use ironwire_web::StatusCode;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -167,4 +168,66 @@ async fn several_instances_share_a_key() {
             assert_eq!(browser.send("POST", "/logout", &[("Origin", ORIGIN)]).await.status(), 303);
         }
     }
+}
+
+#[tokio::test]
+async fn a_sign_in_survives_a_short_outage() {
+    let provider = Provider::start().await;
+    let app = application_with(config(&provider), MemoryStore::default()).await;
+    for status in [502, 503, 429] {
+        let mut browser = Browser::new(&app);
+        let url = browser.login("/login").await;
+        let back = browser.authorize(&url).await;
+        provider.change(|it| it.token_status = Some(StatusCode::from_u16(status).unwrap()));
+        for _ in 0..2 {
+            assert_eq!(browser.get(&back).await.status(), 503, "{status}");
+        }
+        provider.change(|it| it.token_status = None);
+        assert_eq!(browser.get(&back).await.status(), 303, "{status}");
+    }
+    // Not for ever.
+    let mut browser = Browser::new(&app);
+    let url = browser.login("/login").await;
+    let back = browser.authorize(&url).await;
+    provider.change(|it| it.token_status = Some(StatusCode::BAD_GATEWAY));
+    let before = provider.token_calls();
+    for count in 0..8 {
+        assert_eq!(browser.clone().get(&back).await.status(), if count < 5 { 503 } else { 400 }, "{count}");
+    }
+    assert_eq!(provider.token_calls(), before + 5);
+}
+
+#[tokio::test]
+async fn a_refusal_uses_a_sign_in_up() {
+    let provider = Provider::start().await;
+    let app = application_with(config(&provider), MemoryStore::default()).await;
+    let mut browser = Browser::new(&app);
+    let url = browser.login("/login").await;
+    let back = browser.authorize(&url).await;
+    let target = format!("/callback?code=made-up&state={}", state_of(&url));
+    assert_eq!(browser.clone().get(&target).await.status(), 401);
+    let before = provider.token_calls();
+    for target in [&target, &back] {
+        assert_eq!(browser.clone().get(target).await.status(), 400);
+    }
+    assert_eq!(provider.token_calls(), before);
+}
+
+#[tokio::test]
+async fn the_provider_is_not_flooded() {
+    let provider = Provider::start().await;
+    provider.change(|it| it.token_delay = Duration::from_millis(200));
+    let app = application_with(config(&provider), MemoryStore::default()).await;
+    let mut all = Vec::new();
+    for _ in 0..80 {
+        let mut browser = Browser::new(&app);
+        let url = browser.login("/login").await;
+        let target = format!("/callback?code=made-up&state={}", state_of(&url));
+        all.push(tokio::spawn(async move { browser.get(&target).await.status().as_u16() }));
+    }
+    for status in all {
+        assert_eq!(status.await.unwrap(), 401);
+    }
+    let most = provider.token_load[2].load(std::sync::atomic::Ordering::SeqCst);
+    assert!((2..=32).contains(&most), "{most}");
 }
