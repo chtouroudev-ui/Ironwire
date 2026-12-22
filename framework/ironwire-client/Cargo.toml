@@ -1,0 +1,26 @@
+[package]
+name = "ironwire-client"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "HTTP calls from ironwire-web applications to other services"
+license = "Apache-2.0"
+
+[features]
+# `BlockingClient`, for programs without async code.
+blocking = []
+
+[dependencies]
+bytes = "1"
+http = "1"
+ironwire-web = { path = "../ironwire-web" }
+rand = "0.10"
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+serde = "1"
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+tracing = "0.1"
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync"] }

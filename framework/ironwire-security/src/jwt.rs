@@ -2,8 +2,8 @@
 
 use crate::fetch::{Http, check_url};
 use crate::jwks::{KeyCache, KeySet, Keys, KeysError};
-use crate::settings::{invalid, list, optional, required};
 use crate::user::{AuthUser, roles_in};
+use ironwire_web::settings::{invalid, list, optional, required};
 use jsonwebtoken::errors::ErrorKind;
 use jsonwebtoken::{Validation, decode, decode_header};
 use openidconnect::core::CoreJwsSigningAlgorithm;

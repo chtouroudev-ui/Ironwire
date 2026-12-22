@@ -76,7 +76,7 @@ and a row only says "proven" once `bazel build` has checked the proof.
 | `ironwire` | the handler API: `Request` and `Response` (phase 7) | not proven itself: thin glue over `router` (parameters, queries) and `response` (every byte written); `header` refuses a field that `push_field` refuses, and `write` falls back to 500 for a bad status or type | 2 tests | the crates it calls |
 | `server/` (not a crate) | experimental server (milestone 5) | **nothing**: the socket loop, threads and handlers are unproven; they call the proven crates above | `scripts/load.sh`: 56 million requests checked, abusive clients; `scripts/fuzz.sh`: 4 million mutated requests; `scripts/conform.sh`: 42 RFC cases, every MUST met | Rattle's `std::net` and threads, Linux |
 | `ffi/` (not a crate) | the parsers, the router, the connection machine and the response writers as a shared library, for Rust | **nothing**: the exported functions are glue, and the joined library has no verdict | through `framework/`, below | Rattle's FFI adapters and linker, libc |
-| `framework/` (Rust, not a crate) | safe Rust calls to that library (`ironwire-core`), and a web framework on Tokio on top of it (`ironwire-web`, tested through `ironwire-test`), with PostgreSQL (`ironwire-data`), sign-in (`ironwire-security`, no outside security review) and a sample application (`examples/crud`) | **nothing** | every function of the library agrees with native Rattle on the corpus (376 files and all their prefixes, 200 routed requests, 13,200 connection events); `ironwire-web`: tests on the bytes of a connection, the RFC cases of `scripts/conform.sh`, 400,000 mutated requests; `scripts/load-core.sh` and `scripts/load-web.sh`: over 200 million requests checked, abusive clients; `ironwire-data`: tests and 3.7 million checked requests on a real PostgreSQL (`scripts/test-data.sh`); `ironwire-security`: tests against a fake identity provider | rustc, Tokio, SeaORM, SQLx, PostgreSQL, `jsonwebtoken`, `openidconnect`, aws-lc, everything `ffi/` assumes |
+| `framework/` (Rust, not a crate) | safe Rust calls to that library (`ironwire-core`), and a web framework on Tokio on top of it (`ironwire-web`, tested through `ironwire-test`), with PostgreSQL (`ironwire-data`), sign-in (`ironwire-security`, no outside security review), HTTP calls to other services (`ironwire-client`) and a sample application (`examples/crud`) | **nothing** | every function of the library agrees with native Rattle on the corpus (376 files and all their prefixes, 200 routed requests, 13,200 connection events); `ironwire-web`: tests on the bytes of a connection, the RFC cases of `scripts/conform.sh`, 400,000 mutated requests; `scripts/load-core.sh` and `scripts/load-web.sh`: over 200 million requests checked, abusive clients; `ironwire-data`: tests and 3.7 million checked requests on a real PostgreSQL (`scripts/test-data.sh`); `ironwire-security`: tests against a fake identity provider; `ironwire-client`: tests against a service that fails in every way it can | rustc, Tokio, SeaORM, SQLx, PostgreSQL, `jsonwebtoken`, `openidconnect`, aws-lc, `reqwest`, everything `ffi/` assumes |
 
 A proof only covers what its specification says. If the specification is
 wrong, the proven code is wrong too. Read the spec in
@@ -120,6 +120,7 @@ async fn main() -> std::io::Result<()> {
 | `ironwire-web` | server, routes, typed arguments, validation, middleware, errors, health checks |
 | `ironwire-data` | PostgreSQL with SeaORM and SQLx: pool, repositories, transactions, migrations |
 | `ironwire-security` | access tokens (JWT), roles, sign-in with OpenID Connect, CORS; **no outside security review** |
+| `ironwire-client` | HTTP calls to other services: time limits, retries, a circuit breaker |
 | `ironwire-test` | a client that tests an application without a network |
 
 The sample application, `framework/examples/crud`, needs Docker for its
@@ -165,8 +166,8 @@ configuration file, an access log and a graceful stop. Phase 12 (`v0.12.0`) adds
 container image behind HTTPS, static files behind a proven path check,
 metrics and CORS. The database, sign-in, request validation and a sample
 application are built in Rust around the proven core, in
-[`framework/`](#the-framework): the first four of its steps are done, and an
-HTTP client, messaging and tracing, and a starter template come next. See
+[`framework/`](#the-framework): the first five of its steps are done, and
+messaging and tracing, and a starter template come next. See
 [ROADMAP.md](ROADMAP.md).
 
 ## Repository layout

@@ -9,6 +9,7 @@ Rust code that uses Ironwire's proven crates through the shared library of
 - `ironwire-web`: the web framework.
 - `ironwire-data`: PostgreSQL for its applications.
 - `ironwire-security`: who sends a request, and what they may do.
+- `ironwire-client`: HTTP calls to other services.
 - `ironwire-test`: a client for the tests of an application, without a network.
 - `examples/crud`: a sample application, to start from. `examples/bench-crud`:
   the service of `bench/crud/SPEC.md`, to compare with other stacks.
@@ -50,6 +51,7 @@ async fn main() -> std::io::Result<()> {
   `REQUEST_TIMEOUT_SECONDS` and `WRITE_TIMEOUT_SECONDS` (30),
   `SHUTDOWN_DELAY_SECONDS` (0), `SHUTDOWN_TIMEOUT_SECONDS` (30),
   `ACCESS_LOG` (true). `RUST_LOG` and `LOG_FORMAT=json` set the log.
+  `ironwire_web::settings` reads those of your own.
 - SIGTERM stops it: requests in flight are answered first.
 
 A test talks to the same connection code through a pipe in memory:
@@ -163,6 +165,48 @@ What it does not do: passwords (that is the provider's work), refresh tokens,
 a sign-out at the provider, encrypted tokens, or tokens that only the issuer can
 check (introspection). An access token is good until its end, even if the
 issuer takes it back, and a session keeps its roles until its own.
+
+## Calls to other services
+
+`ironwire-client` sends HTTP requests, through `reqwest`:
+
+```rust
+let stock = Client::new(ClientConfig::from_env()?.with_base_url("http://stock:8080"))?;
+
+async fn show(State(stock): State<Client>, caller: Caller, Path(id): Path<i64>) -> Result<Json<Item>, AppError> {
+    let answer = stock.get(&format!("/items/{id}")).caller(&caller).send().await?;
+    if answer.status() == StatusCode::NOT_FOUND {
+        return Err(AppError::not_found());
+    }
+    Ok(Json(answer.json()?))       // an error unless it is a 2xx with this JSON
+}
+```
+
+- **Time limits**, always: `HTTP_CLIENT_CONNECT_TIMEOUT_SECONDS` (2),
+  `HTTP_CLIENT_TRY_TIMEOUT_SECONDS` (5) for one try, and
+  `HTTP_CLIENT_TIMEOUT_SECONDS` (10) for all of them with the pauses.
+- **Retries** (`HTTP_CLIENT_RETRIES`, 2), after a random pause that grows, or the
+  time in `Retry-After`: if there is no connection or no whole answer, and for
+  429, 502, 503 and 504. Only GET, HEAD, OPTIONS, TRACE, PUT and DELETE. A POST or
+  a PATCH is sent once, unless the call says `safe_to_repeat()`.
+- **A circuit breaker** for each service: after `HTTP_CLIENT_MAX_FAILURES` (5) in a
+  row, it is left alone for `HTTP_CLIENT_LEFT_ALONE_SECONDS` (10), and calls
+  fail at once. Then one request tries it.
+- **`Caller`** passes on the trace context (`traceparent`, `tracestate`) and
+  `X-Request-Id`. The caller's `Authorization` only goes to the origins in
+  `HTTP_CLIENT_FORWARD_AUTH_TO`, which is empty; cookies go nowhere.
+- **A redirect** is followed on the same scheme, host and port only. One to
+  elsewhere is the answer that you get.
+- **Errors**, with `?`: 504 if the service took too long, 503 if it is away or left
+  alone, 502 if its answer is no good. The log names the service, and has neither
+  the path nor a header or a body.
+- An answer is read whole, up to `HTTP_CLIENT_MAX_ANSWER_BYTES` (10 MiB).
+- For a program without async code, the feature `blocking` has a
+  `BlockingClient`. **It panics in async code**, such as a handler.
+
+What it does not do: HTTP/2, bodies as a stream, or finding and balancing
+services, which is the work of Docker Compose or Kubernetes. The URL of a call is
+yours to check: one that comes from outside can name any machine of your network.
 
 ## Build
 

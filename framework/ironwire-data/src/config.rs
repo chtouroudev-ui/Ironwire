@@ -1,8 +1,8 @@
 //! The settings of the pool.
 
+use ironwire_web::settings::{invalid, optional, required};
 use std::fmt;
 use std::io;
-use std::str::FromStr;
 use std::time::Duration;
 
 /// The settings of a `Database`.
@@ -51,29 +51,19 @@ impl DataConfig {
 
     /// As `from_env`, with the variables from somewhere else.
     pub fn from_variables(variable: impl Fn(&str) -> Option<String>) -> io::Result<DataConfig> {
-        let url = variable("DATABASE_URL").ok_or_else(|| invalid("DATABASE_URL", "is not set"))?;
-        let default = DataConfig::new(url);
-        let seconds = |name, value: Duration| read(&variable, name, value.as_secs()).map(Duration::from_secs);
+        let default = DataConfig::new(required(&variable, "DATABASE_URL")?);
+        let seconds = |name, value| Ok::<_, io::Error>(optional(&variable, name)?.map_or(value, Duration::from_secs));
         let config = DataConfig {
-            pool_size: read(&variable, "POOL_SIZE", default.pool_size)?,
+            pool_size: optional(&variable, "POOL_SIZE")?.unwrap_or(default.pool_size),
             pool_timeout: seconds("POOL_TIMEOUT_SECONDS", default.pool_timeout)?,
             statement_timeout: seconds("STATEMENT_TIMEOUT_SECONDS", default.statement_timeout)?,
             url: default.url,
         };
         if config.pool_size == 0 {
-            return Err(invalid("POOL_SIZE", "must be at least 1"));
+            return Err(invalid("POOL_SIZE must be at least 1"));
         }
         Ok(config)
     }
-}
-
-fn invalid(name: &str, what: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, format!("the variable {name} {what}"))
-}
-
-fn read<T: FromStr>(variable: &impl Fn(&str) -> Option<String>, name: &str, default: T) -> io::Result<T> {
-    let Some(value) = variable(name) else { return Ok(default) };
-    value.trim().parse().map_err(|_| invalid(name, "is not a whole number in range"))
 }
 
 #[cfg(test)]
