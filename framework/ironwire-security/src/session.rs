@@ -1,6 +1,7 @@
 //! Sessions of signed-in users. The browser only has a random ID, in a cookie;
 //! the rest stays here, so a sign-out really ends it.
 
+use crate::fetch::LONGEST;
 use crate::seal::{Seals, SessionKey};
 use crate::user::AuthUser;
 use cookie::{Cookie, SameSite};
@@ -275,10 +276,16 @@ impl UserTokens {
     }
 }
 
-/// How long one instance has the right to renew the tokens of a session. Longer
-/// than a request to the provider can take, and no longer, since an instance that
-/// is killed does not give it back.
-const RENEWING: Duration = Duration::from_secs(30);
+/// How long one instance has the right to renew the tokens of a session: as long as
+/// that can take, so that no other one uses the same refresh token, and no longer,
+/// since an instance that is killed does not give it back.
+///
+/// It reads the session, asks for new tokens, waits for the keys that another
+/// request reads and then for its own, and writes the session.
+const RENEWING: Duration =
+    Duration::from_secs(READING_TIME.as_secs() + 3 * LONGEST.as_secs() + KEEPING_TIME.as_secs());
+/// How long the session can take to read once more.
+const READING_TIME: Duration = Duration::from_secs(5);
 /// How long to wait before each new try to keep new tokens, and for all of them.
 const KEEPING: [Duration; 4] = [
     Duration::from_millis(100),
@@ -568,6 +575,12 @@ impl Sessions {
         };
         let late = |_| failed("the store took too long to keep the new tokens of a session".into());
         tokio::time::timeout(KEEPING_TIME, keep).await.map_err(late)?
+    }
+
+    /// `record_of`, for who has the right to renew it.
+    pub(crate) async fn record_to_renew(&self, session: &str) -> Result<Option<Record>, AppError> {
+        let late = |_| failed("the store took too long to read a session".into());
+        tokio::time::timeout(READING_TIME, self.record_of(session)).await.map_err(late)?
     }
 
     pub(crate) async fn end_session(&self, session: &str) -> Result<(), AppError> {

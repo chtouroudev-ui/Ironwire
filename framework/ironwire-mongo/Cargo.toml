@@ -1,0 +1,26 @@
+[package]
+name = "ironwire-mongo"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "MongoDB for ironwire-web applications: repositories, filters, transactions"
+license = "Apache-2.0"
+
+[features]
+# `testing::TestDatabase`, for the tests of an application.
+testing = []
+# `mongodb+srv://` URLs, whose hosts come from DNS.
+srv = ["mongodb/dns-resolver"]
+
+[dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+ironwire-web = { path = "../ironwire-web" }
+# The official driver. It does not compile without TLS, which `tls=true` in the URL turns on.
+mongodb = { version = "3.11", default-features = false, features = ["bson-3", "compat-3-3-0", "redact-errors", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+
+[dev-dependencies]
+ironwire-mongo = { path = ".", features = ["testing"] }
+ironwire-test = { path = "../ironwire-test" }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }

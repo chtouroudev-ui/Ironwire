@@ -8,6 +8,7 @@ Rust code that uses Ironwire's proven crates through the shared library of
   generator that only serve to test them (`examples/`).
 - `ironwire-web`: the web framework.
 - `ironwire-data`: PostgreSQL for its applications.
+- `ironwire-mongo`: MongoDB for its applications.
 - `ironwire-security`: who sends a request, and what they may do.
 - `ironwire-client`: HTTP calls to other services.
 - `ironwire-messaging`: events between services, with NATS JetStream and
@@ -168,6 +169,65 @@ async fn move_stock(State(db): State<Database>, ...) -> Result<StatusCode, AppEr
 
 What it does not do: other databases, read replicas, or a retry of a transaction
 that PostgreSQL gave up on (a 503, which the client may retry).
+
+## MongoDB
+
+`ironwire-mongo` is a crate of its own, on the official driver (`mongodb` 3.11.0 of
+2026-12-10): an application without it does not compile the driver.
+
+```rust
+#[derive(Serialize, Deserialize)]
+struct Item {
+    #[serde(rename = "_id")]
+    id: ObjectId,
+    name: String,
+    stock: i64,
+}
+
+impl Entity for Item {
+    const COLLECTION: &'static str = "items";
+    type Id = ObjectId;
+}
+
+const ITEMS: Repository<Item> = Repository::new();
+
+async fn search(State(db): State<Mongo>, Query(it): Query<Search>) -> Result<Json<Vec<Item>>, AppError> {
+    let filter = Filter::new().eq("name", it.name).gt("stock", 0);
+    Ok(Json(ITEMS.find(&db, filter, Page::of(20).sort_by("_id")).await?))
+}
+```
+
+- `Repository<T>` has `find_by_id`, `find`, `count`, `insert` (a 409 if the key is
+  there), `save` (writes it, there or not), `replace` (a 404 if it is not there),
+  `replace_if` and `delete`, and `index` and `unique_index` for the start.
+- **A value in a `Filter` is only a value.** `{"$gt": ""}` or a pattern from a client
+  finds what is just that. `db.run(...)` gives you the driver for all else: put what
+  a client sent under `$eq` there, never a whole filter.
+- **Two that change the same document**: the last one wins, as with `save` in
+  PostgreSQL. `replace_if` with a `version` field loses no change; its comment has an
+  example.
+- **`db.transaction(...)`** keeps all changes of a closure or none. If the database
+  gives up on it because of another transaction, the closure runs once more, so it
+  must not send a mail. It needs a replica set, which can be of one server.
+- **What has begun goes on** if the client hangs up or the time is over, since the
+  driver asks not to be interrupted. So after a 503 a change can still have been
+  made. There are never more operations than connections; others wait, and then get
+  a 503.
+- **Settings** (`MongoConfig`): `MONGODB_URL` (with a database, and `?tls=true` for
+  TLS), `MONGODB_POOL_SIZE` (10), `MONGODB_POOL_TIMEOUT_SECONDS` (5),
+  `MONGODB_OPERATION_TIMEOUT_SECONDS` (30). `mongodb+srv://` needs the feature `srv`.
+  A write counts once a majority of the servers has it; `w=0` is refused.
+- The log says which kind of error it was, and for a value that is taken or not
+  valid, not which one.
+
+`scripts/test-mongo.sh` runs its tests against a real MongoDB (8.3) in a container,
+also with the connection cut and with a server that says nothing.
+
+What it does not do, and `ironwire-data` does: foreign keys, migrations (a document
+that lacks a new field needs `#[serde(default)]`), sessions of `ironwire-security`,
+and the outbox of `ironwire-messaging`, which are in PostgreSQL. There are no change
+streams and no GridFS. TLS, `mongodb+srv://` and a set of several servers, where
+another one takes over, were not tested.
 
 ## Sign-in
 
