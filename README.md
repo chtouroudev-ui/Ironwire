@@ -234,23 +234,22 @@ of three rounds):
 
 | | Ironwire | Go | Node (Fastify) | Spring Boot | Python (FastAPI) |
 |---|---|---|---|---|---|
-| no database | 78,831 | 45,381 | 41,648 | 35,591 | 9,040 |
-| read one item | 18,085 | 22,842 | 17,584 | 13,942 | 3,905 |
-| create one item | 18,037 | 21,779 | 15,682 | 13,952 | 3,612 |
-| start | 18 ms | 29 ms | 0.25 s | 5.7 s | 0.33 s |
-| memory after load | 8 MiB | 19 MiB | 103 MiB | 285 MiB | 55 MiB |
+| no database | 77,846 | 39,757 | 33,447 | 30,113 | 8,562 |
+| read one item | 19,498 | 19,458 | 15,409 | 12,230 | 3,540 |
+| create one item | 19,767 | 18,579 | 12,587 | 10,029 | 2,835 |
+| start | 22 ms | 33 ms | 0.29 s | 6.8 s | 0.37 s |
+| memory after load | 8 MiB | 19 MiB | 104 MiB | 285 MiB | 55 MiB |
 
-With a database, Go is faster than Ironwire. Most of the Ironwire service is
-unproven Rust (Tokio, SQLx), so this compares whole stacks and does not say
-what the proofs cost. It ran on a shared virtual machine, where rounds of
-one application differed by up to 48%. Run it with `bench/crud/run.py`;
-method and caveats: [docs/benchmarks.md](docs/benchmarks.md).
-
-Since that run, a plain SQL statement of `ironwire-data` costs one round trip to
-PostgreSQL instead of two: 34% more reads, 33% more writes and 22% more lists per
-second than before on one core of another machine
+With a database, Ironwire and Go are level: the gaps are smaller than the
+spread between rounds. In an earlier run Go was 18% to 26% ahead; since then, a
+plain SQL statement of `ironwire-data` costs one round trip to PostgreSQL
+instead of two
 ([before and after](docs/benchmarks.md#2026-12-22-ironwire-data-one-round-trip-per-statement)).
-The table above does not have that yet, and SeaORM does not gain from it.
+SeaORM and transactions do not gain from that. Most of the Ironwire service
+is unproven Rust (Tokio, SQLx), so this compares whole stacks and does not
+say what the proofs cost. It ran on a shared virtual machine, where rounds of
+one application differed by up to 71%. Run it with `bench/crud/run.py`;
+method and caveats: [docs/benchmarks.md](docs/benchmarks.md).
 
 ## Contributing
 
