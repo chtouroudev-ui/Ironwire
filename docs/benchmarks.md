@@ -419,3 +419,45 @@ The fuzzer is not coverage-guided: it finds what random mutations of nine
 requests reach, which the proofs of the parsers already cover; what it
 tests is the unproven server around them.
 
+## 2026-12-22, HTTP/1.1 conformance
+
+`scripts/conform.sh` starts the experimental server in each mode and runs
+`bench/rust/src/bin/conform.rs`: 38 cases, each from a section of RFC 9112
+or RFC 9110, with the level of its requirement. Each case sends one input,
+reads for up to 700 ms, and checks the statuses, a body where it matters,
+and whether the server closed; every case also checks that an answer with
+`Connection: close` is the last one and is followed by a close. Output in
+[`benchmarks/2026-12-22-conformance/`](benchmarks/2026-12-22-conformance/).
+
+The first run found four MUSTs not met, and this change fixes three of
+them in the server (not in the proven crates):
+
+- An HTTP/1.1 request without `Host`, or with two, was served; it now gets
+  400 (RFC 9112, section 3.2).
+- An absolute-form target (`GET http://a/health`) got 404; it is now
+  routed by its path (section 3.2.2).
+- A request line over 8 KiB got 400; it now gets 414 (section 3).
+
+`HEAD` (RFC 9110, section 9.3.2) is now answered as `GET` without a body.
+The run also showed that the first fix wrote `Connection: close` and then
+kept the connection open; the 400 for `Host` now leaves the connection as
+it was.
+
+Now, in both modes, 32 of 38 cases are met. Not met:
+
+| Level | Section | Case | Why |
+|---|---|---|---|
+| MUST | 9112 7.1.1 | unknown chunk extensions are ignored | `crates/body` refuses every extension, on purpose since milestone 3; accepting them needs a change of its spec and proofs |
+| SHOULD | 9112 2.2 | an empty line before the request line is ignored | the proven request-line parser starts at the first byte |
+| SHOULD | 9110 2.5 | HTTP/1.2 is answered as HTTP/1.1 | the parser knows only 1.0 and 1.1 |
+| SHOULD | 9110 9.1 | an unknown method gets 501 | the router answers 405 for every method that no route has |
+| MAY | 9110 15.6.6 | HTTP/2.0 gets 505 | 400 |
+| MAY | 9110 8.6 | a list of the same `Content-Length` is accepted | refused, like every other repeated length |
+
+Not checked here: the `Date` field (RFC 9110, section 6.6.1), which the
+server does not send and the proxy of `deploy/` adds.
+
+After the change, the load test (0 wrong, about 950k to 990k req/s in
+threads mode and 717k to 759k in epoll mode) and 300,000 fuzz cases per mode
+(0 failures) pass as before.
+
