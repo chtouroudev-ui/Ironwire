@@ -412,7 +412,7 @@ does; `framework/README.md` says what it does not do. None of it is proven.
 | `data-redis`, `data-redis-reactive`, `session-data-redis` | `ironwire-redis`: a connection that comes back, `SharedCache`; `RedisStore` of `ironwire-security` for sessions | done, without a cluster, Sentinel, and publish and subscribe |
 | `mail` | `ironwire-mail`: over SMTP, encrypted | done, without DKIM and OAuth2 |
 | `websocket` | `ironwire-websocket` | done, without compression and STOMP |
-| `kafka`, `rabbitmq`, `amqp`, `amqp-rabbitmq` | `ironwire-messaging`, with NATS JetStream or RabbitMQ | RabbitMQ done; Kafka planned (10) |
+| `kafka`, `rabbitmq`, `amqp`, `amqp-rabbitmq` | `ironwire-messaging`, with NATS JetStream, RabbitMQ or Kafka | done |
 | `batch`, `batch-jdbc` | long work that goes on where it stopped | planned (11) |
 | `graphql` | GraphQL with limits | planned (12) |
 | `thymeleaf`, `freemarker`, `mustache`, `groovy-templates` | HTML templates | planned (13) |

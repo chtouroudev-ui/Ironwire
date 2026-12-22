@@ -1,5 +1,5 @@
-//! Events between `ironwire-web` applications, with PostgreSQL and NATS JetStream or
-//! RabbitMQ (feature `rabbitmq`). An event is never lost once its transaction is committed, and
+//! Events between `ironwire-web` applications, with PostgreSQL and NATS JetStream,
+//! RabbitMQ (feature `rabbitmq`) or Kafka (feature `kafka`). An event is never lost once its transaction is committed, and
 //! has its effect once.
 //!
 //! - `publish` writes an event into the table `outbox`, in the transaction that
@@ -61,6 +61,8 @@ mod broker;
 mod config;
 mod consumer;
 mod event;
+#[cfg(feature = "kafka")]
+mod kafka;
 mod migration;
 #[cfg(feature = "nats")]
 mod nats;
@@ -75,6 +77,8 @@ pub use background::Background;
 pub use config::MessagingConfig;
 pub use consumer::Handler;
 pub use event::Event;
+#[cfg(feature = "kafka")]
+pub use kafka::KafkaConfig;
 pub use migration::EventTables;
 pub use outbox::publish;
 #[cfg(feature = "rabbitmq")]
@@ -110,7 +114,7 @@ impl Messaging {
     ///
     /// The instances of a service share the events, since they use the same
     /// `name`; another name gets all events of its own. A new name begins with
-    /// the oldest event that NATS still has; with RabbitMQ, with the next one. To handle more events at the same
+    /// the oldest event that NATS or Kafka still has; with RabbitMQ, with the next one. To handle more events at the same
     /// time, start several with the same name; each needs a connection of the
     /// database.
     ///

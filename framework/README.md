@@ -850,6 +850,40 @@ let messaging = Messaging::connect_rabbitmq(&RabbitConfig::from_env()?)?;      /
   with NATS.
 - Not tested: a cluster of several servers, and a loss of power.
 
+### Kafka
+
+With the feature `kafka` and `Messaging::connect_kafka(&KafkaConfig::from_env()?)?`, the
+same `publish`, `Handler`, outbox and inbox work with Kafka, through `rdkafka` (0.40.0 of
+2026-11-21), which has the C library `librdkafka` 2.16.0 in it. **This compiles
+`librdkafka` and OpenSSL, for which the machine that builds needs a C compiler, `make` and
+Perl.** An application without the feature needs none of that.
+
+- `KAFKA_BROKERS` is the only setting that has to be there. **TLS is on** unless
+  `KAFKA_TLS=false`; `KAFKA_CA_FILE` is for a certificate of your own. `KAFKA_USER` and
+  `KAFKA_PASSWORD` sign in with SCRAM.
+- All events are in one topic, `events`, with 6 partitions (`KAFKA_PARTITIONS`), and a
+  consumer is a group, `events.NAME`. **Every consumer gets every event and passes over
+  those with another subject**, since Kafka cannot choose. No more instances than there are
+  partitions get events at the same time.
+- An event that fails waits in the topic `events.NAME.wait.MILLISECONDS` for its next try,
+  so the others go on, and goes to `events_dead` after `KAFKA_MAX_DELIVERIES` (10).
+- Topics that are missing are made, with the number of replicas that the server has as its
+  default, which is 1 if nobody has changed it: set `KAFKA_REPLICAS=3` on a cluster. Topics
+  that are there stay as they are, and then the user needs no right to make any.
+- Kafka deletes an event after `KAFKA_MAX_AGE_DAYS` (30), whether everybody had it or not.
+- An event whose handler kills the process is counted too, in the note that Kafka keeps
+  with the place of a group. If it was not the first event of an instance, it can be tried
+  once more than `KAFKA_MAX_DELIVERIES`.
+- When an instance dies, or Kafka itself was away, Kafka waits 10 seconds for the one that is
+  gone before others get its events. Nothing is lost meanwhile.
+- Kafka answers before the disk has the event: only replicas help against a loss of power.
+- If somebody deletes the topic, it is made again, and events that were in it are gone. If
+  somebody makes it again at once, within 10 s, consumers that are running can miss the
+  first events in the new one: stop them before.
+- Not tested: a cluster of several servers, OAuth and Kerberos. There are no transactions
+  of Kafka: the inbox does what they are for, and in the same database as the work.
+- Events with the same key are not in order: an event has no key of yours.
+
 ## E-mail
 
 `ironwire-mail` sends mails over SMTP, with `lettre` (0.11.26 of 2026-12-09). An

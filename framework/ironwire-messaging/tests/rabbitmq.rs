@@ -300,9 +300,9 @@ async fn twice_in_the_queue_is_once_here() {
     world.send(&messaging).await;
     until("both are there", async || world.waiting(".one").await == Some(2)).await;
     let consumer = messaging.start_consumer("one", "a", world.db.clone(), Write(""));
-    world.expect(&["x"]).await;
-    assert_eq!(world.waiting(".one").await, Some(0));
+    until("both are taken", async || world.waiting(".one").await == Some(0)).await;
     consumer.stop().await;
+    world.expect(&["x"]).await;
     world.end().await;
 }
 
