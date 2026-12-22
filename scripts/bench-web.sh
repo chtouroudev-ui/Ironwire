@@ -54,7 +54,7 @@ ticks() { awk '{print $14 + $15}' "/proc/$pid/stat"; }
         start "$name"
         rest=$(kib VmRSS)
         before=$(ticks)
-        line=$("$load" "$address" normal "$connections" $((total / connections)) | head -1)
+        line=$("$load" "$address" normal "$connections" $((total / connections)) | grep ^normal)
         cpu=$(echo "$(ticks) $before $total" | awk '{printf "%.2f", ($1 - $2) * 10000 / $3}')
         numbers=$(sed -E 's|.*: [0-9]+ answered right, ([0-9]+) wrong, .* s, ([0-9]+) requests/s, latency p50 ([0-9.]+) us, p99 ([0-9.]+) us, max ([0-9.]+) us|\2,\3,\4,\5,\1|' <<< "$line")
         echo "$name,$connections,$round,$numbers,$cpu,$rest,$(kib VmHWM)"
