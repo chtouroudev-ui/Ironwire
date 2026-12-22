@@ -314,7 +314,9 @@ client in Rattle, the earlier plan, is dropped: it would need SCRAM and TLS,
 which Rattle does not have.
 
 - **SQLx** for the connections and plain SQL, **SeaORM** for entities,
-  transactions and migrations. PostgreSQL only for now.
+  transactions and migrations.
+- **MongoDB** in a crate of its own, `framework/ironwire-mongo`, with the official
+  driver: done.
 - **Repositories:** find, save and delete by ID for an entity, without
   hiding SeaORM.
 - **Parameters only:** values go to the database as bind parameters, never
@@ -377,6 +379,60 @@ says, not everywhere: the compilers, the kernel, the reverse proxy, the
 database, the Rust part with its dependencies, and the unproven glue are
 trusted. Production use needs Rattle to be stable and supported, and the
 security-sensitive parts (phase 11 in particular) to be audited.
+
+## Modules of Spring Boot
+
+What each official starter of Spring Boot has here, so that who comes from there
+knows what to expect. From the
+[list of Spring Boot 4.2.0](https://docs.spring.io/spring-boot/reference/using/build-systems.html),
+read on 2026-12-22: 174 starters. A name stands without `spring-boot-starter-`.
+80 of them (`-test`, `test-classic`) are for tests, and not in the table; here,
+`ironwire-test` and the feature `testing` of a crate do that.
+
+**Done** means: an optional crate or feature, tested against the real service,
+also while that goes away, and merged. It never means that it does all that Spring's
+does; `framework/README.md` says what it does not do. None of it is proven.
+
+| Starters | Here | State |
+|---|---|---|
+| `spring-boot-starter`, `classic`, `logging`, `json`, `jackson` | `ironwire-web`: settings, logs, JSON with `serde_json` | done; configuration files are planned (6) |
+| `webmvc`, `web`, `webflux`, `tomcat`, `tomcat-runtime`, `jetty`, `jetty-runtime`, `reactor-netty` | `ironwire-web`, a server on the proven core | done |
+| `validation` | `ironwire-web`: `validate` | done |
+| `restclient`, `webclient` | `ironwire-client`, with retries and a circuit breaker | done |
+| `security`, `security-oauth2-client`, `security-oauth2-resource-server`, `oauth2-client`, `oauth2-resource-server` | `ironwire-security` (PR 77 to 92) | done; passwords are left to the provider |
+| `session-jdbc` | `ironwire-security`, feature `postgres` (PR 81) | done |
+| `jdbc`, `data-jdbc`, `data-jpa`, `r2dbc`, `data-r2dbc` | `ironwire-data`: PostgreSQL with SQLx and SeaORM | done for PostgreSQL; SQLite is planned (1) |
+| `flyway`, `liquibase` | `ironwire-data`: `Database::migrate` | done |
+| `opentelemetry` | `ironwire-telemetry`: traces and metrics of requests | done |
+| `mongodb`, `data-mongodb`, `data-mongodb-reactive` | `ironwire-mongo` | done |
+| `restdocs` | OpenAPI documents from the routes and types | planned (2) |
+| `quartz` | jobs at set times, by one instance | planned (3) |
+| `cache` | a cache in memory, with limits | planned (4) |
+| `actuator`, `micrometer-metrics` | health in detail, settings and metrics on a port of their own | planned (5); `/health` and `/ready` are done |
+| `data-redis`, `data-redis-reactive`, `session-data-redis` | Redis, also for the cache and sessions | planned (7) |
+| `mail` | mail over SMTP | planned (8) |
+| `websocket` | WebSocket | planned (9) |
+| `kafka`, `rabbitmq`, `amqp`, `amqp-rabbitmq` | as `ironwire-messaging`, which has NATS JetStream today | planned (10): RabbitMQ first, then Kafka |
+| `batch`, `batch-jdbc` | long work that goes on where it stopped | planned (11) |
+| `graphql` | GraphQL with limits | planned (12) |
+| `thymeleaf`, `freemarker`, `mustache`, `groovy-templates` | HTML templates | planned (13) |
+| `elasticsearch`, `data-elasticsearch` | search | planned (14) |
+| `ldap`, `data-ldap` | a directory of users | planned (15) |
+| `grpc-client`, `grpc-server` | gRPC | not now: it needs HTTP/2, see the [study](docs/study-http2.md) |
+| `security-oauth2-authorization-server`, `oauth2-authorization-server` | | not here: use Keycloak or another one that is reviewed; `scripts/test-keycloak.sh` tests with it |
+| `security-saml2` | | not here: signed XML is hard to get right, and Keycloak turns SAML into OpenID Connect |
+| `zipkin` | | not needed: OpenTelemetry's collector passes traces on to Zipkin |
+| `data-rest`, `hateoas` | | not useful: tables as an API without a handler skip the rules of the application |
+| `aspectj` | | not useful in Rust: middleware and functions do this |
+| `gson`, `jsonb`, `kotlinx-serialization-json` | | not useful: other JSON libraries of Java and Kotlin |
+| `log4j2`, `logback` | | not useful: logging libraries of Java; here, `tracing` |
+| `jersey`, `jooq` | | not useful: another way to write what `ironwire-web` and SQLx do |
+| `webservices`, `web-services` | | not planned: SOAP |
+| `activemq`, `artemis`, `jms` | | not planned: JMS is an interface of Java |
+| `integration`, `pulsar`, `rsocket`, `hazelcast` | | not planned: nobody has asked, and NATS or Redis covers most of it |
+| `cassandra`, `data-cassandra`, `data-cassandra-reactive`, `couchbase`, `data-couchbase`, `data-couchbase-reactive`, `neo4j`, `data-neo4j` | | not planned: use the crate of the database next to `ironwire-web` |
+| `batch-data-mongodb` | | not planned: `batch` will keep its state in PostgreSQL |
+| `cloudfoundry`, `sendgrid` | | not planned: one hosting platform, and one mail service, which also takes SMTP |
 
 ## Backlog
 

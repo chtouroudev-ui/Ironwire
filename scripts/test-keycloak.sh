@@ -13,5 +13,5 @@ set -a
 # shellcheck source=/dev/null
 . framework/.keycloak.env
 set +a
-cd framework
-cargo test --locked -p ironwire-security --test keycloak -- --include-ignored
+# In a subshell: the container is deleted from here.
+(cd framework && cargo test --locked -p ironwire-security --test keycloak -- --include-ignored)
