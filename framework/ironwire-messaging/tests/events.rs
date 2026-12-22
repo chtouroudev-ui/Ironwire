@@ -391,6 +391,23 @@ async fn the_database_goes_away() {
     world.end().await;
 }
 
+/// It sends all of them before it ends, however many wait.
+#[tokio::test]
+#[ignore = "needs PostgreSQL and NATS"]
+async fn a_stop_with_many_events() {
+    let mut world = World::new().await;
+    world.nats.start().await;
+    let messaging = world.messaging().await;
+    // So that there is a connection.
+    world.publish("notes", "first").await;
+    world.send(&messaging).await;
+    let sql = "INSERT INTO outbox (id, subject, data) SELECT 'many-' || i, 'notes', '1' FROM generate_series(1, 2500) i";
+    sqlx::query(sql).execute(world.db.pool()).await.unwrap();
+    messaging.start_relay(world.db.clone()).stop().await;
+    assert_eq!(world.count("outbox").await, 0);
+    world.end().await;
+}
+
 /// A stop does not lose the event that waits for the database.
 #[tokio::test]
 #[ignore = "needs PostgreSQL and NATS"]
