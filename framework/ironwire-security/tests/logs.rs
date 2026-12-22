@@ -76,6 +76,18 @@ async fn no_secret_is_logged() {
     assert_eq!(browser.get("/callback?code=a-code-from-elsewhere&state=a-state-from-elsewhere").await.status(), 400);
     secrets.extend(["a-code-from-elsewhere", "a-state-from-elsewhere", "-of-the-provider"].map(String::from));
 
+    // What the provider says about a sign-out, good and bad.
+    let mut claims = provider.claims();
+    claims["aud"] = json!(CLIENT);
+    let bad = provider.key().token("RS256", &claims);
+    claims["jti"] = json!("the-id-of-a-logout-token");
+    claims["events"] = json!({"http://schemas.openid.net/event/backchannel-logout": {}});
+    for (token, status) in [(bad, 400), (provider.key().token("RS256", &claims), 200)] {
+        let response = app.post("/backchannel-logout").body(format!("logout_token={token}")).send().await;
+        assert_eq!(response.status(), status);
+        secrets.extend(token.split('.').skip(1).map(str::to_string));
+    }
+
     // Client credentials, good and bad.
     let mut credentials = CredentialsConfig {
         token_url: format!("{}/token", provider.url),
@@ -96,7 +108,7 @@ async fn no_secret_is_logged() {
     secrets.extend(provider.behaviour.lock().unwrap().secrets.clone());
     let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
     // It did log, and with the reasons.
-    for line in ["TRACE", "the token has expired", "the signature of the token is wrong", "signed in", "careless"] {
+    for line in ["TRACE", "the token has expired", "the signature of the token is wrong", "signed in", "careless", "signed out by"] {
         assert!(log.contains(line), "{line:?} is not in the log");
     }
     assert!(secrets.len() > 30);

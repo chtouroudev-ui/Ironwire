@@ -324,7 +324,7 @@ async fn the_store_is_bounded() {
     let (now, later) = (Duration::ZERO, Duration::from_secs(60));
     let save = |key: &str, lifetime| {
         let (key, user, value) = (key.to_string(), "user:1".to_string(), "value".to_string());
-        store.save(NewSession { key, user, value, lifetime, idle: None })
+        store.save(NewSession { key, user, provider_session: None, value, lifetime, idle: None })
     };
     let use_once = |key: &str, lifetime| store.use_once(key.to_string(), lifetime);
     assert!(use_once("login:1", later).await.unwrap());
