@@ -272,6 +272,12 @@ impl<S: Sync> FromRequest<S> for RequestId {
 pub struct PeerAddr(pub SocketAddr);
 
 impl PeerAddr {
+    /// That of a request which has these extensions. `None` if it did not come
+    /// over a network, as in a test.
+    pub fn of(extensions: &http::Extensions) -> Option<PeerAddr> {
+        extensions.get::<Context>()?.peer.map(PeerAddr)
+    }
+
     /// What to count one client by: its IPv4 address, or its /64 network of IPv6,
     /// since somebody who has one address of that has all of them.
     pub fn network(&self) -> IpAddr {
@@ -286,8 +292,6 @@ impl<S: Sync> FromRequest<S> for PeerAddr {
     type Rejection = AppError;
 
     async fn from_request(request: &mut Request, _: &S) -> Result<Self, AppError> {
-        let context: Option<&Context> = request.extensions().get();
-        let peer = context.and_then(|it| it.peer);
-        peer.map(PeerAddr).ok_or_else(|| AppError::internal("the connection has no address"))
+        PeerAddr::of(request.extensions()).ok_or_else(|| AppError::internal("the connection has no address"))
     }
 }
