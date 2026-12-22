@@ -65,6 +65,7 @@ ironwire/
 │   ├── ironwire-core/       # the safe wrapper, its tests and load test
 │   ├── ironwire-data/       # PostgreSQL and SQLite: pool, repositories, transactions, migrations
 │   ├── ironwire-jobs/       # work at certain times, on one instance at a time
+│   ├── ironwire-mail/       # e-mail over SMTP
 │   ├── ironwire-manage/     # health, information, metrics, on an address of their own
 │   ├── ironwire-messaging/  # events between services: NATS JetStream, outbox, inbox
 │   ├── ironwire-mongo/      # MongoDB: repositories, filters, transactions
