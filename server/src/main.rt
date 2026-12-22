@@ -14,8 +14,8 @@ mod events;
 use body::{chunk_size, same_ci, Size};
 use headers::{parse_field, Field};
 use connection::persistent;
-use request::{parse_head, parse_request, Head, Kind, Request};
-use request_line::{path_len, Version};
+use request::{parse_head, parse_request, Head, HeadError, Kind, Request, RequestError};
+use request_line::{path_len, Reason, Version};
 use ironwire::{write, Response};
 use lifecycle::{action, next, served, Action, Event, Phase, MAX_REQUESTS};
 use router::{compile, dispatch_indexed, Dispatch};
@@ -167,6 +167,19 @@ fn respond(out: &mut Vec<u8>, r: Response, close: bool, keep: bool) {
     write(out, &r, close, keep);
 }
 
+/// The answer to a request that cannot be read, and its status: 414 when
+/// the request line is longer than `request_line::MAX_LINE` (RFC 9112,
+/// section 3: a target longer than the server wishes to parse), 400
+/// otherwise.
+pub fn refusal(buf: &[u8]) -> (u16, Response) {
+    match parse_request(buf) {
+        Request::Invalid(RequestError::BadHead(HeadError::BadLine(Reason::TooLong))) => {
+            (414, Response::new(414, b"URI Too Long", b"text/plain", b"request line too long\n"))
+        }
+        _ => (400, Response::bad_request(b"bad request\n")), // catch-all: every other refusal
+    }
+}
+
 /// The value of the first field named `name` (lower case) among the first
 /// `count` fields of `block`, as `parse_head` gives them.
 fn field<'a>(block: &'a [u8], count: usize, name: &[u8]) -> Option<&'a [u8]> {
@@ -236,20 +249,94 @@ fn unchunk(out: &mut Vec<u8>, buf: &[u8], start: usize) {
 /// Answers one complete request, `buf[..end]`, whose head is `buf[..e]`:
 /// finds the route, builds the `Request`, and lets the application
 /// (`app.rt`) answer it.
+/// Answers one complete request. `HEAD` is answered as `GET` without the
+/// body (RFC 9110, section 9.3.2): the fields, `Content-Length` included,
+/// are those a `GET` would get.
 fn handle(out: &mut Vec<u8>, index: &[usize], buf: &[u8], e: usize, kind: Kind, close: bool, keep: bool, shared: &Shared) {
+    let start = out.len();
+    answer_request(out, index, buf, e, kind, close, keep, shared);
+    if buf.len() >= 5 && &buf[..5] == b"HEAD " {
+        let mut i = start;
+        while i + 4 <= out.len() {
+            if &out[i..i + 4] == b"\r\n\r\n" {
+                out.truncate(i + 4);
+                return;
+            }
+            i += 1;
+        }
+    }
+}
+
+/// How many fields named `name` (lower case) there are among the first
+/// `count` fields of `block`.
+fn count_fields(block: &[u8], count: usize, name: &[u8]) -> usize {
+    let mut pos = 0;
+    let mut left = count;
+    let mut found = 0;
+    while left > 0 {
+        let rest = &block[pos..];
+        match parse_field(rest) {
+            Field::Complete(m, _, _, e) => {
+                if same_ci(name, &rest[..m]) {
+                    found += 1;
+                }
+                pos += e;
+                left -= 1;
+            }
+            _ => return found, // catch-all: parse_head checked the block
+        }
+    }
+    found
+}
+
+/// The origin-form part of an absolute-form target (RFC 9112, section
+/// 3.2.2): `http://host/path?q` gives `/path?q`; `http://host` gives `/`.
+/// Other targets are given back as they are.
+fn origin_form(target: &[u8]) -> &[u8] {
+    let skip = if target.len() >= 7 && same_ci(b"http://", &target[..7]) {
+        7
+    } else if target.len() >= 8 && same_ci(b"https://", &target[..8]) {
+        8
+    } else {
+        return target;
+    };
+    let mut i = skip;
+    while i < target.len() {
+        if target[i] == b'/' {
+            return &target[i..];
+        }
+        i += 1;
+    }
+    b"/"
+}
+
+fn answer_request(out: &mut Vec<u8>, index: &[usize], buf: &[u8], e: usize, kind: Kind, close: bool, keep: bool, shared: &Shared) {
     let stopping = shared.stopping();
-    let (m, t, count) = match parse_head(buf) {
-        Head::Complete(m, t, _, n, _) => (m, t, n),
+    let (m, t, version, count) = match parse_head(buf) {
+        Head::Complete(m, t, v, n, _) => (m, t, v, n),
         _ => {
             respond(out, Response::bad_request(b"bad request\n"), true, false);
             return;
         }
     };
-    let method = &buf[..m];
-    let target = &buf[m + 1..m + 1 + t];
+    let method: &[u8] = if &buf[..m] == b"HEAD" { b"GET" } else { &buf[..m] };
+    // Host: exactly one in HTTP/1.1, at most one in HTTP/1.0 (RFC 9112,
+    // section 3.2).
+    let block = &buf[m + t + 12..];
+    let hosts = count_fields(block, count, b"host");
+    let host_ok = match version {
+        Version::Http11 => hosts == 1,
+        Version::Http10 => hosts <= 1,
+    };
+    if !host_ok {
+        // The request was read whole, so the connection can go on.
+        respond(out, Response::bad_request(b"one Host field is needed\n"), close, keep);
+        return;
+    }
+    let target = origin_form(&buf[m + 1..m + 1 + t]);
+    let t = target.len();
     let p = path_len(target);
     let path = &target[..p];
-    let block = &buf[m + t + 12..];
     let allow = if shared.cors_origin.len() > 0 {
         allowed(&shared.cors_origin, field(block, count, b"origin"))
     } else {
@@ -589,8 +676,9 @@ fn serve(mut stream: TcpStream, mut log: Logger, shared: &Shared) {
             }
             Action::BadRequest => {
                 out.clear();
-                respond(&mut out, Response::bad_request(b"bad request\n"), true, false);
-                log.refused(400, out.len());
+                let (code, r) = refusal(&buf[..filled]);
+                respond(&mut out, r, true, false);
+                log.refused(code, out.len());
                 shared.metrics.refused();
                 log.flush();
                 finish(&mut stream, &out);

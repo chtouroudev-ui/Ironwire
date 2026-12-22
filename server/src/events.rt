@@ -4,7 +4,7 @@
 //! accepts what it can, and serves its connections without blocking. The
 //! proven crates are called exactly as in the thread-per-connection mode.
 
-use super::{answer_one, closing_if, respond, see, step, Logger, Shared, CAPACITY};
+use super::{answer_one, closing_if, refusal, respond, see, step, Logger, Shared, CAPACITY};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use lifecycle::{Action, Phase};
@@ -128,8 +128,9 @@ fn answer(c: &mut Connection, index: &[usize], shared: &Shared) {
             }
             Action::BadRequest => {
                 let start = c.out.len();
-                respond(&mut c.out, Response::bad_request(b"bad request\n"), true, false);
-                c.log.refused(400, c.out.len() - start);
+                let (code, r) = refusal(&c.buf[..c.filled]);
+                respond(&mut c.out, r, true, false);
+                c.log.refused(code, c.out.len() - start);
                 shared.metrics.refused();
                 return;
             }
