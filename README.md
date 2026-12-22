@@ -161,7 +161,7 @@ code (no header injection, lengths that read back as written), the
 (`server/src/app.rt`) uses only `Request` and `Response` from
 `crates/ironwire`. Phase 8 adds proven JSON validation, and phase 9
 (`v0.9.0`) a sturdy server: a proven connection state machine, a
-configuration file, an access log and a graceful stop. Phase 12 adds a
+configuration file, an access log and a graceful stop. Phase 12 (`v0.12.0`) adds a
 container image behind HTTPS, static files behind a proven path check,
 metrics and CORS. The database, sign-in, request validation and a sample
 application are built in Rust around the proven core, in
