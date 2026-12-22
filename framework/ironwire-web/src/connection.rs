@@ -32,9 +32,10 @@ const WRITE: usize = 64 << 10;
 const MOST_FIELDS: usize = 100;
 /// The longest trailers that are accepted, as for a head.
 const MOST_TRAILERS: usize = 16 << 10;
-/// The longest line with the size of a chunk. The parser takes any number of
-/// leading zeros.
-const MOST_SIZE_LINE: usize = 64;
+/// The most bytes of one body that can go to chunk extensions and leading
+/// zeros. They are ignored, so without a limit a client could send them for as long
+/// as it likes with hardly any data. (The parser limits each line.)
+const MOST_EXTRA: usize = 16 << 10;
 /// How long, and how many bytes, to wait for a client to hang up after the
 /// last answer.
 const DRAIN: (Duration, usize) = (Duration::from_secs(1), 1 << 20);
@@ -51,8 +52,9 @@ struct Pending {
 enum Unread {
     /// So many bytes.
     Sized(usize),
-    /// Chunks, after those whose data is here.
-    Chunks(BytesMut),
+    /// Chunks, after those whose data is here, and how many bytes of their
+    /// size lines were not needed.
+    Chunks(BytesMut, usize),
     /// Trailers, after all the data.
     Trailers(BytesMut),
 }
@@ -81,6 +83,8 @@ struct Connection<I> {
     clock: Pin<Box<Sleep>>,
     input: BytesMut,
     pending: Option<Pending>,
+    /// Whether an empty line can still be skipped before the next request.
+    skip: bool,
     /// When the request that is being read has to be complete.
     due: Option<Instant>,
     /// When the wait for the next request ends.
@@ -104,6 +108,7 @@ where
         clock: Box::pin(sleep_until(idle)),
         input: BytesMut::new(),
         pending: None,
+        skip: true,
         due: None,
         idle,
         output: Vec::new(),
@@ -237,12 +242,14 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
         let mut pending = match self.pending.take() {
             Some(it) => it,
             None => {
-                // RFC 9112, section 2.2: skip empty lines before a request.
-                while self.input.starts_with(b"\r\n") {
-                    self.input.advance(2);
-                }
-                if *self.input == *b"\r" {
-                    return Ok(None);
+                // RFC 9112, section 2.2: skip an empty line before a request.
+                if self.skip {
+                    if self.input.starts_with(b"\r\n") {
+                        self.input.advance(2);
+                        self.skip = false;
+                    } else if *self.input == *b"\r" {
+                        return Ok(None);
+                    }
                 }
                 match self.read_head()? {
                     Some(it) => it,
@@ -253,6 +260,7 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
         let limit = self.shared.config.max_body;
         match read_body(&mut self.input, &mut pending.body, limit)? {
             Some(body) => {
+                self.skip = true;
                 self.due = None;
                 if !self.input.is_empty() {
                     self.due = Some(Instant::now() + self.shared.config.read_timeout);
@@ -282,6 +290,10 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                 return Err(match error {
                     HeadError::BadMethod => invalid("The method is not valid."),
                     HeadError::BadTarget => invalid("The request target is not valid."),
+                    HeadError::BadVersion if is_other_major(&self.input) => Refusal::Invalid(
+                        AppError::new(StatusCode::HTTP_VERSION_NOT_SUPPORTED)
+                            .with_detail("The HTTP version is not 1.0 or 1.1."),
+                    ),
                     HeadError::BadVersion => invalid("The HTTP version is not 1.0 or 1.1."),
                     HeadError::BadField => invalid("A header field is not valid."),
                     HeadError::LineTooLong => too_long(StatusCode::URI_TOO_LONG),
@@ -331,7 +343,7 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
             Framing::NoBody => Unread::Sized(0),
             Framing::Sized(length) if length > self.shared.config.max_body => return Err(Refusal::TooLarge),
             Framing::Sized(length) => Unread::Sized(length),
-            Framing::Chunked if head.version == Version::Http11 => Unread::Chunks(BytesMut::new()),
+            Framing::Chunked if head.version == Version::Http11 => Unread::Chunks(BytesMut::new(), 0),
             Framing::Chunked | Framing::Invalid => return Err(invalid("The length of the body is not clear.")),
         };
         let expects = headers.get(header::EXPECT).is_some_and(|it| it.as_bytes().eq_ignore_ascii_case(b"100-continue"));
@@ -465,7 +477,8 @@ fn read_body(input: &mut BytesMut, body: &mut Unread, limit: usize) -> Result<Op
             Unread::Sized(length) => {
                 return Ok((input.len() >= *length).then(|| input.split_to(*length).freeze()));
             }
-            Unread::Chunks(data) => match chunk_size(input) {
+            Unread::Chunks(data, extra) => match chunk_size(input) {
+                ChunkSize::Complete { size, line } if *extra + unneeded(size, line) > MOST_EXTRA => return Err(invalid()),
                 ChunkSize::Complete { size: 0, line } => {
                     input.advance(line);
                     *body = Unread::Trailers(std::mem::take(data));
@@ -479,10 +492,11 @@ fn read_body(input: &mut BytesMut, body: &mut Unread, limit: usize) -> Result<Op
                     if &input[end..end + 2] != b"\r\n" {
                         return Err(invalid());
                     }
+                    *extra += unneeded(size, line);
                     data.extend_from_slice(&input[line..end]);
                     input.advance(end + 2);
                 }
-                ChunkSize::Partial if input.len() < MOST_SIZE_LINE => return Ok(None),
+                ChunkSize::Partial if input.len() <= MOST_EXTRA => return Ok(None),
                 ChunkSize::Partial | ChunkSize::Invalid => return Err(invalid()),
             },
             // They are checked and left out, which RFC 9110, section 6.5.1
@@ -505,6 +519,22 @@ fn read_body(input: &mut BytesMut, body: &mut Unread, limit: usize) -> Result<Op
             }
         }
     }
+}
+
+/// How many of the `line` bytes of a size line are not the digits that `size`
+/// needs, or the CRLF.
+fn unneeded(size: usize, line: usize) -> usize {
+    let digits = size.checked_ilog2().map_or(1, |it| it as usize / 4 + 1);
+    line.saturating_sub(digits + 2)
+}
+
+/// Whether the first line ends with a version such as `HTTP/2.0`.
+fn is_other_major(input: &[u8]) -> bool {
+    let end = input.windows(2).position(|it| it == b"\r\n");
+    let version = end.and_then(|end| input[..end].last_chunk::<8>());
+    version.is_some_and(|it| {
+        it.starts_with(b"HTTP/") && it[5].is_ascii_digit() && it[5] != b'1' && it[6] == b'.' && it[7].is_ascii_digit()
+    })
 }
 
 /// Whether `value` can be a host with an optional port. It can be empty. The

@@ -1,32 +1,32 @@
-date: 2026-12-22T00:28:30Z
+date: 2026-12-22T00:46:40Z
 cpu: 12th Gen Intel(R) Core(TM) i5-12400F
 kernel: 7.0.0-48-generic
-library: 3fe62cdb42198593
-server: VmHWM: 4000 kB  VmRSS: 4000 kB  Threads: 13   files: 10
+library: addfc05c8b3fbed5
+server: VmHWM: 4008 kB  VmRSS: 4008 kB  Threads: 13   files: 10
 pass 1
-normal: 64 connections x 200000: 12800000 answered right, 0 not, 18.1 s, 707446 per second
-server: VmHWM: 36720 kB  VmRSS: 25604 kB  Threads: 13   files: 10
-abuse: 64 connections x 1000: 64000 answered right, 0 not, 3.0 s, 21032 per second
-server: VmHWM: 36720 kB  VmRSS: 25720 kB  Threads: 13   files: 10
-abuse: 64 connections x 1000: 64000 answered right, 0 not, 3.3 s, 19665 per second
-normal: 64 connections x 200000: 12800000 answered right, 0 not, 21.3 s, 601803 per second
-server: VmHWM: 40112 kB  VmRSS: 27292 kB  Threads: 13   files: 10
+normal: 64 connections x 200000: 12800000 answered right, 0 not, 11.2 s, 1140134 per second
+server: VmHWM: 36860 kB  VmRSS: 29524 kB  Threads: 13   files: 10
+abuse: 64 connections x 1000: 64000 answered right, 0 not, 2.9 s, 21779 per second
+server: VmHWM: 36860 kB  VmRSS: 29904 kB  Threads: 13   files: 10
+abuse: 64 connections x 1000: 64000 answered right, 0 not, 4.2 s, 15096 per second
+normal: 64 connections x 200000: 12800000 answered right, 0 not, 14.8 s, 862191 per second
+server: VmHWM: 40392 kB  VmRSS: 30404 kB  Threads: 13   files: 10
 pass 2
-normal: 64 connections x 200000: 12800000 answered right, 0 not, 18.4 s, 697275 per second
-server: VmHWM: 40112 kB  VmRSS: 25800 kB  Threads: 13   files: 10
-abuse: 64 connections x 1000: 64000 answered right, 0 not, 4.2 s, 15379 per second
-server: VmHWM: 40112 kB  VmRSS: 24360 kB  Threads: 13   files: 10
-abuse: 64 connections x 1000: 64000 answered right, 0 not, 3.4 s, 18571 per second
-normal: 64 connections x 200000: 12800000 answered right, 0 not, 27.4 s, 466569 per second
-server: VmHWM: 40212 kB  VmRSS: 25740 kB  Threads: 13   files: 10
+normal: 64 connections x 200000: 12800000 answered right, 0 not, 12.8 s, 1000819 per second
+server: VmHWM: 40392 kB  VmRSS: 29056 kB  Threads: 13   files: 10
+abuse: 64 connections x 1000: 64000 answered right, 0 not, 3.0 s, 20988 per second
+server: VmHWM: 40392 kB  VmRSS: 28304 kB  Threads: 13   files: 10
+abuse: 64 connections x 1000: 64000 answered right, 0 not, 3.3 s, 19285 per second
+normal: 64 connections x 200000: 12800000 answered right, 0 not, 15.1 s, 846195 per second
+server: VmHWM: 40392 kB  VmRSS: 28668 kB  Threads: 13   files: 10
 pass 3
-normal: 64 connections x 200000: 12800000 answered right, 0 not, 25.9 s, 494028 per second
-server: VmHWM: 40212 kB  VmRSS: 25884 kB  Threads: 13   files: 10
-abuse: 64 connections x 1000: 64000 answered right, 0 not, 3.1 s, 20779 per second
-server: VmHWM: 40212 kB  VmRSS: 24864 kB  Threads: 13   files: 10
-abuse: 64 connections x 1000: 64000 answered right, 0 not, 3.4 s, 19054 per second
-normal: 64 connections x 200000: 12800000 answered right, 0 not, 15.6 s, 822444 per second
-server: VmHWM: 40212 kB  VmRSS: 27524 kB  Threads: 13   files: 10
-server: VmHWM: 40212 kB  VmRSS: 27524 kB  Threads: 13   files: 10
+normal: 64 connections x 200000: 12800000 answered right, 0 not, 12.8 s, 1002189 per second
+server: VmHWM: 40392 kB  VmRSS: 27612 kB  Threads: 13   files: 10
+abuse: 64 connections x 1000: 64000 answered right, 0 not, 3.1 s, 20851 per second
+server: VmHWM: 40392 kB  VmRSS: 27840 kB  Threads: 13   files: 10
+abuse: 64 connections x 1000: 64000 answered right, 0 not, 3.2 s, 19900 per second
+normal: 64 connections x 200000: 12800000 answered right, 0 not, 15.2 s, 842195 per second
+server: VmHWM: 40392 kB  VmRSS: 30096 kB  Threads: 13   files: 10
+server: VmHWM: 40392 kB  VmRSS: 30096 kB  Threads: 13   files: 10
 stopped under load after 11 ms
 every answer was right, and the server logged no error

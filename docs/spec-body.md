@@ -145,11 +145,17 @@ The spec reads at most `length buf + 1` chunks with a counter that goes down
 
 ### Choices
 
-- **No chunk extensions.** `5;name=value` is `Invalid`. RFC 9112 allows
-  extensions, but almost nothing uses them, and differences in how servers
-  and proxies skip them (bare LF, quoted strings) are a known smuggling
-  path. Accepting them is possible later, with a proof.
-- **Sizes are hex digits then CRLF**: no spaces, no sign, no `0x`, and at
+- **Chunk extensions are ignored, strictly.** RFC 9112 (section 7.1.1)
+  says a recipient must ignore extensions it does not know. Differences in
+  how servers and proxies skip them (a bare LF, a bare CR, a quoted string
+  with odd bytes) are a known smuggling path, so the spec skips them only
+  this way: `;` right after the digits, then bytes that are VCHAR, SP or
+  HTAB (`ext_byte`), then CRLF; a CR not followed by LF, an LF, any other
+  control byte or obs-text is `Invalid`, and the whole line may hold at most
+  `max_size_line` (4096) bytes before its CRLF. Their names and values are
+  not parsed: nothing reads them. Until December 2026 every extension was
+  `Invalid`.
+- **Sizes are hex digits, then an optional extension, then CRLF**: no spaces, no sign, no `0x`, and at
   most 2^64 - 1 (a 17th significant digit is `Invalid`). Leading zeros are
   allowed (`000` is a last chunk).
 - **The data must be followed by CRLF.** Anything else after `n` bytes is
@@ -171,7 +177,9 @@ The spec reads at most `length buf + 1` chunks with a counter that goes down
 | `0\r\nExpires: never\r\n\r\n` | a trailer field, 21 bytes |
 | `5\r\nhello\r\n` | `Partial` |
 | `5\r\nhelloX\r\n…` | `Invalid` (no CRLF after the data) |
-| `5;a=b\r\nhello…` | `Invalid` (extension) |
+| `5;a=b\r\nhello\r\n0;last\r\n\r\n` | 5 bytes of data, 24 bytes (extensions ignored) |
+| `5;a=b\nhello…` | `Invalid` (LF in an extension) |
+| `0;a\rb\r\n\r\n` | `Invalid` (bare CR in an extension) |
 | `0\r\nBad Trailer: x\r\n\r\n` | `Invalid` |
 
 ## A whole request (done)

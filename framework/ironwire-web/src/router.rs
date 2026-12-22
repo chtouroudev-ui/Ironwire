@@ -306,6 +306,22 @@ impl Routes {
     }
 }
 
+/// Whether RFC 9110 or RFC 5789 defines the method.
+fn is_known(method: &Method) -> bool {
+    [
+        Method::GET,
+        Method::HEAD,
+        Method::POST,
+        Method::PUT,
+        Method::PATCH,
+        Method::DELETE,
+        Method::OPTIONS,
+        Method::CONNECT,
+        Method::TRACE,
+    ]
+    .contains(method)
+}
+
 impl Endpoint for Routes {
     fn call(self: Arc<Self>, mut request: Request) -> Answer {
         let error = match self.find(request.method(), request.uri().path()) {
@@ -313,6 +329,10 @@ impl Endpoint for Routes {
                 let (pattern, endpoint) = &self.routes[route];
                 request.extensions_mut().insert(pattern.clone());
                 return endpoint.clone().call(request);
+            }
+            // RFC 9110, section 9.1.
+            _ if !is_known(request.method()) && !self.methods.contains(request.method()) => {
+                AppError::new(StatusCode::NOT_IMPLEMENTED)
             }
             Dispatch::MethodNotAllowed => self.method_not_allowed(request.uri().path()),
             Dispatch::NotFound => AppError::not_found(),

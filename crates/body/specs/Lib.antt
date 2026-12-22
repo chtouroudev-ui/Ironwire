@@ -107,19 +107,36 @@ hex_value c = cond (leb c 57) (c - 48) (cond (leb c 70) (c - 55) (c - 87))
 abbrev pub max_before_hex : ℕ
 max_before_hex = 1152921504606846975
 
--- chunk-size CRLF, with no chunk extension (RFC 9112, section 7.1). `i`
--- counts the bytes read, `acc` is the size so far, `cr` says that the byte
--- before was CR. Complete(n, h): the size is n and the line is h bytes.
-abbrev pub size_from : ℕ → ℕ → Bool → List ℕ → Size
-size_from _ _ _ [] = Size.Partial
-size_from i acc cr (c ∷ rest) =
+-- A byte that a chunk extension may hold: VCHAR, SP or HTAB. No CR or LF
+-- (a CR only ends the line, and must be followed by LF), no other control
+-- byte, no obs-text.
+abbrev pub ext_byte : ℕ → Bool
+ext_byte c = (leb 32 c && leb c 126) || eqb c 9
+
+-- The longest chunk-size line, extensions included, before its CRLF.
+abbrev pub max_size_line : ℕ
+max_size_line = 4096
+
+-- chunk-size [ chunk-ext ] CRLF (RFC 9112, section 7.1). An extension
+-- starts with ";" right after the digits and is ignored (section 7.1.1):
+-- its bytes are only checked to be `ext_byte`s, at most `max_size_line`
+-- in the line. `i` counts the bytes read, `acc` is the size so far, `cr`
+-- says that the byte before was CR, `ext` that an extension has started.
+-- Complete(n, h): the size is n and the line is h bytes.
+abbrev pub size_from : ℕ → ℕ → Bool → Bool → List ℕ → Size
+size_from _ _ _ _ [] = Size.Partial
+size_from i acc cr ext (c ∷ rest) =
   cond cr (cond (eqb c 10) (Size.Complete acc (suc i)) Size.Invalid)
-    (cond (is_hex c && leb acc max_before_hex)
-      (size_from (suc i) (acc * 16 + hex_value c) false rest)
-      (cond (eqb c 13 && ltb 0 i) (size_from (suc i) acc true rest) Size.Invalid))
+    (cond ext
+      (cond (eqb c 13) (size_from (suc i) acc true true rest)
+        (cond (ext_byte c && ltb i max_size_line) (size_from (suc i) acc false true rest) Size.Invalid))
+      (cond (is_hex c && leb acc max_before_hex)
+        (size_from (suc i) (acc * 16 + hex_value c) false false rest)
+        (cond (eqb c 13 && ltb 0 i) (size_from (suc i) acc true false rest)
+          (cond (eqb c 59 && ltb 0 i) (size_from (suc i) acc false true rest) Size.Invalid))))
 
 abbrev pub chunk_size : List ℕ → Size
-chunk_size buf = size_from 0 0 false buf
+chunk_size buf = size_from 0 0 false false buf
 
 -- chunked-body = *chunk last-chunk trailer-section CRLF (RFC 9112, section
 -- 7.1). `left` bounds the number of chunks (each takes at least one byte),

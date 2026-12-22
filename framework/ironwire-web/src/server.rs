@@ -178,7 +178,9 @@ fn request_id(sent: Option<&HeaderValue>) -> RequestId {
 pub(crate) fn settle(mut response: Response, context: Option<&Context>) -> Response {
     let Some(Raised(error)) = response.extensions_mut().remove() else { return response };
     let status = error.status();
-    if status.is_server_error() {
+    // These two are about what the client sent, and should not wake anyone.
+    let is_ours = ![StatusCode::NOT_IMPLEMENTED, StatusCode::HTTP_VERSION_NOT_SUPPORTED].contains(&status);
+    if status.is_server_error() && is_ours {
         tracing::error!(status = status.as_u16(), cause = error.causes(), "a request failed");
     } else if error.cause().is_some() {
         tracing::info!(status = status.as_u16(), cause = error.causes(), "a request was refused");

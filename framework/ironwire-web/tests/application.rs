@@ -249,6 +249,11 @@ async fn routes() {
     let response = client.get("/odd").send().await;
     assert_eq!((response.status().as_u16(), response.header("allow")), (405, "BREW"));
 
+    // The path does not matter for a method that nothing here knows.
+    for path in ["/items/7", "/none"] {
+        assert_eq!(client.request("STEEP", path).send().await.status(), 501);
+    }
+
     let response = client.request("HEAD", "/items").send().await;
     assert_eq!((response.status().as_u16(), response.header("content-length")), (200, "4"));
     assert_eq!(client.request("HEAD", "/odd").send().await.status(), 405);

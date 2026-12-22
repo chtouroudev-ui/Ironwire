@@ -114,7 +114,10 @@ async fn requests_that_are_refused() {
         (format!("GET /hello HTTP/1.1\r\n{host}Name : a\r\n\r\n"), 400),
         (format!("GET /hello HTTP/1.1\r\n{host}Name: a\0b\r\n\r\n"), 400),
         ("GET  /hello HTTP/1.1\r\n\r\n".to_string(), 400),
-        ("GET /hello HTTP/2.0\r\n\r\n".to_string(), 400),
+        ("GET /hello HTTP/2.0\r\n\r\n".to_string(), 505),
+        ("GET /hello HTTP/1.2\r\n\r\n".to_string(), 400),
+        ("GET /hello HTTP/x.0\r\n\r\n".to_string(), 400),
+        (format!("\r\n\r\nGET /hello HTTP/1.1\r\n{host}\r\n"), 400),
         ("\u{16}\u{3}\u{1}\u{2}".to_string(), 400),
         (format!("GET /{} HTTP/1.1\r\n{host}\r\n", "a".repeat(9_000)), 414),
         (format!("GET /hello HTTP/1.1\r\n{host}A: {}\r\n\r\n", "a".repeat(17_000)), 431),
@@ -131,7 +134,8 @@ async fn requests_that_are_refused() {
         ("5\r\nhelloX\r\n0\r\n\r\n".to_string(), 400),
         ("x\r\n".to_string(), 400),
         ("-1\r\n".to_string(), 400),
-        ("0".repeat(100), 400),
+        ("5;a\nb\r\nhello\r\n".to_string(), 400),
+        ("0".repeat(17_000), 400),
         ("0\r\nbad trailer\r\n\r\n".to_string(), 400),
         (format!("0\r\nA: {}", "a".repeat(17_000)), 400),
         (format!("0\r\n{}\r\n", "A: b\r\n".repeat(101)), 400),
@@ -152,6 +156,31 @@ async fn requests_that_are_refused() {
     for cut in ["", "GET", "GET /hello HTTP/1.1\r\nHost: a\r\n", &chunked("5\r\nhel"), &chunked("0\r\n")] {
         assert_eq!(answers(&client, cut).await, []);
     }
+}
+
+#[tokio::test]
+async fn chunk_extensions_have_a_limit() {
+    let client = client();
+    let head = "POST /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n";
+    let good = format!("{head}5;x=y\r\nhello\r\n0010;q=\"a b\"\r\n0123456789abcdef\r\n0;z\r\n\r\n");
+    assert_eq!(answers(&client, good).await, ok(&["hello0123456789abcdef"]));
+    // 1,000 bytes that are not needed, and one of data, 16 times.
+    let chunk = format!("1;{}\r\na\r\n", "x".repeat(999));
+    let most = format!("{head}{}", chunk.repeat(16));
+    assert_eq!(answers(&client, format!("{most}0\r\n\r\n")).await, ok(&["a".repeat(16).as_str()]));
+    for more in [chunk.clone(), format!("0;{}\r\n\r\n", "x".repeat(999)), format!("{}1\r\na\r\n", "0".repeat(1000))] {
+        let answer = answers(&client, format!("{most}{more}")).await;
+        assert_eq!((answer.len(), answer[0].0), (1, 400));
+    }
+    // Without an end, the server does not read on for ever.
+    let mut stream = client.connect();
+    let _ = stream.write_all(format!("{head}{}", chunk.repeat(100)).as_bytes()).await;
+    let mut answer = Vec::new();
+    stream.read_to_end(&mut answer).await.unwrap();
+    assert_eq!(responses(&answer)[0].status(), 400);
+    // One line that never ends.
+    let answer = answers(&client, format!("{head}1;{}", "x".repeat(20_000))).await;
+    assert_eq!((answer.len(), answer[0].0), (1, 400));
 }
 
 #[tokio::test]

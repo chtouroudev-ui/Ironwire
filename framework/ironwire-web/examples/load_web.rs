@@ -272,7 +272,7 @@ async fn abuse(address: &str, seed: u64, rounds: usize) -> io::Result<usize> {
                 let count = random.below(5);
                 let mut wanted: Vec<_> = (0..count).map(|_| request(&mut random, &mut bytes)).collect();
                 bytes.extend_from_slice(b"GET / HTTP/3.0\r\n\r\nGET / HTTP/1.1\r\nHost: a\r\n\r\n");
-                wanted.push(problem(400));
+                wanted.push(problem(505));
                 (bytes, wanted, usize::MAX)
             }
             _ => {

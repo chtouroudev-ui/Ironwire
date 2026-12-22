@@ -167,14 +167,50 @@ fn respond(out: &mut Vec<u8>, r: Response, close: bool, keep: bool) {
     write(out, &r, close, keep);
 }
 
+/// Whether the request line in `buf` ends with a well-formed version of
+/// another major version than 1, such as `HTTP/2.0` (RFC 9110, section
+/// 15.6.6: 505).
+fn other_major(buf: &[u8]) -> bool {
+    let mut end = 0;
+    while end + 1 < buf.len() && !(buf[end] == b'\r' && buf[end + 1] == b'\n') {
+        end += 1;
+    }
+    if end + 1 >= buf.len() || end < 8 {
+        return false;
+    }
+    let v = &buf[end - 8..end];
+    &v[..5] == b"HTTP/" && v[5] >= b'0' && v[5] <= b'9' && v[5] != b'1' && v[6] == b'.' && v[7] >= b'0' && v[7] <= b'9'
+}
+
+/// Whether some route of `routes` (one `METHOD /pattern` per line) has
+/// `method`.
+fn implemented(routes: &[u8], method: &[u8]) -> bool {
+    let mut start = 0;
+    while start < routes.len() {
+        let mut end = start;
+        while end < routes.len() && routes[end] != b'\n' {
+            end += 1;
+        }
+        let line = &routes[start..end];
+        if line.len() > method.len() && &line[..method.len()] == method && line[method.len()] == b' ' {
+            return true;
+        }
+        start = end + 1;
+    }
+    false
+}
+
 /// The answer to a request that cannot be read, and its status: 414 when
 /// the request line is longer than `request_line::MAX_LINE` (RFC 9112,
-/// section 3: a target longer than the server wishes to parse), 400
-/// otherwise.
+/// section 3: a target longer than the server wishes to parse), 505 for
+/// another major version of HTTP, 400 otherwise.
 pub fn refusal(buf: &[u8]) -> (u16, Response) {
     match parse_request(buf) {
         Request::Invalid(RequestError::BadHead(HeadError::BadLine(Reason::TooLong))) => {
             (414, Response::new(414, b"URI Too Long", b"text/plain", b"request line too long\n"))
+        }
+        Request::Invalid(RequestError::BadHead(HeadError::BadLine(Reason::BadVersion))) if other_major(buf) => {
+            (505, Response::new(505, b"HTTP Version Not Supported", b"text/plain", b"only HTTP/1.0 and HTTP/1.1\n"))
         }
         _ => (400, Response::bad_request(b"bad request\n")), // catch-all: every other refusal
     }
@@ -386,6 +422,11 @@ fn answer_request(out: &mut Vec<u8>, index: &[usize], buf: &[u8], e: usize, kind
             let req = ironwire::Request { route, pattern: &ROUTES[s..s + v], method, path, query, body };
             send(out, app::handle(&req), close, keep, allow);
         }
+        // RFC 9110, section 9.1: 501 for a method that no route has;
+        // looked up only here, off the path of found routes.
+        Dispatch::MethodNotAllowed | Dispatch::NotFound if !implemented(ROUTES, method) => {
+            send(out, Response::new(501, b"Not Implemented", b"text/plain", b"method not implemented\n"), close, keep, allow)
+        }
         Dispatch::MethodNotAllowed => send(out, Response::method_not_allowed(), close, keep, allow),
         Dispatch::NotFound => send(out, Response::not_found(), close, keep, allow),
     }
@@ -429,6 +470,21 @@ fn finish(stream: &mut TcpStream, out: &[u8]) {
 /// What the buffer holds, for the connection machine: a complete request
 /// (whether it asks to close, and the `keep-alive` flag), part of one, or
 /// one that cannot be read.
+/// Drops one empty line (CRLF) before a request, as RFC 9112, section 2.2
+/// asks a server to; gives the new number of bytes. Only one, so that a
+/// client cannot hold a connection with empty lines alone.
+pub fn skip_empty_line(buf: &mut [u8], filled: usize) -> usize {
+    if filled < 2 || buf[0] != b'\r' || buf[1] != b'\n' {
+        return filled;
+    }
+    let mut i = 0;
+    while i + 2 < filled {
+        buf[i] = buf[i + 2];
+        i += 1;
+    }
+    filled - 2
+}
+
 fn see(buf: &[u8], filled: usize) -> (Event, bool) {
     match parse_request(&buf[..filled]) {
         Request::Complete(_, _, end) => {
@@ -628,13 +684,21 @@ fn serve(mut stream: TcpStream, mut log: Logger, shared: &Shared) {
     let index = compile(ROUTES);
     let mut phase = Phase::Open;
     let mut n = 0;
+    // No byte of the next request has been looked at yet.
+    let mut fresh = true;
     loop {
         let stopping = shared.stopping();
+        if fresh {
+            let before = filled;
+            filled = skip_empty_line(&mut buf, filled);
+            fresh = before < 2;
+        }
         let (seen, keep) = see(&buf, filled);
         match step(&mut phase, &mut n, closing_if(seen, stopping)) {
             Action::Answer(close) => {
                 out.clear();
                 filled = answer_one(&mut out, &index, &mut buf, filled, close, keep, &mut log, shared);
+                fresh = true;
                 log.flush();
                 if close {
                     finish(&mut stream, &out);

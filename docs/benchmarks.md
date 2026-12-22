@@ -461,6 +461,38 @@ After the change, the load test (0 wrong, about 950k to 990k req/s in
 threads mode and 717k to 759k in epoll mode) and 300,000 fuzz cases per mode
 (0 failures) pass as before.
 
+### Follow-up: every MUST met
+
+A second change closed the remaining gaps that could be closed cleanly:
+
+- **Chunk extensions** (RFC 9112, section 7.1.1, MUST) are now skipped by
+  the proven `body::chunk_size`, strictly: `;` right after the digits, then
+  only VCHAR, SP or HTAB up to CRLF, at most 4,096 bytes in the line. A
+  bare CR or LF in an extension is still `Invalid`, since that is how
+  extensions are used to smuggle requests. The spec and its proofs changed
+  with the code, with no admitted proof; `proofs/NoSmuggling.antt` did not
+  need to change. Two planted bugs were rejected by the checker: letting LF
+  into an extension, and dropping the 4,096-byte limit.
+- **An empty line before a request** (section 2.2, SHOULD) is skipped by
+  the server, one per request.
+- **501** for a method that no route has (RFC 9110, section 9.1, SHOULD),
+  looked up only when no route matched, so found routes pay nothing; **505**
+  for `HTTP/2.0` and other major versions (section 15.6.6, MAY).
+
+Four cases were added (an empty line between pipelined requests, two empty
+lines, a bare LF in an extension, a 5,000-byte extension). In both modes
+40 of 42 cases are met now, and every MUST:
+
+| Level | Section | Case | Why not |
+|---|---|---|---|
+| SHOULD | 9110 2.5 | HTTP/1.2 is answered as HTTP/1.1 | the proven request-line parser knows only 1.0 and 1.1; changing that is a change of its spec |
+| MAY | 9110 8.6 | a list of the same `Content-Length` is accepted | refused, like every other repeated length, on purpose (`proofs/NoSmuggling.antt` counts fields) |
+
+The load generator's abusive clients now send a bare LF in a chunk
+extension instead of a valid extension. The Rust tests of `framework/`
+pass with the new library (one assertion changed: `5;x=y` is now a size
+line of 5).
+
 ## 2026-12-22, `ironwire-web`
 
 `framework/ironwire-web` is a web framework in Rust (Tokio, `http`, `serde`)
@@ -479,16 +511,16 @@ httparse, and checks the status and the whole body of each.
 | keep-alive: groups of 1 to 16 pipelined requests, sized and chunked bodies up to 200 KB, 400, 404 and 405 among them | 76,800,000 requests | 0 |
 | abusive: random bytes, two body lengths, bad chunks, heads and bodies over the limits, cut requests, byte by byte, a bad request after good ones, hanging up on the answers | 384,000 connections | 0 |
 
-Memory was 4 MB at the start, 40 MB at the highest and 24 to 28 MB between
+Memory was 4 MB at the start, 40 MB at the highest and 28 to 30 MB between
 passes, with no growth from pass to pass. A stop under load took 11 ms, and the
 server logged no error.
 
 `scripts/conform-web.sh` runs the cases and the fuzzer of the experimental
-server against this one. 33 of the 38 cases are met, one more than there (an empty
-line before a request is skipped); the others are the same, chunk extensions among
-them, since the same parsers decide. 500,000 mutated requests (100,000 with
-the default seed, 400,000 with seed 7) gave no failure, and no head was
-accepted that httparse refuses.
+server against this one. The result is the same, 40 of 42 cases and every MUST,
+since the same parsers decide. 400,000 mutated requests gave no failure, and no
+head was accepted that httparse refuses. Extensions and leading zeros of chunk
+sizes are limited to 16 KiB per body, so that a client cannot send them for
+ever with hardly any data.
 
 ### Speed and memory next to `server/`
 
@@ -498,14 +530,14 @@ requests, every answer checked, 0 wrong. Medians:
 
 | Server | Connections | Requests/s | p50 | p99 | CPU per request | Memory at most |
 |---|---|---|---|---|---|---|
-| `server/`, a thread per connection | 64 | 924,874 | 65.7 us | 132.6 us | 6.8 us | 7 MB |
-| `server/`, epoll, 4 workers | 64 | 716,412 | 71.3 us | 193.3 us | 5.5 us | 8 MB |
-| `server/`, epoll, 12 workers | 64 | 895,085 | 36.4 us | 652.0 us | 7.1 us | 14 MB |
-| **`ironwire-web`**, 12 workers | 64 | **497,937** | 108.8 us | 438.2 us | 11.2 us | 12 MB |
-| `server/`, a thread per connection | 512 | 721,878 | 518.1 us | 1,180.2 us | 8.7 us | 53 MB |
-| `server/`, epoll, 4 workers | 512 | 647,047 | 767.3 us | 1,367.4 us | 6.1 us | 43 MB |
-| `server/`, epoll, 12 workers | 512 | 976,168 | 11.6 us | 6,828.4 us | 6.6 us | 51 MB |
-| **`ironwire-web`**, 12 workers | 512 | **594,575** | 729.6 us | 2,237.8 us | 12.7 us | 20 MB |
+| `server/`, a thread per connection | 64 | 921,718 | 65.9 us | 131.8 us | 6.8 us | 7 MB |
+| `server/`, epoll, 4 workers | 64 | 716,234 | 70.6 us | 195.3 us | 5.5 us | 8 MB |
+| `server/`, epoll, 12 workers | 64 | 920,396 | 24.7 us | 759.5 us | 7.0 us | 14 MB |
+| **`ironwire-web`**, 12 workers | 64 | **499,220** | 107.5 us | 440.9 us | 11.0 us | 13 MB |
+| `server/`, a thread per connection | 512 | 730,639 | 459.8 us | 1,121.1 us | 8.6 us | 55 MB |
+| `server/`, epoll, 4 workers | 512 | 645,980 | 774.8 us | 1,464.8 us | 6.1 us | 45 MB |
+| `server/`, epoll, 12 workers | 512 | 941,665 | 12.3 us | 4,937.2 us | 6.8 us | 50 MB |
+| **`ironwire-web`**, 12 workers | 512 | **598,412** | 754.2 us | 2,200.2 us | 12.6 us | 21 MB |
 
 So the framework answers about half to nine tenths as many requests as the
 experimental server, for about twice the processor time. That pays

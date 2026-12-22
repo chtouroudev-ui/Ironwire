@@ -18,10 +18,7 @@
 //! the deviations stay visible.
 
 /// MUST cases not met on purpose, with the reason; see `docs/trust.md`.
-const KNOWN: &[(&str, &str)] = &[(
-    "unknown chunk extensions are ignored",
-    "crates/body refuses every chunk extension (milestone 3), a stricter choice than the RFC's",
-)];
+const KNOWN: &[(&str, &str)] = &[];
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -81,6 +78,8 @@ const CASES: &[Case] = &[
     case("a chunked body", "9112 7.1", "MUST", b"POST /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n", &[200], Some(b"abcde"), Some(false)),
     case("chunk sizes in upper-case hex", "9112 7.1", "MUST", b"POST /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\nA\r\n0123456789\r\n0\r\n\r\n", &[200], Some(b"0123456789"), None),
     case("unknown chunk extensions are ignored", "9112 7.1.1", "MUST", b"POST /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n3;x=y\r\nabc\r\n0\r\n\r\n", &[200], Some(b"abc"), None),
+    case("a bare LF in a chunk extension is refused", "9112 7.1.1", "MUST", b"POST /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n3;x\ny\r\nabc\r\n0\r\n\r\n", &[400], None, Some(true)),
+    case("a chunk-size line over 4 KiB is refused", "9112 7.1.1", "MAY", LONG_EXTENSION, &[400], None, Some(true)),
     case("trailer fields are accepted", "9112 7.1.2", "MAY", b"POST /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\nX-T: 1\r\n\r\n", &[200], Some(b"abc"), None),
     case("an invalid chunk size gets 400", "9112 7.1", "MUST", b"POST /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nabc\r\n0\r\n\r\n", &[400], None, Some(true)),
     case("HTTP/1.1 stays open by default", "9112 9.3", "MUST", b"GET /health HTTP/1.1\r\nHost: a\r\n\r\n", &[200], None, Some(false)),
@@ -99,7 +98,9 @@ const CASES: &[Case] = &[
         closed: Some(false),
         head: true,
     },
-    case("a method no route has gets 405", "9110 15.5.6", "MUST", b"DELETE /health HTTP/1.1\r\nHost: a\r\n\r\n", &[405], None, Some(false)),
+    case("a method this path has not gets 405", "9110 15.5.6", "MUST", b"POST /health HTTP/1.1\r\nHost: a\r\nContent-Length: 0\r\n\r\n", &[405], None, Some(false)),
+    case("only one empty line before a request is ignored", "9112 2.2", "MAY", b"\r\n\r\nGET /health HTTP/1.1\r\nHost: a\r\n\r\n", &[400], None, Some(true)),
+    case("an empty line between pipelined requests is ignored", "9112 2.2", "SHOULD", b"GET /health HTTP/1.1\r\nHost: a\r\n\r\n\r\nGET /health HTTP/1.1\r\nHost: a\r\n\r\n", &[200, 200], None, Some(false)),
     case("an unknown method gets 501", "9110 9.1", "SHOULD", b"BREW /health HTTP/1.1\r\nHost: a\r\n\r\n", &[501], None, None),
 ];
 
@@ -109,6 +110,28 @@ const LONG_TARGET: &[u8] = {
     const PRE: &[u8] = b"GET /";
     const POST: &[u8] = b" HTTP/1.1\r\nHost: a\r\n\r\n";
     const LEN: usize = PRE.len() + 9000 + POST.len();
+    const T: [u8; LEN] = {
+        let mut t = [b'a'; LEN];
+        let mut i = 0;
+        while i < PRE.len() {
+            t[i] = PRE[i];
+            i += 1;
+        }
+        let mut j = 0;
+        while j < POST.len() {
+            t[LEN - POST.len() + j] = POST[j];
+            j += 1;
+        }
+        t
+    };
+    &T
+};
+
+/// A chunked body whose first size line carries a 5,000-byte extension.
+const LONG_EXTENSION: &[u8] = {
+    const PRE: &[u8] = b"POST /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n3;x=";
+    const POST: &[u8] = b"\r\nabc\r\n0\r\n\r\n";
+    const LEN: usize = PRE.len() + 5000 + POST.len();
     const T: [u8; LEN] = {
         let mut t = [b'a'; LEN];
         let mut i = 0;
