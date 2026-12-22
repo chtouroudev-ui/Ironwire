@@ -105,8 +105,8 @@ code (no header injection, lengths that read back as written), the
 `Connection` rule of RFC 9112 is proven, and the demo application
 (`server/src/app.rt`) uses only `Request` and `Response` from
 `crates/ironwire`. Phases 8 to 12 take Ironwire toward a usable backend
-framework: JSON, a sturdy server, a database, sign-in and deployment, with
-the proven HTTP core called from Rust. See [ROADMAP.md](ROADMAP.md).
+framework: JSON, a sturdy server, PostgreSQL, sign-in and deployment. See
+[ROADMAP.md](ROADMAP.md).
 
 ## Repository layout
 
