@@ -63,10 +63,57 @@ pub enum Route {
     NoMatch,
 }
 
+/// How the segment at the start of a pattern compares with the one at the
+/// start of a path.
+#[derive(Copy, Clone, Drop)]
+pub enum Seg {
+    /// They are equal, and this many bytes long.
+    Same(usize),
+    /// They differ.
+    Differ,
+}
+
+/// Compares the segment at the start of `p` (the bytes before its first
+/// `/`, or all of them) with the one at the start of `q`, in one pass that
+/// stops at the first byte that differs.
+#[total]
+pub fn seg_eq(p: &[u8], q: &[u8]) -> Seg
+    ensures { result ≡ specs.seg_eq p.now q.now }
+    ensures in_bounds { (k : ℕ) → result ≡ types.Seg.Same k → (k ≤ length p.now) × (k ≤ length q.now) }
+{
+    let mut i = 0;
+    for &b in p {
+        if b == b'/' {
+            if i == q.len() {
+                return Seg::Same(i);
+            }
+            if q[i] == b'/' {
+                return Seg::Same(i);
+            }
+            return Seg::Differ;
+        }
+        if i == q.len() {
+            return Seg::Differ;
+        }
+        if q[i] != b {
+            return Seg::Differ;
+        }
+        i += 1;
+    }
+    if i == q.len() {
+        return Seg::Same(i);
+    }
+    if q[i] == b'/' {
+        return Seg::Same(i);
+    }
+    Seg::Differ
+}
+
 /// Matches `path` against `pattern`, such as `/users/:id/posts`, one
 /// segment at a time. A pattern segment that starts with `:` is a
 /// parameter and matches any segment of the path that is not empty; any
-/// other segment has to be equal, byte for byte. Both start with `/`.
+/// other segment has to be equal, byte for byte, compared in one pass by
+/// `seg_eq`. Both start with `/`.
 #[total]
 pub fn match_route(pattern: &[u8], path: &[u8]) -> Route
     ensures { result ≡ specs.match_route pattern.now path.now }
@@ -90,18 +137,26 @@ pub fn match_route(pattern: &[u8], path: &[u8]) -> Route
         }
         let p1 = &p[1..];
         let q1 = &q[1..];
-        let ps = seg_len(p1);
-        let qs = seg_len(q1);
         if starts_with(p1, b':') {
+            let qs = seg_len(q1);
             if qs == 0 {
                 return Route::NoMatch;
             }
             n += 1;
-        } else if !same(&p1[..ps], &q1[..qs]) {
-            return Route::NoMatch;
+            i += 1 + seg_len(p1);
+            j += 1 + qs;
+            left -= 1;
+            continue;
         }
-        i += 1 + ps;
-        j += 1 + qs;
+        match seg_eq(p1, q1) {
+            Seg::Same(k) => {
+                i += 1 + k;
+                j += 1 + k;
+            }
+            Seg::Differ => {
+                return Route::NoMatch;
+            }
+        }
         left -= 1;
     }
     Route::NoMatch

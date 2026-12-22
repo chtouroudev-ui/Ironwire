@@ -1,0 +1,147 @@
+-- Why comparing a segment in one pass (`seg_eq`, as the code does) says
+-- the same as the spec's `same` on the two segments that `seg_len` cuts,
+-- and so why `walk_eq` gives the same answer as `walk`.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, drop, eqb, false, length, take, true, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌∷◌, ◌≡◌, refl
+from Rattle.router.specs use match_route, same, seg_end, seg_eq, seg_go, seg_len, starts_with, walk, walk_eq
+from Rattle.router.types use Route, Seg
+
+-- The path's segment ends where the pattern's did.
+end-same : (r : List ℕ) (i k : ℕ) → seg_end r i ≡ Seg.Same k → (seg_len r ≡ 0) × (k ≡ i)
+end-same [] i k h = (refl, grind h)
+end-same (d ∷ ds) i k h = step (eqb d 47) refl
+  where
+    z : eqb (length (d ∷ ds)) 0 ≡ false
+    z = grind
+    step : (b : Bool) → eqb d 47 ≡ b → (seg_len (d ∷ ds) ≡ 0) × (k ≡ i)
+    step true e = (rw e refl, grind (rw (z, e) at h))
+    step false e = absurd (cc (rw (z, e) at h))
+
+-- It does not.
+end-differ : (r : List ℕ) (i : ℕ) → seg_end r i ≡ Seg.Differ → same [] (take (seg_len r) r) ≡ false
+end-differ [] i h = absurd (cc h)
+end-differ (d ∷ ds) i h = step (eqb d 47) refl
+  where
+    z : eqb (length (d ∷ ds)) 0 ≡ false
+    z = grind
+    step : (b : Bool) → eqb d 47 ≡ b → same [] (take (seg_len (d ∷ ds)) (d ∷ ds)) ≡ false
+    step true e = absurd (cc (rw (z, e) at h))
+    step false e = rw e (grind)
+
+eqb-sym : (a b : ℕ) → eqb a b ≡ true → eqb b a ≡ true
+eqb-sym a b h = grind h
+
+-- When the comparison says `Same k`, the two segments are equal, as long,
+-- and `k` past `i`.
+pub seg-same : (p r : List ℕ) (i k : ℕ) → seg_go p r i ≡ Seg.Same k
+  → (same (take (seg_len p) p) (take (seg_len r) r) ≡ true) × (seg_len r ≡ seg_len p) × (k ≡ i + seg_len p)
+seg-same [] r i k h =
+  let e = end-same r i k h in
+  (rw e.0 refl, rw e.0 refl, rw e.1 omega)
+seg-same (c ∷ cs) r i k h = step (eqb c 47) refl (λ s j hh. seg-same cs s j k hh)
+  where
+    IH : Type 0
+    IH = (s : List ℕ) (j : ℕ) → seg_go cs s j ≡ Seg.Same k
+      → (same (take (seg_len cs) cs) (take (seg_len s) s) ≡ true) × (seg_len s ≡ seg_len cs) × (k ≡ j + seg_len cs)
+    step : (b : Bool) → eqb c 47 ≡ b → IH
+      → (same (take (seg_len (c ∷ cs)) (c ∷ cs)) (take (seg_len r) r) ≡ true) × (seg_len r ≡ seg_len (c ∷ cs)) × (k ≡ i + seg_len (c ∷ cs))
+    step true e ih =
+      let f = end-same r i k (rw e at h) in
+      (rw (e, f.0) refl, rw (e, f.0) refl, rw (e, f.1) omega)
+    step false e ih = on-r r refl
+      where
+        on-r : (s : List ℕ) → r ≡ s
+          → (same (take (seg_len (c ∷ cs)) (c ∷ cs)) (take (seg_len r) r) ≡ true) × (seg_len r ≡ seg_len (c ∷ cs)) × (k ≡ i + seg_len (c ∷ cs))
+        on-r [] er = absurd (cc (rw (er, e) at h))
+        on-r (d ∷ ds) er = same-byte (eqb d c) refl
+          where
+            z : eqb (suc (length ds)) 0 ≡ false
+            z = grind
+            same-byte : (b : Bool) → eqb d c ≡ b
+              → (same (take (seg_len (c ∷ cs)) (c ∷ cs)) (take (seg_len r) r) ≡ true) × (seg_len r ≡ seg_len (c ∷ cs)) × (k ≡ i + seg_len (c ∷ cs))
+            same-byte false e2 = absurd (cc (rw (er, e, z, e2) at h))
+            same-byte true e2 =
+              let ih2 = ih ds (suc i) (rw (er, e, z, e2) at h) in
+              let d47 : eqb d 47 ≡ false = grind (e, e2) in
+              (rw (er, e, d47, e2) (grind (ih2.0, ih2.1)), rw (er, e, d47, ih2.1) refl, rw e (omega ih2.2))
+
+-- When it says `Differ`, they are not equal.
+pub seg-differ : (p r : List ℕ) (i : ℕ) → seg_go p r i ≡ Seg.Differ
+  → same (take (seg_len p) p) (take (seg_len r) r) ≡ false
+seg-differ [] r i h = end-differ r i h
+seg-differ (c ∷ cs) r i h = step (eqb c 47) refl (λ s j hh. seg-differ cs s j hh)
+  where
+    IH : Type 0
+    IH = (s : List ℕ) (j : ℕ) → seg_go cs s j ≡ Seg.Differ → same (take (seg_len cs) cs) (take (seg_len s) s) ≡ false
+    step : (b : Bool) → eqb c 47 ≡ b → IH → same (take (seg_len (c ∷ cs)) (c ∷ cs)) (take (seg_len r) r) ≡ false
+    step true e ih = rw e (end-differ r i (rw e at h))
+    step false e ih = on-r r refl
+      where
+        on-r : (s : List ℕ) → r ≡ s → same (take (seg_len (c ∷ cs)) (c ∷ cs)) (take (seg_len r) r) ≡ false
+        on-r [] er = rw (er, e) (grind)
+        on-r (d ∷ ds) er = byte (eqb d c) refl
+          where
+            z : eqb (suc (length ds)) 0 ≡ false
+            z = grind
+            byte : (b : Bool) → eqb d c ≡ b → same (take (seg_len (c ∷ cs)) (c ∷ cs)) (take (seg_len r) r) ≡ false
+            byte false e2 = slash (eqb d 47) refl
+              where
+                slash : (b : Bool) → eqb d 47 ≡ b → same (take (seg_len (c ∷ cs)) (c ∷ cs)) (take (seg_len r) r) ≡ false
+                slash true e3 = rw (er, e, e3) (grind)
+                slash false e3 = rw (er, e, e3) (grind e2)
+            byte true e2 =
+              let ih2 = ih ds (suc i) (rw (er, e, z, e2) at h) in
+              let d47 : eqb d 47 ≡ false = grind (e, e2) in
+              rw (er, e, d47) (grind (ih2, e2))
+
+-- One literal segment: comparing in one pass, then going on by its length,
+-- gives what the spec gives.
+lit : (l n : ℕ) (p q : List ℕ) → ((m : ℕ) (p2 q2 : List ℕ) → walk_eq l m p2 q2 ≡ walk l m p2 q2)
+  → elim (seg_eq (drop 1 p) (drop 1 q)) [
+      | Seg.Same k ↦ walk_eq l n (drop (1 + k) p) (drop (1 + k) q)
+      | Seg.Differ ↦ Route.NoMatch ]
+    ≡ cond (same (take (seg_len (drop 1 p)) (drop 1 p)) (take (seg_len (drop 1 q)) (drop 1 q)))
+        (walk l n (drop (1 + seg_len (drop 1 p)) p) (drop (1 + seg_len (drop 1 q)) q))
+        Route.NoMatch
+lit l n p q ih = step (seg_eq (drop 1 p) (drop 1 q)) refl
+  where
+    step : (s : Seg) → seg_eq (drop 1 p) (drop 1 q) ≡ s
+      → elim (seg_eq (drop 1 p) (drop 1 q)) [
+          | Seg.Same k ↦ walk_eq l n (drop (1 + k) p) (drop (1 + k) q)
+          | Seg.Differ ↦ Route.NoMatch ]
+        ≡ cond (same (take (seg_len (drop 1 p)) (drop 1 p)) (take (seg_len (drop 1 q)) (drop 1 q)))
+            (walk l n (drop (1 + seg_len (drop 1 p)) p) (drop (1 + seg_len (drop 1 q)) q))
+            Route.NoMatch
+    step (Seg.Same k) e =
+      let f = seg-same (drop 1 p) (drop 1 q) 0 k e in
+      let a : k ≡ seg_len (drop 1 p) = omega f.2 in
+      rw (e, f.0, f.1, a) (ih n (drop (1 + seg_len (drop 1 p)) p) (drop (1 + seg_len (drop 1 p)) q))
+    step Seg.Differ e = rw (e, seg-differ (drop 1 p) (drop 1 q) 0 e) refl
+
+-- So `walk_eq` is `walk`.
+pub walk-eq : (left n : ℕ) (p q : List ℕ) → walk_eq left n p q ≡ walk left n p q
+walk-eq zero n p q = refl
+walk-eq (suc l) n p q =
+  rw (walk-eq l (suc n) (drop (1 + seg_len (drop 1 p)) p) (drop (1 + seg_len (drop 1 q)) q),
+      lit l n p q (walk-eq l)) refl
+
+pub walk-eq-top : (p q : List ℕ) → walk_eq (suc (length p)) 0 p q ≡ match_route p q
+walk-eq-top p q = walk-eq (suc (length p)) 0 p q
+
+-- With at least one turn left, `walk_eq` reads one segment.
+pub walk-eq-unfold : (left n : ℕ) (p q : List ℕ) → 0 < left
+  → walk_eq left n p q ≡ cond (eqb (length p) 0) (cond (eqb (length q) 0) (Route.Match n) Route.NoMatch)
+      (cond (starts_with p 47 && starts_with q 47)
+        (cond (starts_with (drop 1 p) 58)
+          (cond (eqb (seg_len (drop 1 q)) 0) Route.NoMatch
+            (walk_eq (left - 1) (suc n) (drop (1 + seg_len (drop 1 p)) p) (drop (1 + seg_len (drop 1 q)) q)))
+          (elim (seg_eq (drop 1 p) (drop 1 q)) [
+            | Seg.Same k ↦ walk_eq (left - 1) n (drop (1 + k) p) (drop (1 + k) q)
+            | Seg.Differ ↦ Route.NoMatch ]))
+        Route.NoMatch)
+walk-eq-unfold zero n p q h = absurd (omega h)
+walk-eq-unfold (suc l) n p q h =
+  let a : suc l - 1 ≡ l = omega in
+  rw a refl

@@ -150,7 +150,14 @@ proven total, equal to the spec, and in bounds.
 
 `dispatch` is about 15 times slower than matchit, the router of axum, on a
 table of 25 routes (0.35 µs against 0.024 µs per request): it reads the
-table line by line. See `docs/benchmarks.md`.
+table line by line. `dispatch_indexed`, which the server uses, is about 2.2
+times slower (51 ns against 24 ns). See `docs/benchmarks.md`.
+
+`match_route` compares a literal segment with `seg_eq`, in one pass that
+stops at the first byte that differs, where the spec cuts both segments
+with `seg_len` and then compares them with `same`. `proofs/Segment.antt`
+proves the two say the same (`seg-same`, `seg-differ`, `walk-eq`), so the
+contract of `match_route` did not change.
 
 Note how methods are handled: `dispatch` reads on past a route whose
 pattern matches but whose method does not, so `PUT /users/me` can reach

@@ -17,7 +17,7 @@ same inputs, Rattle at O3 against Rust release builds
 | Whole request heads (line, fields, empty line), 120 inputs | 74.2 ns | httparse 157.8 ns | Rattle about 2.1× faster |
 | The same, before SIMD | 165.8 ns | httparse 158.8 ns | Rattle 4% slower |
 | Chunked bodies, 51 inputs | 42.0 ns | httparse `parse_chunk_size` loop 39.6 ns | Rattle 6% slower |
-| Routing, 25 routes, 200 requests | 65.3 ns | matchit 23.6 ns | Rattle about 2.8× slower |
+| Routing, 25 routes, 200 requests | 51.4 ns | matchit 23.5 ns | Rattle about 2.2× slower |
 
 **What the proof costs at run time: close to nothing.** A proven function
 compiles to ordinary machine code; the contracts, invariants and lemmas
@@ -32,7 +32,9 @@ algorithms, not from the proofs:
   line for every request, while matchit walks a radix tree built once. A
   proven SIMD search for line ends took it from 349 ns to 271 ns, and a
   proven index built once (which skips routes with the wrong number of
-  `/`) to 65 ns; a proven tree is what would close the rest of the gap.
+  `/`) to 65 ns. Comparing each literal segment in one pass, which stops
+  at the first byte that differs, took it to 51 ns (December 22); a proven
+  tree is what would close the rest of the gap.
 
 **What the proof costs in design: real, and visible in the code.**
 

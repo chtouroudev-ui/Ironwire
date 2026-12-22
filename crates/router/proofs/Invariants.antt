@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.router.crate.given use seg_len-given, same-given, match_route-given, param-given, until_bytes-given, until-given, dispatch-given, slashes-given, compile-given, dispatch_indexed-given, parse_number-given, check_value-given, query_value-given
+from Rattle.router.crate.given use seg_len-given, same-given, seg_eq-given, match_route-given, param-given, until_bytes-given, until-given, dispatch-given, slashes-given, compile-given, dispatch_indexed-given, parse_number-given, check_value-given, query_value-given
 use Rattle.router.specs as specs
 from RattleGenerated.Prelude use drop, length, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
 
@@ -22,12 +22,22 @@ same = record {
     × (length now.a.now ≡ length now.b.now);
 }
 
+-- The `i` bytes read were equal, none of them `/`; the spec goes on from
+-- there.
+abbrev pub seg_eq {𝓁} : seg_eq-given {𝓁, _}
+seg_eq = record {
+  loop-b = λ now.
+    (specs.seg_go now.b-iterator (drop now.i now.q.now) now.i ≡ specs.seg_eq now.p.now now.q.now)
+    × (now.i + length now.b-iterator ≡ length now.p.now)
+    × (now.i ≤ length now.q.now);
+}
+
 -- The spec goes on from `i` in the pattern and `j` in the path, with `left`
 -- turns allowed and `n` parameters matched.
 abbrev pub match_route {𝓁} : match_route-given {𝓁, _}
 match_route = record {
   loop-left = λ now.
-    (specs.walk now.left now.n (drop now.i now.pattern.now) (drop now.j now.path.now)
+    (specs.walk_eq now.left now.n (drop now.i now.pattern.now) (drop now.j now.path.now)
       ≡ specs.match_route now.pattern.now now.path.now)
     × (now.i ≤ length now.pattern.now)
     × (now.j ≤ length now.path.now)

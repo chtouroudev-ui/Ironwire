@@ -201,6 +201,40 @@ command: Rattle 65.3 ns (p99 99.3 ns), matchit 23.6 ns (p99 25.3 ns), so
 The remaining gap is a tree: matchit goes straight to the candidate routes,
 while the index still visits every line, if only for a few comparisons.
 
+**Segments compared in one pass (2026-12-22).** A copy of
+`dispatch_indexed` in plain Rust, timed on the same corpus (63 ns, as fast
+as the Rattle build), showed where the time went. Counting the path's `/`
+takes 7 ns and visiting the 25 lines of the index 14 ns. The rest goes to
+matching about 3.5 routes per request, at 12 ns each, because
+`match_route` cut both segments with `seg_len`, reading each to its end,
+before comparing them. Checking the method first and counting `/` 16
+bytes at a time saved nothing measurable. Comparing a literal segment in
+one pass that stops at the first byte that differs (`seg_eq`) took the
+copy from 67 ns to 49 ns. It has to hand back the length it found: a
+version that cuts the segments again after a match, which was easier to
+prove, was back at 61 ns.
+
+`match_route` now does that, with no change to its spec. The spec of the
+comparison mirrors the code (`specs.seg_go`), and `proofs/Segment.antt`
+proves by hand that it says the same as `same` on the two segments that
+`seg_len` cuts, so that `walk_eq`, the walk with that comparison, is
+`walk`. No proof is admitted. Two planted bugs were rejected: a path
+segment allowed to go on after the pattern's ended, and an offset one byte
+short in the path. One detail of the code is there for the checker. The
+two ways a turn can go on (a parameter, a literal segment) each end the
+turn on their own, with `continue`. When they joined after the `if`, its
+tactic did not prove the invariant, although each way alone passed.
+
+Same command, the old and the new build one after the other on the same
+machine (load average about 10 to 17): Rattle 65.8 to 69.2 ns before,
+**51.1 to 51.5 ns after** (p99 56.6 to 58.1 ns, from 73.6 to 146.3 ns);
+matchit 23.5 to 24.6 ns. That is **2.2 times slower than matchit, from
+2.8**, and about 25% faster. Raw data (one of the runs):
+[`benchmarks/2026-12-22-route-seg/`](benchmarks/2026-12-22-route-seg/).
+The server's load test, the conformance cases, the fuzzer and the Rust
+tests of `framework/` (which call the router through `ffi/`) pass
+unchanged.
+
 ### Caveats
 
 - **Not the same rule for methods**, and the two answered one request in
