@@ -76,7 +76,7 @@ and a row only says "proven" once `bazel build` has checked the proof.
 | `ironwire` | the handler API: `Request` and `Response` (phase 7) | not proven itself: thin glue over `router` (parameters, queries) and `response` (every byte written); `header` refuses a field that `push_field` refuses, and `write` falls back to 500 for a bad status or type | 2 tests | the crates it calls |
 | `server/` (not a crate) | experimental server (milestone 5) | **nothing**: the socket loop, threads and handlers are unproven; they call the proven crates above | `scripts/load.sh`: 56 million requests checked, abusive clients; `scripts/fuzz.sh`: 4 million mutated requests; `scripts/conform.sh`: 42 RFC cases, every MUST met | Rattle's `std::net` and threads, Linux |
 | `ffi/` (not a crate) | the parsers, the router, the connection machine and the response writers as a shared library, for Rust | **nothing**: the exported functions are glue, and the joined library has no verdict | through `framework/`, below | Rattle's FFI adapters and linker, libc |
-| `framework/` (Rust, not a crate) | safe Rust calls to that library (`ironwire-core`), and a web framework on Tokio on top of it (`ironwire-web`, tested through `ironwire-test`), with PostgreSQL (`ironwire-data`) and a sample application (`examples/crud`) | **nothing** | every function of the library agrees with native Rattle on the corpus (376 files and all their prefixes, 200 routed requests, 13,200 connection events); `ironwire-web`: tests on the bytes of a connection, the RFC cases of `scripts/conform.sh`, 400,000 mutated requests; `scripts/load-core.sh` and `scripts/load-web.sh`: over 200 million requests checked, abusive clients; `ironwire-data`: tests and 3.7 million checked requests on a real PostgreSQL (`scripts/test-data.sh`) | rustc, Tokio, SeaORM, SQLx, PostgreSQL, everything `ffi/` assumes |
+| `framework/` (Rust, not a crate) | safe Rust calls to that library (`ironwire-core`), and a web framework on Tokio on top of it (`ironwire-web`, tested through `ironwire-test`), with PostgreSQL (`ironwire-data`), sign-in (`ironwire-security`, no outside security review) and a sample application (`examples/crud`) | **nothing** | every function of the library agrees with native Rattle on the corpus (376 files and all their prefixes, 200 routed requests, 13,200 connection events); `ironwire-web`: tests on the bytes of a connection, the RFC cases of `scripts/conform.sh`, 400,000 mutated requests; `scripts/load-core.sh` and `scripts/load-web.sh`: over 200 million requests checked, abusive clients; `ironwire-data`: tests and 3.7 million checked requests on a real PostgreSQL (`scripts/test-data.sh`); `ironwire-security`: tests against a fake identity provider | rustc, Tokio, SeaORM, SQLx, PostgreSQL, `jsonwebtoken`, `openidconnect`, aws-lc, everything `ffi/` assumes |
 
 A proof only covers what its specification says. If the specification is
 wrong, the proven code is wrong too. Read the spec in
@@ -84,6 +84,61 @@ wrong, the proven code is wrong too. Read the spec in
 between proven, tested and assumed is in [docs/trust.md](docs/trust.md),
 with the [known Rattle limitations](docs/trust.md#known-rattle-limitations-and-what-ironwire-does-about-them)
 and how Ironwire handles each.
+
+## The framework
+
+`framework/` is a backend framework in Rust, on Tokio, around the proven core:
+the core decides where a request ends, which route it goes to, whether the
+connection stays open and what may be in the head of a response. **The
+framework itself is unproven**, like every crate that it depends on, and
+it has no release of its own yet.
+
+```rust
+use ironwire_web::{AppError, Config, Json, Path, Router, Server, State, get};
+
+#[derive(Clone)]
+struct Greeting(&'static str);
+
+async fn hello(State(greeting): State<Greeting>, Path(name): Path<String>) -> Result<Json<String>, AppError> {
+    if name == "nobody" {
+        return Err(AppError::not_found());
+    }
+    Ok(Json(format!("{} {name}", greeting.0)))
+}
+
+#[tokio::main]
+async fn main() -> std::io::Result<()> {
+    ironwire_web::init_logging();
+    let app = Router::new().route("/hello/:name", get(hello)).with_state(Greeting("Hello"));
+    Server::new(app, Config::from_env()?).run().await
+}
+```
+
+| Crate | What it is for |
+|---|---|
+| `ironwire-core` | safe Rust calls to the proven crates |
+| `ironwire-web` | server, routes, typed arguments, validation, middleware, errors, health checks |
+| `ironwire-data` | PostgreSQL with SeaORM and SQLx: pool, repositories, transactions, migrations |
+| `ironwire-security` | access tokens (JWT), roles, sign-in with OpenID Connect, CORS; **no outside security review** |
+| `ironwire-test` | a client that tests an application without a network |
+
+The sample application, `framework/examples/crud`, needs Docker for its
+PostgreSQL and, once, Bazel and Rattle for the core:
+
+    scripts/build-core.sh         # the proven core as a shared library
+    scripts/postgres.sh start     # a container on 127.0.0.1
+    cd framework
+    (. ./.postgres.env && DATABASE_URL=$TEST_DATABASE_URL cargo run --release -p crud)
+    curl http://127.0.0.1:8080/items      # in another terminal
+
+Speed, on 12 threads shared with the load generator, with every answer checked:
+about 500,000 small requests per second without a database, which is **about
+half of what the experimental Rattle server does (920,000), for nearly twice the
+processor time** (11.0 against 6.8 us per request). The sample application
+answers about 25,000 requests per second, about half of them writes, but only
+761 when PostgreSQL waits for this machine's slow disk at each commit. See
+[docs/benchmarks.md](docs/benchmarks.md), and
+[framework/README.md](framework/README.md) for how to use all of it.
 
 ## Status
 
@@ -109,7 +164,9 @@ code (no header injection, lengths that read back as written), the
 configuration file, an access log and a graceful stop. Phase 12 (`v0.12.0`) adds a
 container image behind HTTPS, static files behind a proven path check,
 metrics and CORS. The database, sign-in, request validation and a sample
-application are built in Rust around the proven core, in `framework/`. See
+application are built in Rust around the proven core, in
+[`framework/`](#the-framework): the first four of its steps are done, and an
+HTTP client, messaging and tracing, and a starter template come next. See
 [ROADMAP.md](ROADMAP.md).
 
 ## Repository layout

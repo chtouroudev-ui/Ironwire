@@ -433,7 +433,8 @@ where
                 service.call(request).await
             };
             match result.await {
-                Ok(response) => response.map(Body::new),
+                // A middleware can answer with an error of its own.
+                Ok(response) => settle(response.map(Body::new), context.as_ref()),
                 Err(error) => settle(AppError::internal(error).into_response(), context.as_ref()),
             }
         })
