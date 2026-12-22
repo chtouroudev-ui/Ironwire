@@ -5,7 +5,8 @@ mod common;
 use common::{CLIENT, Provider, SECRET};
 use ironwire_security::{Auth, ClientCredentials, Cors, CredentialsConfig};
 use ironwire_test::TestClient;
-use ironwire_web::{Router, get};
+use ironwire_web::{Request, Router, get, post};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 fn credentials(provider: &Provider) -> CredentialsConfig {
     CredentialsConfig {
@@ -60,6 +61,19 @@ async fn client_credentials() {
     assert_eq!(error.status(), 503);
     let plain = CredentialsConfig { token_url: "http://id.example/token".to_string(), ..credentials(&provider) };
     assert!(ClientCredentials::new(plain).is_err());
+}
+
+#[tokio::test]
+async fn nobody_makes_it_read_a_body() {
+    let auth = Auth::new();
+    let app = Router::new().route("/", post(async || "changed")).before_body(async |auth: Auth, request: Request<()>| {
+        auth.authenticate(request.method(), request.headers()).await.map(drop)
+    });
+    let mut connection = TestClient::new(app.with_state(auth)).connect();
+    connection.write_all(b"POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 1000\r\n\r\n").await.unwrap();
+    let mut answer = String::new();
+    connection.read_to_string(&mut answer).await.unwrap();
+    assert!(answer.starts_with("HTTP/1.1 401 "), "{answer}");
 }
 
 fn site(cors: Option<Cors>) -> TestClient {

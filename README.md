@@ -119,7 +119,7 @@ async fn main() -> std::io::Result<()> {
 | `ironwire-core` | safe Rust calls to the proven crates |
 | `ironwire-web` | server, routes, typed arguments, validation, middleware, errors, health checks |
 | `ironwire-data` | PostgreSQL with SeaORM and SQLx: pool, repositories, transactions, migrations |
-| `ironwire-security` | access tokens (JWT), roles, sign-in with OpenID Connect, CORS; **no outside security review** |
+| `ironwire-security` | access tokens (JWT), roles, sign-in with OpenID Connect that keeps nothing until it is finished, CORS; **no outside security review** |
 | `ironwire-client` | HTTP calls to other services: time limits, retries, a circuit breaker |
 | `ironwire-messaging` | events between services with NATS JetStream: none lost, none applied twice |
 | `ironwire-telemetry` | traces across services and metrics, with OpenTelemetry |

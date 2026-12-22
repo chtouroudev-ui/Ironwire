@@ -115,7 +115,7 @@ async fn create(
     caller: Caller,
     Valid(Json(body)): Valid<Json<OrderBody>>,
 ) -> Result<impl IntoResponse, AppError> {
-    let answer = stock.get(&format!("/stock/{}", body.sku)).caller(&caller).send().await?;
+    let answer = stock.get("/stock").segment(&body.sku).caller(&caller).send().await?;
     if answer.status() == StatusCode::NOT_FOUND {
         return Err(AppError::conflict("There is no such thing."));
     }

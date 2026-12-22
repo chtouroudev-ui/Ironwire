@@ -140,18 +140,18 @@ async fn requests_that_are_refused() {
         (format!("0\r\nA: {}", "a".repeat(17_000)), 400),
         (format!("0\r\n{}\r\n", "A: b\r\n".repeat(101)), 400),
         ("ffffffffffffffff\r\n".to_string(), 413),
-        ("200001\r\n".to_string(), 413),
-        (format!("1fffff\r\n{}\r\n2\r\n", "a".repeat(0x1fffff)), 413),
+        ("40001\r\n".to_string(), 413),
+        (format!("3ffff\r\n{}\r\n2\r\n", "a".repeat(0x3ffff)), 413),
     ] {
         let answer = answers(&client, chunked(&body)).await;
         assert_eq!(answer.len(), 1);
         assert_eq!(answer[0].0, status, "{:?}", &body[..body.len().min(80)]);
     }
     // The longest body that is accepted.
-    let most = "a".repeat(2 << 20);
+    let most = "a".repeat(256 << 10);
     let sized = format!("POST /echo HTTP/1.1\r\n{host}Content-Length: {}\r\n\r\n{most}", most.len());
     assert!(answers(&client, sized).await == ok(&[&most]));
-    assert!(answers(&client, chunked(&format!("200000\r\n{most}\r\n0\r\n\r\n"))).await == ok(&[&most]));
+    assert!(answers(&client, chunked(&format!("40000\r\n{most}\r\n0\r\n\r\n"))).await == ok(&[&most]));
     // A request that is cut gets no answer.
     for cut in ["", "GET", "GET /hello HTTP/1.1\r\nHost: a\r\n", &chunked("5\r\nhel"), &chunked("0\r\n")] {
         assert_eq!(answers(&client, cut).await, []);

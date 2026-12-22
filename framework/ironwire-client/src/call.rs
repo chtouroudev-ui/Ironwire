@@ -4,6 +4,7 @@ use crate::{Caller, Client, ClientError, Failure, origin};
 use bytes::Bytes;
 use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use ironwire_web::trace::inject;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use reqwest::Url;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -12,6 +13,9 @@ use std::time::Duration;
 use tokio::time::Instant;
 use tracing::Instrument;
 use tracing::field::Empty;
+
+/// All but the unreserved characters of RFC 3986, which mean nothing in a path.
+const ENCODED: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
 
 /// A request that is not sent yet.
 #[must_use = "it does nothing without `send`"]
@@ -46,6 +50,28 @@ impl Call {
             change(request);
         }
         self
+    }
+
+    /// Adds a segment to the path, encoded, so that it stays one segment
+    /// whatever is in it: `get("/items").segment(id).segment("movements")` is
+    /// `/items/7/movements`.
+    ///
+    /// `.` and `..` cannot be encoded, and an empty segment often disappears:
+    /// with these, `send` is an error. A service that decodes a path before it
+    /// looks for its segments can still see a `/` in `%2F`: that is its mistake,
+    /// but if you know such a one, check the value first.
+    pub fn segment(mut self, value: impl fmt::Display) -> Call {
+        let value = value.to_string();
+        if ["", ".", ".."].contains(&&*value) {
+            self.request = self.request.and(Err("a segment of the path is empty, `.` or `..`"));
+            return self;
+        }
+        self.change(|it| {
+            let url = it.url_mut();
+            let start = url.path().strip_suffix('/').unwrap_or(url.path());
+            let path = format!("{start}/{}", utf8_percent_encode(&value, ENCODED));
+            url.set_path(&path);
+        })
     }
 
     /// Adds `name=value` to the query, encoded.

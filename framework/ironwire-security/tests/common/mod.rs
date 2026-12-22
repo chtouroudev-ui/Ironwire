@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::net::TcpListener;
 
 pub const AUDIENCE: &str = "items-api";
@@ -149,6 +149,8 @@ pub struct Behaviour {
     /// Replaces an ID token after it is signed.
     pub change_token: Option<ChangeToken>,
     pub keys_are_down: bool,
+    /// How long it takes to answer a token request.
+    pub token_delay: Duration,
     pub token_lifetime: Option<u64>,
     /// Every secret that has been given out or taken in.
     pub secrets: Vec<String>,
@@ -180,6 +182,7 @@ impl Provider {
             change_claims: None,
             change_token: None,
             keys_are_down: false,
+            token_delay: Duration::ZERO,
             token_lifetime: Some(300),
             secrets: vec![SECRET.to_string()],
             token_requests: Vec::new(),
@@ -195,7 +198,13 @@ impl Provider {
             .route("/.well-known/openid-configuration", get(move || std::future::ready(Json(a.metadata()))))
             .route("/jwks", get(move || std::future::ready(b.jwks())))
             .route("/authorize", get(move |Query(query)| std::future::ready(c.authorize(&query))))
-            .route("/token", post(move |headers: HeaderMap, body: String| std::future::ready(d.token(&headers, &body))))
+            .route("/token", post(move |headers: HeaderMap, body: String| {
+                let (provider, delay) = (d.clone(), d.behaviour.lock().unwrap().token_delay);
+                async move {
+                    tokio::time::sleep(delay).await;
+                    provider.token(&headers, &body)
+                }
+            }))
             .with_state(());
         let config = Config { access_log: false, ..Config::default() };
         tokio::spawn(Server::new(app, config).serve(listener, std::future::pending()));

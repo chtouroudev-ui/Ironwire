@@ -14,7 +14,7 @@
 //! }
 //!
 //! async fn show(State(stock): State<Client>, caller: Caller, Path(id): Path<i64>) -> Result<Json<Item>, AppError> {
-//!     let answer = stock.get(&format!("/items/{id}")).caller(&caller).send().await?;
+//!     let answer = stock.get("/items").segment(id).caller(&caller).send().await?;
 //!     if answer.status() == StatusCode::NOT_FOUND {
 //!         return Err(AppError::not_found());
 //!     }
@@ -44,7 +44,7 @@ pub use config::ClientConfig;
 pub use error::{ClientError, Failure};
 
 use breaker::Breakers;
-use config::check_url;
+use config::{check_target, check_url};
 use http::Method;
 use ironwire_web::settings::invalid;
 use reqwest::{Url, redirect};
@@ -103,13 +103,18 @@ impl Client {
     }
 
     /// A request to a path that starts with `/`, below the base URL, or to a
-    /// whole URL. Do not put text from outside in it unchecked: `..` in a path
-    /// leads elsewhere, and a URL can name any machine of your network.
+    /// whole URL.
+    ///
+    /// **Put no value in it**, such as an ID from a request: `Call::segment` and
+    /// `Call::query` add those, encoded. A path that would not be sent exactly as
+    /// it is written, such as one with `..`, `\`, a space or `é`, is an error of
+    /// `send`, but a `?` in a value starts a query and nothing can tell. A URL
+    /// from outside can name any machine of your network.
     pub fn request(&self, method: Method, url: &str) -> Call {
         let url = match &self.0.base {
-            Some(base) if url.starts_with('/') => check_url(&format!("{base}{url}")),
+            Some(base) if url.starts_with('/') => check_target(&format!("{base}{url}")),
             None if url.starts_with('/') => Err("the client has no base URL"),
-            _ => check_url(url),
+            _ => check_target(url),
         };
         Call::new(self.clone(), method, url)
     }

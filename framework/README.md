@@ -48,11 +48,26 @@ async fn main() -> std::io::Result<()> {
   handler returns with `?` is a 500 whose cause is logged and never sent.
   `Router::on_error` changes the format of all of them.
 - **Middleware** is any `tower` layer, such as those of `tower-http`:
-  `layer` around the application, `route_layer` around routes.
+  `layer` around the application, `route_layer` around the routes that are there
+  already. One that would see no request, such as a `route_layer` before the first
+  route, is a panic at the start.
+- **Memory**: a handler runs once the whole body is there. One body can have
+  `MAX_BODY_BYTES` (413 above it) and all of them together `MAX_BODIES_BYTES`, from
+  when their bytes arrive until their request is answered (503 above it, and the
+  connection ends). Heads are not in it: up to 24 KiB for each connection.
+  Middleware runs after the body has arrived. To refuse a request before, use
+  `Router::before_body`, next to the middleware and not in its place:
+
+  ```rust
+  .before_body(async |auth: Auth, request: Request<()>| {
+      auth.authenticate(request.method(), request.headers()).await.map(drop)
+  })
+  ```
 - `GET /health` and `GET /ready` are there, `ready_check` adds a check. Every
   response has an `X-Request-Id`, which is also in each line of the log.
 - **Settings** come from the environment (`Config`): `HOST` (127.0.0.1),
-  `PORT` (8080), `MAX_BODY_BYTES` (2 MiB), `MAX_CONNECTIONS` (10,000),
+  `PORT` (8080), `MAX_BODY_BYTES` (256 KiB), `MAX_BODIES_BYTES` (64 MiB),
+  `MAX_CONNECTIONS` (10,000),
   `IDLE_TIMEOUT_SECONDS` (60), `READ_TIMEOUT_SECONDS`,
   `REQUEST_TIMEOUT_SECONDS` and `WRITE_TIMEOUT_SECONDS` (30),
   `SHUTDOWN_DELAY_SECONDS` (0), `SHUTDOWN_TIMEOUT_SECONDS` (30),
@@ -173,7 +188,20 @@ let app = Router::new()
   `OIDC_REDIRECT_URL`, and `POST /logout`) and the `sessions()` for
   `Auth::with_sessions`. Its settings: `OIDC_ISSUER`, `OIDC_CLIENT_ID`,
   `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL`, `OIDC_SCOPES`, `OIDC_ALGORITHMS`,
-  `OIDC_ROLES_CLAIM`, `SESSION_SECONDS` (8 hours).
+  `OIDC_ROLES_CLAIM`, `SESSION_SECONDS` (8 hours), `SESSION_KEYS`.
+- **A sign-in that is not finished** is kept by the browser only, in a cookie that
+  is encrypted (AES-256-GCM-SIV) and good for 10 minutes, so that starting many
+  takes no room. The store gets its `state` when the browser comes back with a code,
+  and keeps it if the provider takes the code: each works once. If the store has no
+  room for more, sign-ins are a 503 until some of them are 10 minutes old, and
+  sessions go on.
+- **`SESSION_KEYS`** has the keys for it, with commas between them; `openssl rand
+  -hex 32` makes one. The first encrypts, and all decrypt. Several instances need the
+  same. To change a key without a failed sign-in: add the new one at the end
+  everywhere, then move it to the front everywhere, then take the old one away
+  after 10 minutes. Without `SESSION_KEYS`, each start makes a key of its own.
+- `return_to` is a path of the application with at most 500 characters; anything
+  else becomes `/`.
 - **Sessions** are kept by the application, and the cookie only has a random ID:
   `__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`. A request that changes
   something is a 403 if a page of another site sent it. `MemoryStore` is for one
@@ -200,7 +228,7 @@ issuer takes it back, and a session keeps its roles until its own.
 let stock = Client::new(ClientConfig::from_env()?.with_base_url("http://stock:8080"))?;
 
 async fn show(State(stock): State<Client>, caller: Caller, Path(id): Path<i64>) -> Result<Json<Item>, AppError> {
-    let answer = stock.get(&format!("/items/{id}")).caller(&caller).send().await?;
+    let answer = stock.get("/items").segment(id).caller(&caller).send().await?;
     if answer.status() == StatusCode::NOT_FOUND {
         return Err(AppError::not_found());
     }
@@ -208,6 +236,10 @@ async fn show(State(stock): State<Client>, caller: Caller, Path(id): Path<i64>) 
 }
 ```
 
+- **Values go in with `segment` and `query`**, which encode them, and never with
+  `format!`: `stock.get("/items").segment(id).query("page", 2)`. A segment that is
+  empty, `.` or `..` is an error, and so is a path that would not be sent exactly as
+  it is written.
 - **Time limits**, always: `HTTP_CLIENT_CONNECT_TIMEOUT_SECONDS` (2),
   `HTTP_CLIENT_TRY_TIMEOUT_SECONDS` (5) for one try, and
   `HTTP_CLIENT_TIMEOUT_SECONDS` (10) for all of them with the pauses.
@@ -231,7 +263,7 @@ async fn show(State(stock): State<Client>, caller: Caller, Path(id): Path<i64>) 
   `BlockingClient`. **It panics in async code**, such as a handler.
 
 What it does not do: HTTP/2, bodies as a stream, or finding and balancing
-services, which is the work of Docker Compose or Kubernetes. The URL of a call is
+services, which is the work of Docker Compose or Kubernetes. A whole URL is
 yours to check: one that comes from outside can name any machine of your network.
 
 ## Events between services
