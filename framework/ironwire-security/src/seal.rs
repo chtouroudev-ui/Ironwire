@@ -1,5 +1,5 @@
-//! Values that a browser keeps for the application, and can neither read nor
-//! change. The cryptography is AES-256-GCM-SIV of `aws-lc-rs`, which draws the
+//! Values that a browser or a store keeps for the application, and that it can
+//! neither read nor change. The cryptography is AES-256-GCM-SIV of `aws-lc-rs`, which draws the
 //! nonces too; with this algorithm, one that comes twice does not give the key
 //! away.
 
@@ -8,9 +8,6 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use std::fmt;
 use std::str::FromStr;
-
-/// The longest cookie that browsers have to accept.
-const MOST: usize = 4096;
 
 /// A key for what browsers keep for the application: 32 random bytes, written
 /// as 64 hexadecimal digits. `openssl rand -hex 32` makes one.
@@ -68,7 +65,7 @@ impl Seals {
         Seals(keys.iter().map(key).collect())
     }
 
-    /// Text for a cookie. It can only be opened for the same purpose.
+    /// Text for a cookie, among others. It can only be opened for the same purpose.
     pub fn seal(&self, purpose: &[u8], value: &[u8]) -> Option<String> {
         let mut sealed = value.to_vec();
         let nonce = self.0.first()?.seal_in_place_append_tag(Aad::from(purpose), &mut sealed).ok()?;
@@ -78,9 +75,6 @@ impl Seals {
     /// The value, if one of the keys has sealed it for this purpose and nobody
     /// has changed it.
     pub fn open(&self, purpose: &[u8], text: &str) -> Option<Vec<u8>> {
-        if text.len() > MOST {
-            return None;
-        }
         let bytes = URL_SAFE_NO_PAD.decode(text).ok()?;
         let (nonce, sealed) = bytes.split_at_checked(NONCE_LEN)?;
         self.0.iter().find_map(|key| {
@@ -111,7 +105,6 @@ mod tests {
             assert!(before.open(b"a", std::str::from_utf8(&other).unwrap()).is_none(), "{at}");
             assert!(before.open(b"a", &sealed[..at]).is_none(), "{at}");
         }
-        assert!(before.open(b"a", &"A".repeat(5000)).is_none());
 
         // While keys change, both are good. Then the old one is not.
         let during = Seals::new(&[new.clone(), old]);

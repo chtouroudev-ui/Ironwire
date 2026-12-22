@@ -162,6 +162,10 @@ pub struct Behaviour {
     pub known_tokens: HashMap<String, Value>,
     /// Answers introspection with this instead.
     pub introspection: Option<(StatusCode, &'static str)>,
+    /// More that it says about itself.
+    pub more_metadata: Map<String, Value>,
+    /// Says in its answers who it is.
+    pub names_itself: bool,
     grants: HashMap<String, Grant>,
 }
 
@@ -198,6 +202,8 @@ impl Provider {
             token_requests: Vec::new(),
             known_tokens: HashMap::new(),
             introspection: None,
+            more_metadata: Map::new(),
+            names_itself: false,
             grants: HashMap::new(),
         };
         let provider = Arc::new(Provider {
@@ -283,7 +289,7 @@ impl Provider {
 
     fn metadata(&self) -> Value {
         let url = &self.url;
-        json!({
+        let mut metadata = json!({
             "issuer": url,
             "authorization_endpoint": format!("{url}/authorize"),
             "token_endpoint": format!("{url}/token"),
@@ -292,7 +298,9 @@ impl Provider {
             "subject_types_supported": ["public"],
             // Also what no application should accept.
             "id_token_signing_alg_values_supported": ["RS256", "HS256", "none"],
-        })
+        });
+        metadata.as_object_mut().unwrap().extend(self.behaviour.lock().unwrap().more_metadata.clone());
+        metadata
     }
 
     fn jwks(&self) -> Result<Json<Value>, AppError> {
@@ -316,7 +324,10 @@ impl Provider {
         let mut behaviour = self.behaviour.lock().unwrap();
         behaviour.secrets.extend([code.clone(), query["state"].clone(), query["nonce"].clone()]);
         behaviour.grants.insert(code.clone(), grant);
-        let to = format!("{}?code={code}&state={}", query["redirect_uri"], query["state"]);
+        let mut to = format!("{}?code={code}&state={}", query["redirect_uri"], query["state"]);
+        if behaviour.names_itself {
+            to += &format!("&iss={}", self.url);
+        }
         (StatusCode::FOUND, [("location", to)], ())
     }
 
