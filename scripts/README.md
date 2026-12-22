@@ -25,7 +25,8 @@
 - `bench-core.sh [ROUNDS]`: what a call through that library costs, against
   native Rattle and httparse.
 
-Planned: `check-all.sh` (build, proofs, tests).
+Planned: `check-all.sh` (build, proofs, tests). Until then:
+`bazel build //crates/... && bazel test //crates/...`.
 
 ## check_patterns.sh
 

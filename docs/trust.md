@@ -6,9 +6,10 @@ README disagree, treat the weaker claim as true and open an issue.
 
 ## Current state
 
-`request_line` parses a whole request line. `bazel build
-//crates/request_line` checks its proofs with no admitted proof and no
-added axiom.
+Every crate in the table below builds with its proofs checked:
+`bazel build //crates/...` checks them all, with no admitted proof and no
+added axiom (none of `specs/`, `proofs/` or `src/` uses `admit` or
+`postulate`). `server/`, `ffi/` and `framework/` hold no proof.
 
 ## Per-module status
 
