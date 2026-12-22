@@ -407,9 +407,9 @@ does; `framework/README.md` says what it does not do. None of it is proven.
 | `mongodb`, `data-mongodb`, `data-mongodb-reactive` | `ironwire-mongo` | done |
 | `restdocs` | `ironwire-openapi`: documents from the routes and types, and a page to read them | done |
 | `quartz` | `ironwire-jobs`: jobs at set times, each on one instance at a time | done, not those that are made at run time |
-| `cache` | `ironwire-cache`: in memory, with limits, each value loaded once | done; shared with Redis: planned (7) |
+| `cache` | `ironwire-cache`: in memory, with limits, each value loaded once; `SharedCache` of `ironwire-redis`, for all instances | done |
 | `actuator`, `micrometer-metrics` | `ironwire-manage`: health in detail, settings and metrics on a port of their own | done, to read only: it changes nothing |
-| `data-redis`, `data-redis-reactive`, `session-data-redis` | Redis, also for the cache and sessions | planned (7) |
+| `data-redis`, `data-redis-reactive`, `session-data-redis` | `ironwire-redis`: a connection that comes back, `SharedCache`; `RedisStore` of `ironwire-security` for sessions | done, without a cluster, Sentinel, and publish and subscribe |
 | `mail` | mail over SMTP | planned (8) |
 | `websocket` | WebSocket | planned (9) |
 | `kafka`, `rabbitmq`, `amqp`, `amqp-rabbitmq` | as `ironwire-messaging`, which has NATS JetStream today | planned (10): RabbitMQ first, then Kafka |

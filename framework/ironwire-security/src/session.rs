@@ -31,6 +31,11 @@ const MOST_COOKIE: usize = 4096;
 /// How long somebody may take to sign in at the provider.
 const LOGIN_TIME: Duration = Duration::from_secs(600);
 
+/// How long a finished sign-in is remembered after its end, since an instance
+/// whose clock is behind still takes its cookie.
+#[cfg(any(feature = "postgres", feature = "redis"))]
+pub(crate) const CLOCKS: Duration = Duration::from_secs(300);
+
 /// The result of a store.
 pub type Stored<'a, T> = Pin<Box<dyn Future<Output = Result<T, BoxError>> + Send + 'a>>;
 
@@ -48,6 +53,8 @@ pub trait SessionStore: Send + Sync + 'static {
     /// The value, unless the session has ended: nothing else checks that. With a
     /// time to be idle, this is a use, from which that time begins again; to write
     /// less, a store can note it only after a tenth of that time.
+    ///
+    /// It also finds a key that `use_once` noted, with any value.
     fn load<'a>(&'a self, key: &'a str, idle: Option<Duration>) -> Stored<'a, Option<String>>;
 
     /// Forgets a key, whether it is there or not.

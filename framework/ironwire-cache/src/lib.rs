@@ -149,7 +149,7 @@ where
             result
         };
         let result = self.0.values.try_get_with(self.numbered(&key), load).await;
-        result.map_err(|error| Arc::try_unwrap(error).unwrap_or_else(|shared| copy(&shared)))
+        result.map_err(|error| Arc::try_unwrap(error).unwrap_or_else(|shared| shared.copy()))
     }
 
     /// The value of `key`, if there is one.
@@ -183,16 +183,4 @@ where
             size: self.0.values.weighted_size(),
         }
     }
-}
-
-/// The same error for somebody else who waited for it.
-fn copy(error: &AppError) -> AppError {
-    let mut copy = AppError::new(error.status()).with_fields(error.fields().to_vec());
-    if let Some(detail) = error.detail() {
-        copy = copy.with_detail(detail.to_string());
-    }
-    if let Some(cause) = error.cause() {
-        copy = copy.with_cause(cause.to_string());
-    }
-    copy
 }

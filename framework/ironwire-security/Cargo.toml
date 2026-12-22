@@ -9,6 +9,8 @@ license = "Apache-2.0"
 [features]
 # `PostgresStore`, which keeps sessions in a table.
 postgres = ["dep:async-trait", "dep:ironwire-data"]
+# `RedisStore`, which keeps sessions in Redis.
+redis = ["dep:ironwire-redis"]
 
 [dependencies]
 async-trait = { version = "0.1", optional = true }
@@ -17,6 +19,7 @@ base64 = "0.23"
 cookie = "0.18"
 http = "1"
 ironwire-data = { path = "../ironwire-data", optional = true }
+ironwire-redis = { path = "../ironwire-redis", optional = true }
 ironwire-web = { path = "../ironwire-web" }
 # Its cryptography is aws-lc-rs, which rustls uses too.
 jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
@@ -37,8 +40,13 @@ tracing = "0.1"
 name = "postgres"
 required-features = ["postgres"]
 
+[[test]]
+name = "redis"
+required-features = ["redis"]
+
 [dev-dependencies]
 ironwire-data = { path = "../ironwire-data", features = ["testing"] }
+ironwire-redis = { path = "../ironwire-redis", features = ["testing"] }
 ironwire-test = { path = "../ironwire-test" }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

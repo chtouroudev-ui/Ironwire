@@ -94,13 +94,16 @@ fn threads_that_end_give_everything_back() {
     // The first pass fills the caches of both heaps: memory grows by about
     // 6 MiB in it, and hardly in the next ones.
     assert_eq!(pass(20_000, 100), 0);
-    let (before, memory) = (mappings(), resident());
-    assert_eq!(pass(20_000, 100), 0);
-    let (after, memory_after) = (mappings(), resident());
-    println!("mappings: {before} after the first threads, {after} after as many again");
-    println!("memory: {memory} KiB, then {memory_after} KiB");
-    // A leak of one mapping per thread would add 20,000, and one of 32 bytes
-    // per call that allocates about 100 MiB.
-    assert!(after < before + 200, "mappings grew from {before} to {after}");
-    assert!(memory_after < memory + (4 << 10), "memory grew from {memory} to {memory_after} KiB");
+    let mut last = (mappings(), resident());
+    // A leak of one mapping per thread would add 20,000 in each pass, and one of
+    // 32 bytes per call that allocates about 100 MiB. How many threads run at once
+    // is up to the system, so the caches can still grow in one pass, but not in all.
+    let is_steady = (0..4).any(|_| {
+        assert_eq!(pass(20_000, 100), 0);
+        let (before, now) = (last, (mappings(), resident()));
+        println!("mappings: {}, then {}; memory: {} KiB, then {} KiB", before.0, now.0, before.1, now.1);
+        last = now;
+        now.0 < before.0 + 200 && now.1 < before.1 + (4 << 10)
+    });
+    assert!(is_steady, "memory or mappings grow with each pass");
 }

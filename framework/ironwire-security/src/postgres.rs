@@ -1,15 +1,11 @@
 //! Sessions in PostgreSQL, for an application with several instances, or one
 //! whose users stay signed in when it starts again.
 
-use crate::session::{NewSession, SessionStore, Stored};
+use crate::session::{CLOCKS, NewSession, SessionStore, Stored};
 use ironwire_data::sea_orm_migration::prelude::*;
 use ironwire_data::{Database, sqlx};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-
-/// How long a finished sign-in is remembered after its end, since an instance
-/// whose clock is behind still takes its cookie.
-const CLOCKS: Duration = Duration::from_secs(300);
 
 /// How often one instance deletes what has ended, how many rows at once, and how
 /// often in a row.

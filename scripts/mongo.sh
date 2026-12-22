@@ -1,7 +1,7 @@
 #!/bin/bash
 # A MongoDB for the tests of framework/ironwire-mongo: a Docker container of its
 # own, on 127.0.0.1 only, with a password made at each start. It is a replica set
-# of one server, since a transaction needs a replica set.
+# of one server, since a transaction needs a replica set. Its data are in memory.
 #
 # Usage, from the repository root, on Linux:
 #   scripts/mongo.sh start     makes a new one, in the place of the last
@@ -36,7 +36,8 @@ case ${1:-} in
     # The servers of a replica set know each other by a key.
     mkdir "$file.data"
     head -c 48 /dev/urandom | base64 > "$file.data/key"
-    docker create --name "$name" --env-file "$file.new" --network host --memory 2g "$image" \
+    docker create --name "$name" --env-file "$file.new" --network host --memory 2g \
+      --tmpfs /data/db:uid=999,gid=999 "$image" \
       --replSet ironwire --keyFile /etc/key --bind_ip 127.0.0.1 --port "$port" > /dev/null
     tar --create --owner=999 --group=999 --mode=400 --directory "$file.data" key | docker cp --quiet - "$name:/etc"
     rm -r "$file.new" "$file.data"

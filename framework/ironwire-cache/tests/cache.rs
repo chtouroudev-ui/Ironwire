@@ -1,5 +1,5 @@
 use ironwire_cache::Cache;
-use ironwire_web::{AppError, InvalidField};
+use ironwire_web::{AppError, HeaderValue, IntoResponse, InvalidField, header};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
@@ -43,13 +43,14 @@ async fn an_error_is_not_kept() {
     let field = InvalidField { field: "name".to_string(), message: "is taken".to_string() };
     let fail = || async {
         sleep(milliseconds(50)).await;
-        Err(AppError::conflict("Not now.").with_fields(vec![field.clone()]).with_cause("the cause"))
+        Err(AppError::conflict("Not now.").with_fields(vec![field.clone()]).with_header(header::RETRY_AFTER, HeaderValue::from_static("7")).with_cause("the cause"))
     };
     let all = tokio::join!(cache.get_or_load(1, fail), cache.get_or_load(1, fail), cache.get_or_load(1, fail));
     for error in [all.0, all.1, all.2].map(Result::unwrap_err) {
         assert_eq!((error.status().as_u16(), error.detail()), (409, Some("Not now.")));
         assert_eq!(error.cause().unwrap().to_string(), "the cause");
         assert_eq!(error.fields(), std::slice::from_ref(&field));
+        assert_eq!(error.into_response().headers()["retry-after"], "7");
     }
     let stats = cache.stats().await;
     assert_eq!((stats.loaded, stats.failed, stats.size), (1, 1, 0));

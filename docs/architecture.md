@@ -69,6 +69,7 @@ ironwire/
 │   ├── ironwire-messaging/  # events between services: NATS JetStream, outbox, inbox
 │   ├── ironwire-mongo/      # MongoDB: repositories, filters, transactions
 │   ├── ironwire-openapi/    # OpenAPI documents from routes and types
+│   ├── ironwire-redis/      # Redis, and a cache that all instances share
 │   ├── ironwire-security/   # sign-in: access tokens, OpenID Connect, roles, CORS
 │   ├── ironwire-telemetry/  # traces and metrics with OpenTelemetry
 │   ├── ironwire-web/        # the web framework: server, router, arguments, errors

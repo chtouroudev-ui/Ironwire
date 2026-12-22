@@ -36,6 +36,8 @@ mod logout;
 mod oidc;
 #[cfg(feature = "postgres")]
 mod postgres;
+#[cfg(feature = "redis")]
+mod redis;
 mod seal;
 mod session;
 mod turns;
@@ -49,6 +51,8 @@ pub use jwt::{Algorithm, JwtConfig, JwtVerifier};
 pub use oidc::{Oidc, OidcConfig};
 #[cfg(feature = "postgres")]
 pub use postgres::{PostgresStore, session_migrations};
+#[cfg(feature = "redis")]
+pub use redis::RedisStore;
 pub use seal::{NotAKey, SessionKey};
 pub use session::{MemoryStore, NewSession, SessionStore, Sessions, Stored};
 pub use user::{Auth, AuthUser, Guarded, Require};
