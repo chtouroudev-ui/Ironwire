@@ -578,13 +578,14 @@ which is then all that one measures. About half of the requests write, and
 the sales wait for each other, so these numbers say nothing about other
 frameworks; the table below is there for that.
 
-## The same CRUD service in Node, Python, Go and Spring
+## The same CRUD service in Ironwire, Go, Node, Spring and Python
 
 One small service over PostgreSQL ([`bench/crud/SPEC.md`](../bench/crud/SPEC.md):
 read, list, create, update, delete, with validation), written the ordinary
-way in four stacks. **Ironwire is not in this table yet**: it has no
-PostgreSQL service to measure. It will be added on the same specification,
-and measured with the others again on one machine.
+way in five stacks. The Ironwire one is
+[`framework/examples/bench-crud`](../framework/examples/bench-crud) at commit
+`4138487`: the proven HTTP core called from unproven Rust (Tokio, SQLx,
+`serde_json`).
 
 Method: `bench/crud/run.py bench`. Each application is one process alone on
 one CPU core, with 10 database connections; PostgreSQL has two other cores
@@ -593,42 +594,57 @@ application first passes the 6,557 checks of `check.py`. Each scenario is
 loaded until its rate stops growing, then measured for 15 s; the numbers are
 medians of 3 rounds, each on a freshly started application and a table of
 10,000 rows. Raw output, with the lowest and highest rounds:
-[`benchmarks/2026-12-21-crud/`](benchmarks/2026-12-21-crud/).
+[`benchmarks/2026-12-22-crud/`](benchmarks/2026-12-22-crud/). An earlier run
+without Ironwire, [`benchmarks/2026-12-21-crud/`](benchmarks/2026-12-21-crud/),
+gives the same order for `GET /health` and Python, and the same first place
+to Go.
 
 Requests per second on one core, once warm:
 
-| Scenario | Go | Spring Boot | Node (Fastify) | Python (FastAPI) |
-|---|---|---|---|---|
-| `GET /health`, no database | 48,334 | 34,891 | 29,433 | 8,727 |
-| read one item | 23,414 | 14,988 | 15,007 | 3,882 |
-| list 20 items | 13,596 | 12,374 | 8,772 | 3,161 |
-| update | 21,112 | 12,401 | 14,754 | 3,376 |
-| create | 20,544 | 13,143 | 14,357 | 3,498 |
+| Scenario | Ironwire | Go | Node (Fastify) | Spring Boot | Python (FastAPI) |
+|---|---|---|---|---|---|
+| `GET /health`, no database | 78,831 | 45,381 | 41,648 | 35,591 | 9,040 |
+| read one item | 18,085 | 22,842 | 17,584 | 13,942 | 3,905 |
+| list 20 items | 12,734 | 15,245 | 11,807 | 11,779 | 3,054 |
+| update | 18,395 | 21,711 | 16,019 | 11,905 | 3,157 |
+| create | 18,037 | 21,779 | 15,682 | 13,952 | 3,612 |
 
 Latency, start and memory:
 
-| | Go | Spring Boot | Node (Fastify) | Python (FastAPI) |
-|---|---|---|---|---|
-| read, at full load: p50 / p99 | 2.5 / 4.8 ms | 2.9 / 23.1 ms | 4.0 / 7.2 ms | 14.9 / 26.3 ms |
-| read, at 1,000 requests/s: p50 / p99 | 0.38 / 0.81 ms | 0.44 / 2.21 ms | 0.46 / 1.05 ms | 0.86 / 2.46 ms |
-| start to first item served | 31 ms | 6.1 s | 0.29 s | 0.37 s |
-| memory at rest / after load | 12 / 19 MiB | 216 / 290 MiB | 68 / 104 MiB | 53 / 55 MiB |
+| | Ironwire | Go | Node (Fastify) | Spring Boot | Python (FastAPI) |
+|---|---|---|---|---|---|
+| read, at full load: p50 / p99 | 3.5 / 4.2 ms | 2.5 / 5.1 ms | 3.5 / 5.4 ms | 3.0 / 25.2 ms | 14.9 / 28.2 ms |
+| read, at 1,000 requests/s: p50 / p99 | 0.40 / 0.72 ms | 0.39 / 0.97 ms | 0.40 / 1.14 ms | 0.45 / 2.46 ms | 0.89 / 2.60 ms |
+| start to first item served | 18 ms | 29 ms | 0.25 s | 5.7 s | 0.33 s |
+| memory at rest / after load | 5 / 8 MiB | 12 / 19 MiB | 68 / 103 MiB | 216 / 285 MiB | 53 / 55 MiB |
 
 No request failed. How to read this:
 
-- **Spring needs time.** In its first 10 s of reads it served about 4,800
+- **Ironwire is first without the database and second with it.** It answers
+  `/health` 1.7 times as fast as Go, but Go is ahead in every database
+  scenario of every round, by 18% to 26% on the medians. We have not
+  profiled why.
+- **This does not measure the proofs.** Most of the work of a request here
+  is unproven Rust, and there is no plain Rust service to compare with, so
+  the result cannot be credited to, or held against, the proven core.
+- **Small differences mean little.** Rounds of one application differ by up
+  to 48% (Node's updates) on a shared virtual machine; Ironwire and Node are
+  level on reads.
+- **The run was interrupted.** The machine restarted during the third
+  round, on another kernel. That round was done again in full for all five
+  (`run.py --resume`); its rates are within the range of the other two or
+  up to 25% below, except Ironwire's `/health` (29% above). `machine.json`
+  has both.
+- **Spring needs time.** In its first 10 s of reads it served about 4,600
   requests per second, a third of its warm rate, and took 60 to 80 s more to
-  get there, after a minute of `/health` load. With one core, the compiler
-  and the application share it; more cores would shorten this and the 6 s
-  start.
-- **Differences under about 30% mean little.** Rounds of one application
-  differ by up to 35% (3% to 35% by scenario), on a shared virtual machine.
-  Node and Spring are level on reads.
-- The application's core was full in every full-load scenario and
-  PostgreSQL's cores at most 69% busy, so this measures the applications,
-  not the database. In a real service with slower queries, the gap shrinks.
+  get there, after the `/health` load. With one core, the compiler and the
+  application share it; more cores would shorten this and the start.
+- The application's core was full in every full-load scenario and the
+  database's and the generator's were not, so this measures the
+  applications. For Ironwire's `/health` the generator was 76% to 86% busy,
+  so that number may be a little low. With slower queries, the gaps shrink.
 - `wrk` sends the next request only after an answer, so latency at full load
   mostly shows the queue; the fixed-rate line is the one to compare.
 - `synchronous_commit` is off, so writes do not measure the disk. The
-  numbers of `server/` above come from other machines and more cores and
-  cannot be compared with these.
+  numbers of `server/` and `ironwire-web` above come from other machines and
+  more cores and cannot be compared with these.

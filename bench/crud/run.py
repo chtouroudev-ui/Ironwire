@@ -18,6 +18,7 @@ import argparse
 import contextlib
 import datetime
 import glob
+import hashlib
 import json
 import os
 import platform
@@ -43,6 +44,7 @@ APPS = {
     "python": ["python/.venv/bin/python", "python/app.py"],
     "go": ["go/crud"],
     "spring": ["java", "-Xmx512m", "-jar", "spring/target/crud-1.jar"],
+    "ironwire": ["ironwire/bench-crud"],
 }
 
 # Only these variables reach the applications: this machine's own Java or
@@ -255,10 +257,17 @@ def version(*command):
     return (done.stdout or done.stderr).splitlines()[0]
 
 
-def machine(options):
+def sha256(path):
+    with open(f"{HERE}/{path}", "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def machine(options, apps):
     with open("/proc/cpuinfo") as f:
         cpu = next(line.split(":")[1].strip() for line in f if line.startswith("model name"))
-    return {
+    # Ironwire is built on another machine, so say which files were measured.
+    built = {name: sha256(f"ironwire/{name}") for name in ("bench-crud", "libironwire_core.so")}
+    return ({"ironwire": built} if "ironwire" in apps else {}) | {
         "date": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "commit": version("git", "describe", "--always", "--dirty"),
         "cpu": cpu, "cores": os.cpu_count(), "kernel": platform.release(),
@@ -269,6 +278,18 @@ def machine(options):
         "connections": CONNECTIONS, "fixed_rate": FIXED_RATE, "rounds": options.rounds,
         "window_seconds": options.window, "max_warm_seconds": options.max_warm, "measure_seconds": options.measure, "starts": options.starts,
     }
+
+
+def complete_rounds(path, apps, options):
+    """The start times and the rounds that every application finished, and the next round."""
+    with open(path) as f:
+        rows = [json.loads(line) for line in f]
+    starts = [r for r in rows if r["scenario"] == "start"]
+    if len(starts) != options.starts * len(apps):
+        sys.exit("stopped before its first round: start again instead")
+    ends = {(r["round"], r["app"]) for r in rows if r["scenario"] == SCENARIOS[-1]}
+    first = next((n for n in range(options.rounds) if any((n, app) not in ends for app in apps)), options.rounds)
+    return starts + [r for r in rows if r["scenario"] != "start" and r["round"] < first], first
 
 
 def summary(rows, apps, out):
@@ -323,6 +344,9 @@ def main():
     parser.add_argument("--measure", type=int, default=15, help="seconds measured")
     parser.add_argument("--starts", type=int, default=10, help="starts timed per application")
     parser.add_argument("--out", help="default: docs/benchmarks/<date>-crud")
+    parser.add_argument("--resume", metavar="DIR",
+                        help="finish a stopped run: keeps its complete rounds, does the others again; "
+                             "give the same applications and options")
     options = parser.parse_args()
     apps = options.apps or list(APPS)
     if unknown := set(apps) - set(APPS):
@@ -333,13 +357,22 @@ def main():
             sys.exit("an implementation is wrong; nothing measured")
         if options.mode == "check":
             return
-        info = machine(options)
-        out = options.out or f"{HERE}/../../docs/benchmarks/{info['date'][:10]}-crud"
-        os.makedirs(out)
+        info = machine(options, apps)
+        out = options.resume or options.out or f"{HERE}/../../docs/benchmarks/{info['date'][:10]}-crud"
+        rows, first = [], 0
+        if options.resume:
+            with open(f"{out}/machine.json") as f:
+                before = json.load(f)
+            rows, first = complete_rounds(f"{out}/raw.jsonl", apps, options)
+            info = before | {"resumed": info | {"first_round": first}}
+        else:
+            os.makedirs(out)
         with open(f"{out}/machine.json", "w") as f:
             json.dump(info, f, indent=2)
-        rows = []
         with open(f"{out}/raw.jsonl", "w") as raw:
+            raw.writelines(json.dumps(row) + "\n" for row in rows)
+            raw.flush()
+
             def saver(app, round_):
                 def save(row):
                     row = {"app": app, "round": round_} | row
@@ -350,12 +383,12 @@ def main():
                 return save
 
             reset()
-            for n in range(options.starts):
+            for n in range(0 if options.resume else options.starts):
                 for app in apps:
                     process, seconds = start(app)
                     stop(process)
                     saver(app, n)({"scenario": "start", "seconds": seconds})
-            for n in range(options.rounds):
+            for n in range(first, options.rounds):
                 shift = n % len(apps)  # not always the same one first
                 for app in apps[shift:] + apps[:shift]:
                     bench(app, n, options, saver(app, n))

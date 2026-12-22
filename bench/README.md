@@ -10,6 +10,7 @@ covered by any proof, and nothing in `crates/` may depend on it.
   `rust/src/bin/fuzz.rs` its mutation fuzzer and `rust/src/bin/conform.rs`
   its RFC 9112 conformance checks
 - `crud/`: the same CRUD service over PostgreSQL in Node, Python, Go and
-  Spring, with its own script (see [`crud/README.md`](crud/README.md))
+  Spring, compared with `framework/examples/bench-crud` by its own script
+  (see [`crud/README.md`](crud/README.md))
 
 `scripts/bench.sh` builds both and runs them on `corpus/`.

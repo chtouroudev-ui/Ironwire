@@ -226,6 +226,24 @@ load generator on the same machine. Run
 `scripts/bench.sh ROUNDS MODE` with `head`, `chunked` or `route` to
 reproduce.
 
+**Against other stacks.** The same small CRUD service over PostgreSQL,
+written in five stacks, each on one CPU core (requests per second, medians
+of three rounds):
+
+| | Ironwire | Go | Node (Fastify) | Spring Boot | Python (FastAPI) |
+|---|---|---|---|---|---|
+| no database | 78,831 | 45,381 | 41,648 | 35,591 | 9,040 |
+| read one item | 18,085 | 22,842 | 17,584 | 13,942 | 3,905 |
+| create one item | 18,037 | 21,779 | 15,682 | 13,952 | 3,612 |
+| start | 18 ms | 29 ms | 0.25 s | 5.7 s | 0.33 s |
+| memory after load | 8 MiB | 19 MiB | 103 MiB | 285 MiB | 55 MiB |
+
+With a database, Go is faster than Ironwire. Most of the Ironwire service is
+unproven Rust (Tokio, SQLx), so this compares whole stacks and does not say
+what the proofs cost. It ran on a shared virtual machine, where rounds of
+one application differed by up to 48%. Run it with `bench/crud/run.py`;
+method and caveats: [docs/benchmarks.md](docs/benchmarks.md).
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
