@@ -2,7 +2,7 @@
 
 use crate::connection;
 use crate::error::Raised;
-use crate::extract::RequestId;
+use crate::extract::{PeerAddr, RequestId};
 use crate::router::{App, BeforeBody};
 use crate::{AppError, Config, IntoResponse, Request, Response};
 use http::{HeaderName, HeaderValue, StatusCode};
@@ -102,12 +102,8 @@ struct AddressPlace(Addresses, IpAddr);
 
 impl Addresses {
     /// None if there are `limit` already.
-    fn enter(&self, address: IpAddr, limit: usize) -> Option<AddressPlace> {
-        // Somebody who has one address of IPv6 has all of its /64.
-        let address = match address.to_canonical() {
-            IpAddr::V6(it) => IpAddr::V6((u128::from(it) & (u128::MAX << 64)).into()),
-            it => it,
-        };
+    fn enter(&self, peer: SocketAddr, limit: usize) -> Option<AddressPlace> {
+        let address = PeerAddr(peer).network();
         let mut counts = self.0.lock().unwrap_or_else(|it| it.into_inner());
         let count = counts.entry(address).or_default();
         if *count >= limit {
@@ -173,7 +169,7 @@ impl Server {
                 while connections.try_join_next().is_some() {}
                 match listener.accept().await {
                     Ok((stream, peer)) => {
-                        let Some(of_address) = addresses.enter(peer.ip(), limit) else {
+                        let Some(of_address) = addresses.enter(peer, limit) else {
                             // At most once a minute, or the log would be the next to fill up.
                             if warned.is_none_or(|it| it.elapsed() > Duration::from_secs(60)) {
                                 warned = Some(Instant::now());
@@ -372,7 +368,7 @@ mod tests {
     #[test]
     fn places_of_addresses() {
         let addresses = Addresses::default();
-        let enter = |address: &str| addresses.enter(address.parse().unwrap(), 2);
+        let enter = |address: &str| addresses.enter(SocketAddr::new(address.parse().unwrap(), 1), 2);
         let (one, two) = (enter("192.0.2.1").unwrap(), enter("::ffff:192.0.2.1").unwrap());
         assert!(enter("192.0.2.1").is_none());
         let _other = enter("192.0.2.2").unwrap();

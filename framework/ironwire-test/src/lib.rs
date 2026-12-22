@@ -23,6 +23,7 @@ use ironwire_web::{App, Config, Server};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::fmt::Write;
+use std::net::SocketAddr;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
@@ -31,7 +32,7 @@ const PATIENCE: Duration = Duration::from_secs(60);
 
 /// Sends requests to an application.
 #[derive(Clone)]
-pub struct TestClient(Server);
+pub struct TestClient(Server, Option<SocketAddr>);
 
 impl TestClient {
     /// A client for `app`, with the default settings but no access log.
@@ -40,7 +41,13 @@ impl TestClient {
     }
 
     pub fn with_config(app: App, config: Config) -> TestClient {
-        TestClient(Server::new(app, config))
+        TestClient(Server::new(app, config), None)
+    }
+
+    /// A client of the same server, whose connections come from this address.
+    /// Without it, they have none.
+    pub fn from_address(&self, address: SocketAddr) -> TestClient {
+        TestClient(self.0.clone(), Some(address))
     }
 
     pub fn get(&self, target: &str) -> TestRequest<'_> {
@@ -77,7 +84,7 @@ impl TestClient {
     /// Opens a connection. What is written to it goes to the server as it is.
     pub fn connect(&self) -> DuplexStream {
         let (client, server) = tokio::io::duplex(64 << 10);
-        tokio::spawn(self.0.connection(server, None));
+        tokio::spawn(self.0.connection(server, self.1));
         client
     }
 

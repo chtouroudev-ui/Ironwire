@@ -8,7 +8,9 @@ use browser::{Browser, ORIGIN, application_with, application_within, config};
 use common::Provider;
 use ironwire_security::{MemoryStore, OidcConfig, SessionKey, SessionStore, Stored};
 use ironwire_web::StatusCode;
+use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, SystemTime};
 
 /// A store that several applications share.
@@ -28,6 +30,11 @@ impl SessionStore for Shared {
     fn use_once(&self, key: String, expires: SystemTime) -> Stored<'_, bool> {
         self.0.use_once(key, expires)
     }
+}
+
+fn address(number: u16) -> SocketAddr {
+    let [high, low] = number.to_be_bytes();
+    SocketAddr::from(([198, 51, high, low], 40_000))
 }
 
 fn state_of(url: &str) -> &str {
@@ -174,6 +181,7 @@ async fn several_instances_share_a_key() {
 async fn a_sign_in_survives_a_short_outage() {
     let provider = Provider::start().await;
     let app = application_with(config(&provider), MemoryStore::default()).await;
+    let app = app.from_address(address(1));
     for status in [502, 503, 429] {
         let mut browser = Browser::new(&app);
         let url = browser.login("/login").await;
@@ -228,6 +236,61 @@ async fn the_provider_is_not_flooded() {
     for status in all {
         assert_eq!(status.await.unwrap(), 401);
     }
-    let most = provider.token_load[2].load(std::sync::atomic::Ordering::SeqCst);
+    let most = provider.token_load[2].load(Ordering::SeqCst);
     assert!((2..=32).contains(&most), "{most}");
+}
+
+/// Signs in at this address, with codes that somebody has made up.
+async fn flood(app: ironwire_test::TestClient) {
+    loop {
+        let mut browser = Browser::new(&app);
+        let url = browser.login("/login").await;
+        browser.get(&format!("/callback?code=made-up&state={}", state_of(&url))).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_address_does_not_keep_the_others_out() {
+    let provider = Provider::start().await;
+    provider.change(|it| it.token_delay = Duration::from_millis(400));
+    let app = application_with(config(&provider), MemoryStore::default()).await;
+    let floods: Vec<_> = (0..800).map(|_| tokio::spawn(flood(app.from_address(address(0))))).collect();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    // The flood alone has its share, and no more.
+    assert_eq!(provider.token_load[2].load(Ordering::SeqCst), 4);
+    let honest: Vec<_> = (1..=30)
+        .map(|number| {
+            let app = app.from_address(address(number));
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(50 * u64::from(number))).await;
+                Browser::new(&app).sign_in().await.status().as_u16()
+            })
+        })
+        .collect();
+    for status in honest {
+        assert_eq!(status.await.unwrap(), 303);
+    }
+    floods.iter().for_each(|it| it.abort());
+}
+
+#[tokio::test]
+async fn behind_a_proxy_all_have_one_address() {
+    let provider = Provider::start().await;
+    provider.change(|it| it.token_delay = Duration::from_millis(200));
+    for (share, most) in [(4, 4..=4), (0, 5..=32)] {
+        provider.token_load[2].store(0, Ordering::SeqCst);
+        let config = OidcConfig { sign_ins_per_address: share, ..config(&provider) };
+        let app = application_with(config, MemoryStore::default()).await.from_address(address(1));
+        let all: Vec<_> = (0..40)
+            .map(|_| {
+                let app = app.clone();
+                tokio::spawn(async move { Browser::new(&app).sign_in().await.status().as_u16() })
+            })
+            .collect();
+        for status in all {
+            assert_eq!(status.await.unwrap(), 303, "{share}");
+        }
+        let actual = provider.token_load[2].load(Ordering::SeqCst);
+        assert!(most.contains(&actual), "{share}: {actual}");
+    }
 }

@@ -214,8 +214,19 @@ let app = Router::new()
   sessions go on.
 - **If the provider is away** (no answer, a 5xx or a 429), the answer is 503, and
   the browser can load the page again, 5 times for one sign-in. If it refuses the
-  code, that sign-in is over. At most 32 codes are with the provider at once; more
-  wait for 5 seconds, and then get a 503. Each instance counts for itself.
+  code, that sign-in is over.
+- **At most 32 codes** are with the provider at once, and `SIGN_INS_PER_ADDRESS` (4)
+  of one IPv4 address or /64 network of IPv6, so that one client does not keep the
+  others out. More wait for 5 seconds, and then get a 503. Each instance counts for
+  itself.
+  - **Behind a proxy**, all clients have its address. `MAX_CONNECTIONS_PER_ADDRESS=0`
+    turns this limit off too, unless `SIGN_INS_PER_ADDRESS` is set. Then one client
+    can take all 32 places, so **let the proxy limit how often one can ask for
+    `/login` and the path of `OIDC_REDIRECT_URL`**. `X-Forwarded-For` is not read:
+    anybody can write into it.
+  - What is left: somebody with many addresses, about 100 if the provider takes 0.4
+    seconds, can still make others wait too long. Those who are signed in already
+    notice nothing.
 - **`SESSION_KEYS`** has the keys for it, with commas between them; `openssl rand
   -hex 32` makes one. The first encrypts, and all decrypt. Several instances need the
   same. To change a key without a failed sign-in: add the new one at the end
@@ -239,10 +250,12 @@ let app = Router::new()
 
 What it does not do: passwords (that is the provider's work), refresh tokens,
 a sign-out at the provider, encrypted tokens, or tokens that only the issuer can
-check (introspection). `cargo audit` names `rsa` (RUSTSEC-2023-0071), a crate of
-`openidconnect`: that one is about how long work with a private RSA key takes, and
-here there is none, only signatures to check. An access token is good until its end, even if the
-issuer takes it back, and a session keeps its roles until its own.
+check (introspection). An access token is good until its end, even if the issuer
+takes it back, and a session keeps its roles until its own.
+
+`cargo audit` names `rsa` 0.9 (RUSTSEC-2023-0071): how long work with a private RSA
+key takes tells something about the key. Here there is no such key, only signatures
+to check. The fix is in 0.10, but the newest `openidconnect`, 4.1, needs 0.9.
 
 ## Calls to other services
 
@@ -356,12 +369,14 @@ NATS answers before its disk has the event: a process that is killed loses
 nothing, but a machine without power can lose the last 2 minutes. If that
 matters, use 3 replicas, or `sync_interval: always` in the settings of NATS.
 
-`cargo audit` names `curve25519-dalek` 4.1.3 (RUSTSEC-2026-0620), which `async-nats`
-has through `nkeys`: a wrong result for a point that somebody else chose, on a
-processor with AVX-512. Here it only signs with your own key, if
-`NATS_CREDENTIALS_FILE` has one. It also names `chrono`, of SeaORM and
-`openidconnect`, as no longer maintained. There is no newer version of these three
-to go to yet.
+`cargo audit` names `curve25519-dalek` 4.1.3 (RUSTSEC-2026-0620): a wrong result for
+a point that somebody else chose, if a nightly compiler built it, which
+`rust-toolchain.toml` asks for, and the processor has AVX-512 (`avx512ifma` and
+`avx512vl`). Here it only signs with your own key, if `NATS_CREDENTIALS_FILE` has
+one. Version 5.1.0 has the fix, and `ironwire-security` uses that one; but
+`async-nats` 0.53, the newest, needs `nkeys` 0.4, which needs 4.1.3. It also names
+`chrono`, which SeaORM, SQLx and `openidconnect` use, as no longer maintained
+(RUSTSEC-2026-0543): that names no fault, and no version without the notice.
 
 ## Traces and metrics
 
