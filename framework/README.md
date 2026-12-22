@@ -14,8 +14,10 @@ Rust code that uses Ironwire's proven crates through the shared library of
 - `ironwire-messaging`: events between services, with NATS JetStream and
   PostgreSQL.
 - `ironwire-telemetry`: traces and metrics, with OpenTelemetry.
+- `ironwire-manage`: health, information and metrics, on an address of their own.
 - `ironwire-openapi`: OpenAPI documents, from the routes and their types.
 - `ironwire-jobs`: work at certain times, on one instance at a time.
+- `ironwire-config`: settings from files, with profiles.
 - `ironwire-cache`: values in memory, each loaded once.
 - `ironwire-test`: a client for the tests of an application, without a network.
 - `starter`: what `scripts/new-app.sh` makes a new application of. **To begin,
@@ -93,7 +95,7 @@ async fn main() -> std::io::Result<()> {
   `REQUEST_TIMEOUT_SECONDS` and `WRITE_TIMEOUT_SECONDS` (30),
   `SHUTDOWN_DELAY_SECONDS` (0), `SHUTDOWN_TIMEOUT_SECONDS` (30),
   `ACCESS_LOG` (true). `RUST_LOG` and `LOG_FORMAT=json` set the log.
-  `ironwire_web::settings` reads those of your own.
+  `ironwire_web::settings` reads those of your own. The next section has files for them.
 - SIGTERM stops it: requests in flight are answered first.
 
 A test talks to the same connection code through a pipe in memory:
@@ -107,6 +109,38 @@ What it does not do: HTTP/2, TLS (put a proxy in front, as `deploy/` does),
 WebSockets, and request bodies as a stream, since the proven connection
 machine only answers complete requests. A connection ends after 1,000
 requests, for the same reason. `docs/benchmarks.md` has its speed.
+
+## Files of settings
+
+`ironwire-config` reads settings from files of TOML, below those of the environment, with
+`toml` (1.2.3 of 2026-11-25). An application without this crate compiles none of it.
+
+```rust
+let settings = Settings::from_env(&["DATABASE_URL"])?;      // the names of the secrets
+let config = Config::from_variables(settings.variables())?;
+let data = DataConfig::from_variables(settings.variables())?;
+let page_size = settings.optional("PAGE_SIZE")?.unwrap_or(50);
+settings.check_unused()?;
+```
+
+```toml
+# config.toml: a setting has the name of its variable, and a table the first part of it
+max_body_bytes = 1048576
+stock.url = "http://stock:8080"         # STOCK_URL
+```
+
+- **Which value counts**: that of the environment; then of `config.<profile>.toml` for
+  each profile in `PROFILES` (`prod,eu`), the last one first; then of `config.toml`. They
+  are in `CONFIG_DIR`, or else where the application is started.
+- **A mistake stops the start**: a profile without a file, a name that is there twice, and,
+  with `check_unused`, a name that nobody reads.
+- **Secrets**: a file that has one of those names is an error. `DATABASE_URL_FILE` can name
+  a file with only the value, as Docker and Kubernetes make them.
+- **No error shows a value.** `settings.origins()` says where each came from.
+
+What it does not do: read a file again while the application runs, or fetch settings from
+a server. `RUST_LOG`, `LOG_FORMAT` and `OTEL_...` only work as variables; `check_unused`
+finds them in a file. A secret that you do not name is not found. `examples/crud` uses it.
 
 ## A document of the API
 
@@ -718,7 +752,55 @@ telemetry.stop().await;
   `OTEL_TRACES_SAMPLER`, `OTEL_EXPORTER_OTLP_HEADERS`.
 - A span has the path of a request, and neither its query, a header nor a body.
 
-There are no metrics yet of the pool of connections, of calls or of events.
+- With the feature `prometheus`, `telemetry.prometheus()` gives the metrics as text to a
+  Prometheus that asks for them: see the next section.
+
+There are no metrics yet of the pool of connections, of calls or of events. An
+application can add its own with `opentelemetry::global::meter`.
+
+## For those who run it
+
+`ironwire-manage` answers on an address of its own, so that what it says does not go
+out with the application:
+
+```rust
+let asked = db.clone();
+let health = Health::new()
+    .check("database", move || { let db = asked.clone(); async move { db.ping().await } })
+    .optional("mail", ping_mail);               // shown, and the application goes on without it
+let manage = Manage::new("shop", env!("CARGO_PKG_VERSION"))
+    .health(health.clone())
+    .setting("PAGE_SIZE", page_size)
+    .metrics(telemetry.prometheus())
+    .start(ManageConfig::from_env()?)
+    .await?;
+let app = router.ready_check(move |_| health.clone().ready()).with_state(state);
+Server::new(app, config).run().await?;
+manage.stop().await;
+```
+
+    curl http://127.0.0.1:8090/health       # {"ok":true,"checks":[{"name":"database","ok":true,...}]}
+
+- `/health` says how each check went; 503 if one that is needed fails. Each has 2
+  seconds, and they are asked once a second at most, however many ask.
+- `/info` has the name, the version, the uptime, and what `info` adds.
+- `/settings` has what `setting` was told, and `/metrics` the metrics for Prometheus.
+  Neither is there unless the application asks for it.
+
+Who may see it:
+
+- **It listens on 127.0.0.1:8090** (`MANAGEMENT_ADDRESS`). With an address that others
+  can reach, it does not start without a `MANAGEMENT_TOKEN` of 32 characters or more,
+  which each request then has to send as `Authorization: Bearer ...`. It has no TLS.
+- **Without a token, everybody on this machine can read it**, but not a web page through
+  the browser of somebody there: a name in `Host` has to be `localhost`. Behind a proxy,
+  the proxy has that address, so whoever it lets through can read it.
+- **It never shows the environment**, and of a check that fails neither the error nor the
+  address: the log has them. What `setting` is told is shown as it is.
+
+It cannot change anything: no log level, no shutdown, no dump of memory. Kubernetes and
+load balancers ask the application itself, at `/health` and `/ready`. An application
+without this crate compiles none of it. `examples/crud` uses it.
 
 ## Two services
 

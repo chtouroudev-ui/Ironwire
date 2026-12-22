@@ -61,9 +61,11 @@ ironwire/
 │   ├── examples/            # sample applications, and the service of bench/crud
 │   ├── ironwire-cache/      # values in memory, each loaded once
 │   ├── ironwire-client/     # HTTP calls to other services: retries, circuit breaker
+│   ├── ironwire-config/     # settings from files, with profiles
 │   ├── ironwire-core/       # the safe wrapper, its tests and load test
 │   ├── ironwire-data/       # PostgreSQL and SQLite: pool, repositories, transactions, migrations
 │   ├── ironwire-jobs/       # work at certain times, on one instance at a time
+│   ├── ironwire-manage/     # health, information, metrics, on an address of their own
 │   ├── ironwire-messaging/  # events between services: NATS JetStream, outbox, inbox
 │   ├── ironwire-mongo/      # MongoDB: repositories, filters, transactions
 │   ├── ironwire-openapi/    # OpenAPI documents from routes and types

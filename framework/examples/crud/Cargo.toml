@@ -7,7 +7,9 @@ description = "A sample ironwire-web application with PostgreSQL"
 license = "Apache-2.0"
 
 [dependencies]
+ironwire-config = { path = "../../ironwire-config" }
 ironwire-data = { path = "../../ironwire-data" }
+ironwire-manage = { path = "../../ironwire-manage" }
 ironwire-openapi = { path = "../../ironwire-openapi" }
 ironwire-web = { path = "../../ironwire-web" }
 schemars = "1.2"

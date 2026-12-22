@@ -395,7 +395,7 @@ does; `framework/README.md` says what it does not do. None of it is proven.
 
 | Starters | Here | State |
 |---|---|---|
-| `spring-boot-starter`, `classic`, `logging`, `json`, `jackson` | `ironwire-web`: settings, logs, JSON with `serde_json` | done; configuration files are planned (6) |
+| `spring-boot-starter`, `classic`, `logging`, `json`, `jackson` | `ironwire-web`: settings, logs, JSON with `serde_json`; `ironwire-config`: files of settings with profiles | done |
 | `webmvc`, `web`, `webflux`, `tomcat`, `tomcat-runtime`, `jetty`, `jetty-runtime`, `reactor-netty` | `ironwire-web`, a server on the proven core | done |
 | `validation` | `ironwire-web`: `validate` | done |
 | `restclient`, `webclient` | `ironwire-client`, with retries and a circuit breaker | done |
@@ -408,7 +408,7 @@ does; `framework/README.md` says what it does not do. None of it is proven.
 | `restdocs` | `ironwire-openapi`: documents from the routes and types, and a page to read them | done |
 | `quartz` | `ironwire-jobs`: jobs at set times, each on one instance at a time | done, not those that are made at run time |
 | `cache` | `ironwire-cache`: in memory, with limits, each value loaded once | done; shared with Redis: planned (7) |
-| `actuator`, `micrometer-metrics` | health in detail, settings and metrics on a port of their own | planned (5); `/health` and `/ready` are done |
+| `actuator`, `micrometer-metrics` | `ironwire-manage`: health in detail, settings and metrics on a port of their own | done, to read only: it changes nothing |
 | `data-redis`, `data-redis-reactive`, `session-data-redis` | Redis, also for the cache and sessions | planned (7) |
 | `mail` | mail over SMTP | planned (8) |
 | `websocket` | WebSocket | planned (9) |

@@ -56,6 +56,8 @@ use tracing_subscriber::util::SubscriberInitExt;
 pub struct Telemetry {
     traces: SdkTracerProvider,
     metrics: SdkMeterProvider,
+    #[cfg(feature = "prometheus")]
+    registry: prometheus::Registry,
 }
 
 impl Telemetry {
@@ -86,7 +88,18 @@ impl Telemetry {
         if goes("METRICS") {
             metrics = metrics.with_periodic_exporter(MetricExporter::builder().with_http().build()?);
         }
-        let telemetry = Telemetry { traces: traces.build(), metrics: metrics.build() };
+        #[cfg(feature = "prometheus")]
+        let registry = prometheus::Registry::new();
+        #[cfg(feature = "prometheus")]
+        {
+            metrics = metrics.with_reader(opentelemetry_prometheus::exporter().with_registry(registry.clone()).build()?);
+        }
+        let telemetry = Telemetry {
+            traces: traces.build(),
+            metrics: metrics.build(),
+            #[cfg(feature = "prometheus")]
+            registry,
+        };
 
         let layer = tracing_opentelemetry::layer().with_tracer(telemetry.traces.tracer("ironwire"));
         let layer = layer.with_location(false).with_target(false).with_threads(false);
@@ -94,6 +107,14 @@ impl Telemetry {
         global::set_meter_provider(telemetry.metrics.clone());
         set_tracer(Tracer { inject, adopt });
         Ok(telemetry)
+    }
+
+    /// Gives all metrics as text, in the format of Prometheus: for `/metrics` of
+    /// `ironwire-manage`. They still go to a collector, if there is one.
+    #[cfg(feature = "prometheus")]
+    pub fn prometheus(&self) -> impl Fn() -> Result<String, BoxError> + Send + Sync + 'static {
+        let registry = self.registry.clone();
+        move || Ok(prometheus::TextEncoder::new().encode_to_string(&registry.gather())?)
     }
 
     /// Sends what is left, for 5 seconds at most. The last thing to do in `main`.
