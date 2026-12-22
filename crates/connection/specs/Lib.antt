@@ -1,6 +1,8 @@
 -- The specification of the `Connection` field and of persistence
 -- (RFC 9110, section 7.6.1; RFC 9112, section 9.3).
 
+pub mod Allows
+
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use Bool, List, [], cond, drop, eqb, false, length, ltb, take, true, ℕ, ◌||◌, ◌&&◌, ◌∷◌
 from Rattle.body.specs use same_ci

@@ -19,9 +19,13 @@ oneconn=$(bazel cquery -c opt --output=files //oneconn 2>/dev/null | head -1)
 (cd bench/rust && cargo build --release --locked -q) >&2
 bench=bench/rust/target/release/connbench
 
+for port in 18080 18190; do
+  if ss -ltn | grep -q ":$port "; then echo "port $port is taken" >&2; exit 1; fi
+done
+
 "$server" 127.0.0.1:18080 threads > /dev/null 2>&1 &
 threads=$!
-systemd-socket-activate -l 127.0.0.1:18090 --inetd -a "$oneconn" > /dev/null 2>&1 &
+systemd-socket-activate -l 127.0.0.1:18190 --inetd -a "$oneconn" > /dev/null 2>&1 &
 activate=$!
 trap 'kill $threads $activate 2>/dev/null || true' EXIT
 sleep 1
@@ -35,7 +39,7 @@ sleep 1
     for run in "keepalive 64 200000" "fresh 64 20000" "fresh 1 5000"; do
       set -- $run
       echo "threads $("$bench" 127.0.0.1:18080 "$1" "$2" "$3")"
-      echo "oneconn $("$bench" 127.0.0.1:18090 "$1" "$2" "$3")"
+      echo "oneconn $("$bench" 127.0.0.1:18190 "$1" "$2" "$3")"
     done
   done
   echo "load after: $(cut -d' ' -f1-3 /proc/loadavg)"

@@ -1,21 +1,55 @@
 //! Serves one HTTP/1.1 connection on file descriptors 0 (in) and 1 (out),
 //! then exits: systemd starts one per connection with `Accept=yes`, as
 //! inetd does. Proven never to panic, and to make no system call but
-//! reads of 0 and writes to 1 (`specs.Allowed`).
+//! reads of 0 and writes to 1 (`specs.Allowed`). Each request is read by
+//! `parse_request`, routed by `router::dispatch`, and what the connection
+//! does next is decided by the proven state machine of `lifecycle`.
 
 #![never_panics]
 
 use std::io;
 use std::os::linux;
-use request::{parse_request, Request};
+use connection::persistent;
+use lifecycle::{action, next, served, Action, Event, Phase, MAX_REQUESTS};
+use request::{parse_head, parse_request, Head, Request};
+use request_line::{path_len, Version};
+use router::{dispatch, param, parse_number, Digits, Dispatch, Param};
 
 const INPUT: u32 = 0;
 const OUTPUT: u32 = 1;
 
-/// The answer to every complete request, for now.
-const ANSWER: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nok\n";
-/// The answer to bytes that are no request, or one too large to read.
+/// The routes, one per line, in the format of `router::dispatch`.
+const ROUTES: &[u8] = b"GET /\nGET /health\nGET /users/:id";
+
+/// What to answer to a complete request.
+#[derive(Copy, Clone, Drop)]
+enum Answer {
+    Home,
+    Health,
+    User,
+    BadId,
+    NotFound,
+    NotAllowed,
+}
+
+// Each answer, to keep the connection open and to close it. The bodies are
+// fixed, so their lengths are written here.
+const HOME: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 47\r\n\r\nIronwire: one connection, with its I/O proven.\n";
+const HOME_LAST: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 47\r\nConnection: close\r\n\r\nIronwire: one connection, with its I/O proven.\n";
+const HEALTH: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 3\r\n\r\nok\n";
+const HEALTH_LAST: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 3\r\nConnection: close\r\n\r\nok\n";
+const USER: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\nuser found\n";
+const USER_LAST: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\nConnection: close\r\n\r\nuser found\n";
+const BAD_ID: &[u8] = b"HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 23\r\n\r\nthe id is not a number\n";
+const BAD_ID_LAST: &[u8] = b"HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 23\r\nConnection: close\r\n\r\nthe id is not a number\n";
+const NOT_FOUND: &[u8] = b"HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 10\r\n\r\nnot found\n";
+const NOT_FOUND_LAST: &[u8] = b"HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 10\r\nConnection: close\r\n\r\nnot found\n";
+const NOT_ALLOWED: &[u8] = b"HTTP/1.1 405 Method Not Allowed\r\nContent-Type: text/plain\r\nContent-Length: 19\r\n\r\nmethod not allowed\n";
+const NOT_ALLOWED_LAST: &[u8] = b"HTTP/1.1 405 Method Not Allowed\r\nContent-Type: text/plain\r\nContent-Length: 19\r\nConnection: close\r\n\r\nmethod not allowed\n";
+/// The answer to bytes that are no request.
 const BAD: &[u8] = b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+/// The answer to a request larger than the buffer.
+const TOO_LARGE: &[u8] = b"HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 
 /// A write may take only some of the bytes.
 fn write_all(mut bytes: &[u8]) -> Result<(), ()>
@@ -69,7 +103,77 @@ fn shift(buf: &mut [u8], from: usize, to: usize)
     }
 }
 
-/// Answers each request until the input ends, an error, or a bad request.
+/// Whether to close after this request, whose head is `head`: by the
+/// rule of RFC 9112, section 9.3 (`connection::persistent`), and always
+/// for HTTP/1.0, whose keep-alive answer would need one more field.
+fn closes(head: &[u8]) -> bool {
+    match parse_head(head) {
+        Head::Complete(m, t, v, n, e) => match v {
+            Version::Http10 => true,
+            Version::Http11 => !persistent(v, &head[m + t + 12..e], n),
+        },
+        Head::Partial => true,
+        Head::Invalid(_) => true,
+    }
+}
+
+/// The answer to the request whose head is `head`.
+fn choose(head: &[u8]) -> Answer {
+    let (m, t) = match parse_head(head) {
+        Head::Complete(m, t, _, _, _) => (m, t),
+        Head::Partial => return Answer::NotFound,
+        Head::Invalid(_) => return Answer::NotFound,
+    };
+    let target = &head[m + 1..m + 1 + t];
+    let path = &target[..path_len(target)];
+    match dispatch(ROUTES, &head[..m], path) {
+        Dispatch::Found(0, _, _) => Answer::Home,
+        Dispatch::Found(1, _, _) => Answer::Health,
+        Dispatch::Found(_, s, v) => match param(&ROUTES[s..s + v], path, 0) {
+            Param::At(a, w) => match parse_number(&path[a..a + w]) {
+                Digits::Valid(_) => Answer::User,
+                Digits::Invalid => Answer::BadId,
+            },
+            Param::Missing => Answer::BadId,
+        },
+        Dispatch::MethodNotAllowed => Answer::NotAllowed,
+        Dispatch::NotFound => Answer::NotFound,
+    }
+}
+
+/// Sends the answer, with `Connection: close` if `close`.
+fn send(answer: Answer, close: bool) -> Result<(), ()>
+    spec { λ run. limited_to (λ _ _ _. call_on "write" 1) this-clauses run }
+    requires io { specs.Allowed io.old }
+    always io { specs.Own specs.Allowed io.log }
+    ensures io { specs.Allowed io.new }
+{
+    let bytes = match answer {
+        Answer::Home => if close { HOME_LAST } else { HOME },
+        Answer::Health => if close { HEALTH_LAST } else { HEALTH },
+        Answer::User => if close { USER_LAST } else { USER },
+        Answer::BadId => if close { BAD_ID_LAST } else { BAD_ID },
+        Answer::NotFound => if close { NOT_FOUND_LAST } else { NOT_FOUND },
+        Answer::NotAllowed => if close { NOT_ALLOWED_LAST } else { NOT_ALLOWED },
+    };
+    write_all(bytes)
+}
+
+/// What the first `filled` bytes of `buf` hold, for the connection
+/// machine, and where the request ends if it is complete.
+fn see(buf: &[u8], filled: usize) -> (Event, usize)
+    requires { filled ≤ length buf.now }
+    ensures { result.1 ≤ filled }
+{
+    match parse_request(buf.split_at(filled).0) {
+        Request::Complete(_, _, end) => (Event::Complete(closes(buf.split_at(end).0)), end),
+        Request::Partial => (Event::Partial(filled == buf.len()), 0),
+        Request::Invalid(_) => (Event::Invalid, 0),
+    }
+}
+
+/// Answers each request, in order, as `lifecycle` says, until the
+/// connection ends.
 fn serve() -> Result<(), ()>
     spec { λ run. limited_to (λ _. call_named "read" ∪ call_on "write" 1) this-clauses run }
     requires io { specs.Allowed io.old }
@@ -78,25 +182,33 @@ fn serve() -> Result<(), ()>
 {
     let mut buf = [0; 65536];
     let mut filled = 0;
+    let mut phase = Phase::Open;
+    let mut n = 0;
     loop {
-        match parse_request(buf.split_at(filled).0) {
-            Request::Complete(_, _, end) => {
-                write_all(ANSWER)?;
+        let (event, end) = see(&buf, filled);
+        let todo = action(phase, n, event);
+        let after = next(phase, n, event);
+        if n < MAX_REQUESTS {
+            n = served(phase, n, event);
+        }
+        phase = after;
+        match todo {
+            Action::Answer(close) => {
+                send(choose(buf.split_at(end).0), close)?;
+                if close {
+                    return Ok(());
+                }
                 shift(&mut buf, end, filled);
                 filled -= end;
                 continue;
             }
-            Request::Invalid(_) => {
-                write_all(BAD)?;
-                return Ok(());
-            }
-            Request::Partial => {
+            Action::Read => {
                 if filled == buf.len() {
-                    write_all(BAD)?;
+                    write_all(TOO_LARGE)?;
                     return Ok(());
                 }
                 let count = match read_in(buf.split_at_mut(filled).1) {
-                    Some(n) => n,
+                    Some(k) => k,
                     None => return Err(()),
                 };
                 if count == 0 {
@@ -104,6 +216,18 @@ fn serve() -> Result<(), ()>
                 }
                 filled += count;
             }
+            Action::TooLarge => {
+                write_all(TOO_LARGE)?;
+                return Ok(());
+            }
+            Action::BadRequest => {
+                write_all(BAD)?;
+                return Ok(());
+            }
+            Action::Wait => return Ok(()),
+            Action::Shutdown => return Ok(()),
+            Action::Drain => return Ok(()),
+            Action::Close => return Ok(()),
         }
     }
 }

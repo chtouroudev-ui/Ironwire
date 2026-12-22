@@ -23,30 +23,45 @@ no axiom of ours:
   descriptor of a write but not of a read, so this part rests on the IO
   clause, which the threat model says is checked of the code, not of the
   executable.
-- **Requests are read by the proven parser.** Each request goes through
-  `request::parse_request` (proven total and equal to its specification:
-  no ambiguous framing, chunked bodies, pipelining).
+- **Requests are read, routed and answered by proven code.** Each request
+  goes through `request::parse_request` (no ambiguous framing, chunked
+  bodies, pipelining), `router::dispatch`, and the connection state machine
+  of `lifecycle`, all proven total and equal to their specifications.
 
 `proofs/Guarantee.antt` states the verdict's claim word for word, so the
-build fails if `main` ever loses its mark, its IO clause or its limit. A
-planted bug (a write to descriptor 2 in `write_all`) is rejected by the
-build.
+build fails if `main` ever loses its mark, its IO clause or its limit.
+Planted bugs are rejected by the build: a write to descriptor 2 in
+`write_all`, and a slice one byte past the head in `closes`.
 
 ## What it does
 
-It reads into a 64 KiB buffer and answers each complete request in order:
+It reads into a 64 KiB buffer. Each request is read by `parse_request`,
+and what happens next is decided by `lifecycle`, the proven connection
+state machine that `server/` uses too: answer a complete request, read
+more, refuse, or close. It keeps the connection open as RFC 9112 says
+(`connection::persistent`), closes it after an HTTP/1.0 request, and
+answers at most 1,000 requests on one connection, the last with
+`Connection: close`.
 
-| Input | Answer |
+Requests are routed by `router::dispatch` on this table:
+
+| Request | Answer |
 |---|---|
-| a complete request (any method, any path, with or without a body) | `200 OK`, body `ok` |
-| bytes that can be no request | `400 Bad Request`, then it exits |
-| a request larger than 64 KiB | `400 Bad Request`, then it exits |
+| `GET /` | `200`, a line of text |
+| `GET /health` | `200`, `ok` |
+| `GET /users/:id` | `200` if `:id` is a number (`router::param`, `parse_number`), else `400` |
+| another path | `404` |
+| a known path, another method | `405` |
+| bytes that can be no request | `400`, then it closes |
+| a request larger than 64 KiB | `413`, then it closes |
 | the end of the input | it exits, status 0 |
 | a failed read or write | it exits, status 1 |
 
-The answer is fixed for now. Routing (`router::dispatch`), the connection
-state machine (`lifecycle`) and written responses (`response`) are the
-next step.
+The answers are written in the source as constants, two of each (one with
+`Connection: close`), because it allocates nothing: an answer with a body
+that changes, written by the proven `response` crate, needs either the heap
+(whose system calls the limit would then have to allow) or a writer into a
+fixed buffer. That is the next step.
 
 ## What is not covered
 
@@ -60,9 +75,13 @@ next step.
   (`RuntimeMaxSec=` on the service) or in a proxy in front.
 - **How many copies run.** One process per connection; systemd's
   `MaxConnections=` on the socket bounds them.
-- **The parser crates' own limit.** To be called from `main`, `request`,
-  `request_line`, `headers` and `body` each state in `specs/Allows.antt`
-  that their functions do no IO at all (`no_more`), and the build proves it.
+- **The called crates' own limit.** To be called from `main`, `request`,
+  `request_line`, `headers`, `body`, `connection`, `router` and `lifecycle`
+  each state in `specs/Allows.antt` that their functions do no IO at all
+  (`no_more`; only `router::compile` may allocate, and `oneconn` does not
+  call it), and the build proves it.
+- **The `Host` field.** Unlike `server/`, it does not check that an
+  HTTP/1.1 request has exactly one `Host` field.
 
 ## Running it
 
