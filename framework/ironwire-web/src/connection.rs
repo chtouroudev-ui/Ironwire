@@ -17,13 +17,12 @@ use std::cell::RefCell;
 use std::future::poll_fn;
 use std::io;
 use std::net::SocketAddr;
-use std::pin::pin;
+use std::pin::{Pin, pin};
 use std::sync::Arc;
 use std::task::Poll;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::sync::watch;
-use tokio::time::{Instant, timeout, timeout_at};
+use tokio::time::{Instant, Sleep, sleep_until, timeout, timeout_at};
 
 /// How much room to have before a read.
 const READ: usize = 8 << 10;
@@ -76,7 +75,10 @@ struct Connection<I> {
     io: I,
     peer: Option<SocketAddr>,
     shared: Arc<Shared>,
-    stage: watch::Receiver<Stage>,
+    /// Done when the server is stopping. This and `clock` last as long as the
+    /// connection, since to register new ones for each read is slow.
+    stopping: Pin<Box<dyn Future<Output = ()> + Send>>,
+    clock: Pin<Box<Sleep>>,
     input: BytesMut,
     pending: Option<Pending>,
     /// When the request that is being read has to be complete.
@@ -91,14 +93,19 @@ pub(crate) async fn run<I>(io: I, peer: Option<SocketAddr>, shared: Arc<Shared>)
 where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    let idle = Instant::now() + shared.config.idle_timeout;
+    let mut stage = shared.stage.subscribe();
     let connection = Connection {
         io,
         peer,
-        stage: shared.stage.subscribe(),
+        stopping: Box::pin(async move {
+            let _ = stage.wait_for(|it| *it == Stage::Closing).await;
+        }),
+        clock: Box::pin(sleep_until(idle)),
         input: BytesMut::new(),
         pending: None,
         due: None,
-        idle: Instant::now() + shared.config.idle_timeout,
+        idle,
         output: Vec::new(),
         shared,
     };
@@ -178,24 +185,36 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
     }
 
     fn is_closing(&self) -> bool {
-        *self.stage.borrow() == Stage::Closing
+        *self.shared.stage.borrow() == Stage::Closing
     }
 
     /// Reads more. `None` if there was nothing for too long, or if the server
     /// is stopping and no request has begun.
     async fn fill(&mut self) -> io::Result<Option<usize>> {
         self.input.reserve(READ);
-        let read = self.io.read_buf(&mut self.input);
-        let read = if let Some(due) = self.due {
-            timeout_at(due, read).await
-        } else {
-            tokio::select! {
-                biased;
-                it = timeout_at(self.idle, read) => it,
-                _ = self.stage.wait_for(|it| *it == Stage::Closing) => return Ok(None),
+        let mut read = pin!(self.io.read_buf(&mut self.input));
+        let end = self.due.unwrap_or(self.idle);
+        let read = poll_fn(|cx| {
+            if let Poll::Ready(it) = read.as_mut().poll(cx) {
+                return Poll::Ready(Some(it));
             }
-        };
-        let Ok(count) = read else { return Ok(None) };
+            if self.due.is_none() && self.stopping.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(None);
+            }
+            // The clock can be set to a time before `end`, and is only set
+            // again once that comes.
+            if self.clock.deadline() > end {
+                self.clock.as_mut().reset(end);
+            }
+            while self.clock.as_mut().poll(cx).is_ready() {
+                if self.clock.deadline() >= end {
+                    return Poll::Ready(None);
+                }
+                self.clock.as_mut().reset(end);
+            }
+            Poll::Pending
+        });
+        let Some(count) = read.await else { return Ok(None) };
         let count = count?;
         if self.due.is_none() && count > 0 {
             self.due = Some(Instant::now() + self.shared.config.read_timeout);
@@ -304,6 +323,9 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
         let hosts = headers.get_all(header::HOST).iter().count();
         if hosts > 1 || (hosts == 0 && head.version == Version::Http11) {
             return Err(invalid("A request needs exactly one Host field."));
+        }
+        if !headers.get(header::HOST).is_none_or(|it| is_host(it.as_bytes())) {
+            return Err(invalid("The Host field is not valid."));
         }
         let body = match framing(&block, head.field_count) {
             Framing::NoBody => Unread::Sized(0),
@@ -483,6 +505,12 @@ fn read_body(input: &mut BytesMut, body: &mut Unread, limit: usize) -> Result<Op
             }
         }
     }
+}
+
+/// Whether `value` can be a host with an optional port. It can be empty. The
+/// characters are those of RFC 3986, section 3.2, without `@`.
+fn is_host(value: &[u8]) -> bool {
+    value.iter().all(|it| it.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=%:[]".contains(it))
 }
 
 fn has_no_body(status: StatusCode) -> bool {

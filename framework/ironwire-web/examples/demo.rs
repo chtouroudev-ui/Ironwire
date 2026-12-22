@@ -29,6 +29,8 @@ async fn main() -> std::io::Result<()> {
     ironwire_web::init_logging();
     let app = Router::new()
         .route("/", get(async || "Ironwire: HTTP parsing and routing proven in Rattle.\n"))
+        // As the server says it, instead of the framework's own.
+        .route("/health", get(async || "ok\n"))
         .route("/users/:id", get(user))
         .route("/echo", post(async |body: Bytes| body))
         .route("/search", get(search))

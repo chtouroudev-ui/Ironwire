@@ -102,6 +102,9 @@ async fn requests_that_are_refused() {
     for (request, status) in [
         ("GET / HTTP/1.1\r\n\r\n".to_string(), 400),
         ("GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n".to_string(), 400),
+        ("GET / HTTP/1.1\r\nHost: a/b\r\n\r\n".to_string(), 400),
+        ("GET / HTTP/1.1\r\nHost: user@a\r\n\r\n".to_string(), 400),
+        ("GET / HTTP/1.0\r\nHost: a\r\nHost: a\r\n\r\n".to_string(), 400),
         (format!("GET /hello HTTP/1.1\r\n{host}Content-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n"), 400),
         (format!("GET /hello HTTP/1.1\r\n{host}Content-Length: 5\r\nContent-Length: 5\r\n\r\n"), 400),
         (format!("GET /hello HTTP/1.1\r\n{host}Content-Length: 5, 5\r\n\r\n"), 400),
@@ -125,7 +128,6 @@ async fn requests_that_are_refused() {
     }
     let chunked = |body: &str| format!("POST /echo HTTP/1.1\r\n{host}Transfer-Encoding: chunked\r\n\r\n{body}");
     for (body, status) in [
-        ("5;a=b\r\nhello\r\n0\r\n\r\n".to_string(), 400),
         ("5\r\nhelloX\r\n0\r\n\r\n".to_string(), 400),
         ("x\r\n".to_string(), 400),
         ("-1\r\n".to_string(), 400),

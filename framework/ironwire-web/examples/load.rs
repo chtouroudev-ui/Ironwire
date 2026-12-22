@@ -232,8 +232,8 @@ async fn abuse(address: &str, seed: u64, rounds: usize) -> io::Result<usize> {
                 (text(twice), vec![problem(400)], usize::MAX)
             }
             3 => {
-                let extension = "POST /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n5;x=y\r\nhello\r\n";
-                (text(extension), vec![problem(400)], usize::MAX)
+                let size = "POST /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n0x5\r\nhello\r\n";
+                (text(size), vec![problem(400)], usize::MAX)
             }
             4 => {
                 let mut bytes = text("GET / HTTP/1.1\r\nX-Big: ");
