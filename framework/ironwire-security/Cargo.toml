@@ -7,6 +7,8 @@ description = "Sign-in for ironwire-web applications: JWT, roles, OpenID Connect
 license = "Apache-2.0"
 
 [dependencies]
+aws-lc-rs = "1"
+base64 = "0.23"
 cookie = "0.18"
 http = "1"
 ironwire-web = { path = "../ironwire-web" }
@@ -26,8 +28,6 @@ tower-service = "0.3"
 tracing = "0.1"
 
 [dev-dependencies]
-aws-lc-rs = "1"
-base64 = "0.23"
 ironwire-test = { path = "../ironwire-test" }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::net::TcpListener;
 
 pub const AUDIENCE: &str = "items-api";
@@ -149,6 +149,10 @@ pub struct Behaviour {
     /// Replaces an ID token after it is signed.
     pub change_token: Option<ChangeToken>,
     pub keys_are_down: bool,
+    /// How long it takes to answer a token request.
+    pub token_delay: Duration,
+    /// Answers token requests with this status, as a gateway whose server is away.
+    pub token_status: Option<StatusCode>,
     pub token_lifetime: Option<u64>,
     /// Every secret that has been given out or taken in.
     pub secrets: Vec<String>,
@@ -161,6 +165,8 @@ pub struct Provider {
     pub url: String,
     pub behaviour: Mutex<Behaviour>,
     pub key_requests: AtomicUsize,
+    /// All token requests, good or bad; those in flight; and the most of these.
+    pub token_load: [AtomicUsize; 3],
 }
 
 fn random() -> String {
@@ -180,6 +186,8 @@ impl Provider {
             change_claims: None,
             change_token: None,
             keys_are_down: false,
+            token_delay: Duration::ZERO,
+            token_status: None,
             token_lifetime: Some(300),
             secrets: vec![SECRET.to_string()],
             token_requests: Vec::new(),
@@ -189,13 +197,28 @@ impl Provider {
             url: format!("http://{}", listener.local_addr().unwrap()),
             behaviour: Mutex::new(behaviour),
             key_requests: AtomicUsize::new(0),
+            token_load: Default::default(),
         });
         let [a, b, c, d] = std::array::from_fn(|_| provider.clone());
         let app = Router::new()
             .route("/.well-known/openid-configuration", get(move || std::future::ready(Json(a.metadata()))))
             .route("/jwks", get(move || std::future::ready(b.jwks())))
             .route("/authorize", get(move |Query(query)| std::future::ready(c.authorize(&query))))
-            .route("/token", post(move |headers: HeaderMap, body: String| std::future::ready(d.token(&headers, &body))))
+            .route("/token", post(move |headers: HeaderMap, body: String| {
+                let (provider, delay) = (d.clone(), d.behaviour.lock().unwrap().token_delay);
+                async move {
+                    let [all, now, most] = &provider.token_load;
+                    all.fetch_add(1, Ordering::SeqCst);
+                    most.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                    tokio::time::sleep(delay).await;
+                    now.fetch_sub(1, Ordering::SeqCst);
+                    let status = provider.behaviour.lock().unwrap().token_status;
+                    match status {
+                        Some(status) => (status, "<h1>Sorry</h1>").into_response(),
+                        None => provider.token(&headers, &body).into_response(),
+                    }
+                }
+            }))
             .with_state(());
         let config = Config { access_log: false, ..Config::default() };
         tokio::spawn(Server::new(app, config).serve(listener, std::future::pending()));
@@ -223,6 +246,10 @@ impl Provider {
         json!({
             "iss": self.url, "aud": AUDIENCE, "sub": "user-1", "exp": now() + 300, "iat": now(), "roles": ["USER"],
         })
+    }
+
+    pub fn token_calls(&self) -> usize {
+        self.token_load[0].load(Ordering::SeqCst)
     }
 
     fn metadata(&self) -> Value {

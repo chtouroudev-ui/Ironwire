@@ -15,3 +15,6 @@ created, read, changed and deleted.
 - `src/lib.rs`: the routes.
 - `src/main.rs`: settings, start and stop.
 - `tests/api.rs`: the tests, each with a database of its own.
+- `roles.sh`: the users of the database. `app` owns its database and can do
+  nothing else; `tests` can create databases, for `cargo test`. It runs once, when
+  the data is new.

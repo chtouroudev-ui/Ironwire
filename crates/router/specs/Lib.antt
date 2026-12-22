@@ -4,7 +4,7 @@
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, [], cond, drop, eqb, false, leb, length, ltb, take, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌+◌, ◌-◌, ◌*◌
-from Rattle.router.types use Route, Param, Dispatch, Digits, Piece, Decoded, Query
+from Rattle.router.types use Route, Param, Dispatch, Digits, Piece, Decoded, Query, Seg
 
 -- Whether `buf` starts with the byte `b`.
 abbrev pub starts_with : List ℕ → ℕ → Bool
@@ -45,6 +45,39 @@ walk (suc l) n p q = cond (eqb (length p) 0) (cond (eqb (length q) 0) (Route.Mat
 
 abbrev pub match_route : List ℕ → List ℕ → Route
 match_route pattern path = walk (suc (length pattern)) 0 pattern path
+
+-- Helpers of the proof of the function `match_route`, not part of
+-- what it promises. `seg_eq p q` compares the segment at the start of `p`
+-- with the one at the start of `q` while reading them, as the code does:
+-- `Same k` when they are equal and `k` bytes long, `Differ` otherwise
+-- (`proofs/Segment.antt` proves it says the same as `same` and `seg_len`).
+-- `seg_end r i`: the pattern's segment ended after `i` bytes; the path's
+-- has to end there too.
+abbrev pub seg_end : List ℕ → ℕ → Seg
+seg_end r i = cond (eqb (length r) 0) (Seg.Same i) (cond (starts_with r 47) (Seg.Same i) Seg.Differ)
+
+abbrev pub seg_go : List ℕ → List ℕ → ℕ → Seg
+seg_go [] r i = seg_end r i
+seg_go (c ∷ cs) r i = cond (eqb c 47) (seg_end r i)
+  (cond (eqb (length r) 0) Seg.Differ
+    (cond (starts_with r c) (seg_go cs (drop 1 r) (suc i)) Seg.Differ))
+
+abbrev pub seg_eq : List ℕ → List ℕ → Seg
+seg_eq p q = seg_go p q 0
+
+-- `walk` with the literal segments compared by `seg_eq`: the same answer
+-- (`proofs/Segment.antt`), in the shape of the code.
+abbrev pub walk_eq : ℕ → ℕ → List ℕ → List ℕ → Route
+walk_eq zero _ _ _ = Route.NoMatch
+walk_eq (suc l) n p q = cond (eqb (length p) 0) (cond (eqb (length q) 0) (Route.Match n) Route.NoMatch)
+  (cond (starts_with p 47 && starts_with q 47)
+    (cond (starts_with (drop 1 p) 58)
+      (cond (eqb (seg_len (drop 1 q)) 0) Route.NoMatch
+        (walk_eq l (suc n) (drop (1 + seg_len (drop 1 p)) p) (drop (1 + seg_len (drop 1 q)) q)))
+      (elim (seg_eq (drop 1 p) (drop 1 q)) [
+        | Seg.Same k ↦ walk_eq l n (drop (1 + k) p) (drop (1 + k) q)
+        | Seg.Differ ↦ Route.NoMatch ]))
+    Route.NoMatch)
 
 -- The same walk, looking for parameter number `k` (from 0). `pos` is where
 -- `q` starts in the path. At(s, v): the parameter is path[s..s+v]. It does

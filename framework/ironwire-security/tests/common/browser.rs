@@ -1,11 +1,14 @@
 //! What a browser does in a sign-in.
 
+#![allow(dead_code)]
+
 use crate::common::{CLIENT, Provider, SECRET};
 use cookie::Cookie;
-use ironwire_security::{Auth, AuthUser, MemoryStore, Oidc, OidcConfig};
+use ironwire_security::{Auth, AuthUser, MemoryStore, Oidc, OidcConfig, SessionStore};
 use ironwire_test::{TestClient, TestResponse};
-use ironwire_web::{Router, get, post};
+use ironwire_web::{Config, Router, get, post};
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 pub const ORIGIN: &str = "https://app.example";
 
@@ -16,7 +19,16 @@ pub fn config(provider: &Provider) -> OidcConfig {
 }
 
 pub async fn application(config: OidcConfig) -> TestClient {
-    let oidc = Oidc::discover(config, MemoryStore::default()).await.unwrap();
+    application_with(config, MemoryStore::default()).await
+}
+
+pub async fn application_with(config: OidcConfig, store: impl SessionStore) -> TestClient {
+    application_within(config, store, Duration::from_secs(30)).await
+}
+
+/// With this time limit for a handler.
+pub async fn application_within(config: OidcConfig, store: impl SessionStore, limit: Duration) -> TestClient {
+    let oidc = Oidc::discover(config, store).await.unwrap();
     let auth = Auth::new().with_sessions(oidc.sessions());
     let admin = Router::new()
         .route("/", get(async || "admin").post(async || "changed"))
@@ -28,7 +40,8 @@ pub async fn application(config: OidcConfig) -> TestClient {
         .nest("/admin", admin)
         .merge(oidc.routes())
         .with_state(auth);
-    TestClient::new(app)
+    let config = Config { request_timeout: limit, access_log: false, ..Config::default() };
+    TestClient::with_config(app, config)
 }
 
 #[derive(Clone)]

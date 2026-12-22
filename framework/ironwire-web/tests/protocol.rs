@@ -140,18 +140,18 @@ async fn requests_that_are_refused() {
         (format!("0\r\nA: {}", "a".repeat(17_000)), 400),
         (format!("0\r\n{}\r\n", "A: b\r\n".repeat(101)), 400),
         ("ffffffffffffffff\r\n".to_string(), 413),
-        ("200001\r\n".to_string(), 413),
-        (format!("1fffff\r\n{}\r\n2\r\n", "a".repeat(0x1fffff)), 413),
+        ("40001\r\n".to_string(), 413),
+        (format!("3ffff\r\n{}\r\n2\r\n", "a".repeat(0x3ffff)), 413),
     ] {
         let answer = answers(&client, chunked(&body)).await;
         assert_eq!(answer.len(), 1);
         assert_eq!(answer[0].0, status, "{:?}", &body[..body.len().min(80)]);
     }
     // The longest body that is accepted.
-    let most = "a".repeat(2 << 20);
+    let most = "a".repeat(256 << 10);
     let sized = format!("POST /echo HTTP/1.1\r\n{host}Content-Length: {}\r\n\r\n{most}", most.len());
     assert!(answers(&client, sized).await == ok(&[&most]));
-    assert!(answers(&client, chunked(&format!("200000\r\n{most}\r\n0\r\n\r\n"))).await == ok(&[&most]));
+    assert!(answers(&client, chunked(&format!("40000\r\n{most}\r\n0\r\n\r\n"))).await == ok(&[&most]));
     // A request that is cut gets no answer.
     for cut in ["", "GET", "GET /hello HTTP/1.1\r\nHost: a\r\n", &chunked("5\r\nhel"), &chunked("0\r\n")] {
         assert_eq!(answers(&client, cut).await, []);
@@ -249,7 +249,9 @@ async fn a_connection_carries_a_thousand_requests() {
 /// How long the server keeps a connection on which `bytes` are sent, each a
 /// second after the one before.
 async fn kept(bytes: &[u8]) -> (Duration, Vec<u8>) {
-    let config = Config { idle_timeout: Duration::from_secs(20), read_timeout: Duration::from_secs(10), ..quiet() };
+    let seconds = Duration::from_secs;
+    let config = Config { idle_timeout: seconds(20), read_timeout: seconds(10), ..quiet() };
+    let config = Config { first_request_timeout: seconds(7), ..config };
     let client = TestClient::with_config(app(), config);
     let start = Instant::now();
     let (mut read, mut write) = tokio::io::split(client.connect());
@@ -273,9 +275,16 @@ async fn kept(bytes: &[u8]) -> (Duration, Vec<u8>) {
 #[tokio::test(start_paused = true)]
 async fn time_limits() {
     let seconds = |it: Duration| it.as_secs_f64().round() as u64;
-    // Silence, for the idle limit.
+    // Silence, for the limit of a new connection.
     let (time, answer) = kept(b"").await;
-    assert_eq!((seconds(time), answer.len()), (20, 0));
+    assert_eq!((seconds(time), answer.len()), (7, 0));
+    // Once there was a request, it can take longer.
+    let client = TestClient::with_config(app(), Config { idle_timeout: Duration::from_secs(20), ..quiet() });
+    let mut stream = client.connect();
+    stream.write_all(HELLO).await.unwrap();
+    let start = Instant::now();
+    stream.read_to_end(&mut Vec::new()).await.unwrap();
+    assert_eq!(seconds(start.elapsed()), 20);
     // One byte per second does not help: the whole request has a limit.
     let (time, answer) = kept(&[b'A'; 60]).await;
     assert_eq!((seconds(time), answer.len()), (10, 0));
@@ -363,6 +372,33 @@ async fn a_stop_is_announced_first() {
     assert_eq!((ask("/ready").await, ask("/health").await, ask("/hello").await), (503, 200, 200));
     done.await.unwrap();
     assert!(TcpStream::connect(address).await.is_err());
+}
+
+#[tokio::test]
+async fn an_address_has_so_many_connections() {
+    let hello = async |address| {
+        let mut stream = TcpStream::connect(address).await.unwrap();
+        let mut buffer = [0; 1000];
+        // The server can close it before it has read this.
+        let _ = stream.write_all(HELLO).await;
+        let count = stream.read(&mut buffer).await.unwrap_or(0);
+        (count > 0).then_some(stream)
+    };
+    let (address, _stop, _done) = listen(Config { max_connections_per_address: 2, ..quiet() }).await;
+    let (one, _two) = (hello(address).await.unwrap(), hello(address).await.unwrap());
+    for _ in 0..5 {
+        assert!(hello(address).await.is_none());
+    }
+    drop(one);
+    sleep(Duration::from_millis(100)).await;
+    let _three = hello(address).await.unwrap();
+    assert!(hello(address).await.is_none());
+
+    let (address, _stop, _done) = listen(Config { max_connections_per_address: 0, ..quiet() }).await;
+    let mut all = Vec::new();
+    for _ in 0..50 {
+        all.push(hello(address).await.unwrap());
+    }
 }
 
 #[tokio::test]

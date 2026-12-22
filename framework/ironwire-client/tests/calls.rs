@@ -33,10 +33,14 @@ fn failure<T>(result: Result<T, ClientError>) -> Failure {
     result.err().expect("an error").failure().clone()
 }
 
-/// An address where nobody listens.
-async fn nobody() -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    format!("http://{}", listener.local_addr().unwrap())
+/// An address where nobody listens, for as long as the socket is there: it has
+/// the port, so that no other test gets it, and refuses connections, since it
+/// does not listen.
+fn nobody() -> (tokio::net::TcpSocket, String) {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let url = format!("http://{}", socket.local_addr().unwrap());
+    (socket, url)
 }
 
 #[tokio::test]
@@ -174,7 +178,8 @@ async fn time_limits() {
 #[tokio::test]
 async fn the_log_has_no_path() {
     let fake = Fake::start([Say::Cut(String::new()), Say::Cut(text(200, "", "12345")[..45].into())]).await;
-    for url in [fake.url.clone(), fake.url.clone(), nobody().await] {
+    let (_socket, refused) = nobody();
+    for url in [fake.url.clone(), fake.url.clone(), refused] {
         let error = client(&fake).post(&format!("{url}/hunter2")).query("a", "hunter3").send().await.unwrap_err();
         let error = AppError::from(error);
         let mut next = error.cause().map(|it| &**it as &dyn std::error::Error);
@@ -256,7 +261,7 @@ async fn the_breaker_opens_and_closes() {
 
 #[tokio::test]
 async fn retries_stop_when_the_breaker_opens() {
-    let url = nobody().await;
+    let (_socket, url) = nobody();
     let config = ClientConfig { max_failures: 2, retries: 9, ..quick(&url) };
     let client = Client::new(config).unwrap();
     // The first error, which says more than that it is left alone.

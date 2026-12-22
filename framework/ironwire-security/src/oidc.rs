@@ -4,6 +4,7 @@
 use crate::fetch::{FetchError, Http, check_url};
 use crate::jwks::{KeyCache, KeySet, Keys};
 use crate::jwt::Algorithm;
+use crate::seal::SessionKey;
 use crate::session::{Login, SessionStore, Sessions};
 use crate::user::{AuthUser, roles_in};
 use http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -23,10 +24,13 @@ use openidconnect::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
+use tokio::sync::Semaphore;
+use tracing::Instrument;
 
 /// The claims that OpenID Connect does not define, such as the roles.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -87,6 +91,12 @@ pub struct OidcConfig {
     /// `SESSION_SECONDS`: how long a session lasts. 8 hours. A role that the
     /// provider takes away still counts until then.
     pub session_lifetime: Duration,
+    /// `SESSION_KEYS`: what encrypts a sign-in while the browser keeps it. The
+    /// first encrypts, and all decrypt. Several instances need the same: to
+    /// change the key, add the new one at the end everywhere, then move it to
+    /// the front everywhere, then take the old one away after 10 minutes.
+    /// Without any, each start makes one of its own.
+    pub session_keys: Vec<SessionKey>,
     /// How long the keys are kept.
     pub keys: KeyCache,
 }
@@ -116,6 +126,7 @@ impl OidcConfig {
             algorithms: vec![Algorithm::RS256],
             roles_claim: "roles".to_string(),
             session_lifetime: Duration::from_secs(8 * 3600),
+            session_keys: Vec::new(),
             keys: KeyCache::default(),
         }
     }
@@ -138,6 +149,7 @@ impl OidcConfig {
             algorithms: list(&variable, "OIDC_ALGORITHMS")?.unwrap_or(new.algorithms),
             roles_claim: optional(&variable, "OIDC_ROLES_CLAIM")?.unwrap_or(new.roles_claim),
             session_lifetime: optional(&variable, "SESSION_SECONDS")?.map_or(new.session_lifetime, Duration::from_secs),
+            session_keys: list(&variable, "SESSION_KEYS")?.unwrap_or_default(),
             ..new
         })
     }
@@ -171,6 +183,53 @@ struct Inner {
     sessions: Sessions,
     /// The path of `redirect_url`.
     callback: String,
+    tries: Mutex<Tries>,
+    /// Places for requests to exchange a code.
+    exchanges: Arc<Semaphore>,
+}
+
+/// How often one sign-in can ask the provider about a code. More than once only
+/// helps if the provider was away.
+const MOST_TRIES: u8 = 5;
+/// How many of the last sign-ins to count the tries of.
+const MOST_COUNTED: usize = 10_000;
+/// How many requests to exchange a code can be on their way at once, and how
+/// long one more waits for its turn.
+const MOST_EXCHANGES: usize = 32;
+const TURN: Duration = Duration::from_secs(5);
+
+/// How often the last sign-ins have asked the provider about a code. It only
+/// protects the provider, so each instance counts for itself, and may forget the
+/// oldest: that a state works once is the work of the store.
+#[derive(Default)]
+struct Tries {
+    counts: HashMap<String, u8>,
+    order: VecDeque<String>,
+}
+
+impl Tries {
+    /// Counts one more. False if there were too many.
+    fn begin(&mut self, state: &str) -> bool {
+        if let Some(count) = self.counts.get_mut(state) {
+            *count = count.saturating_add(1);
+            return *count <= MOST_TRIES;
+        }
+        if self.order.len() >= MOST_COUNTED
+            && let Some(oldest) = self.order.pop_front()
+        {
+            self.counts.remove(&oldest);
+        }
+        self.order.push_back(state.to_string());
+        self.counts.insert(state.to_string(), 1);
+        true
+    }
+
+    /// The provider has said no, so this one gets no more.
+    fn end(&mut self, state: &str) {
+        if let Some(count) = self.counts.get_mut(state) {
+            *count = MOST_TRIES;
+        }
+    }
 }
 
 /// What the provider adds to the redirect URL.
@@ -212,11 +271,15 @@ fn not_trusted(cause: &'static str) -> AppError {
     failed(StatusCode::UNAUTHORIZED, "The sign-in failed.", cause)
 }
 
+/// The longest path to go to after a sign-in. It has to fit into a cookie.
+const MOST_RETURN_TO: usize = 500;
+
 /// Where to go after the sign-in: a path of this application and nothing else,
 /// or a link to here could lead to a copy of it elsewhere.
 fn local_path(path: Option<String>) -> String {
     let is_local = |it: &String| {
-        it.starts_with('/')
+        it.len() <= MOST_RETURN_TO
+            && it.starts_with('/')
             // `//host` and, to a browser, `/\host` are other sites.
             && !it[1..].starts_with(['/', '\\'])
             && it.bytes().all(|byte| byte.is_ascii_graphic() && byte != b'\\')
@@ -251,7 +314,13 @@ impl Oidc {
         if ["/", "/login", "/logout"].contains(&&*callback) {
             return Err(invalid("the redirect URL needs a path of its own, such as /callback"));
         }
-        let sessions = Sessions::new(store, config.session_lifetime, &redirect_url)?;
+        let mut session_keys = config.session_keys.clone();
+        if session_keys.is_empty() {
+            tracing::info!("SESSION_KEYS is not set: only this instance can finish the sign-ins that it starts");
+            session_keys.push(SessionKey::random());
+        }
+        let purpose = serde_json::to_vec(&("login", &config.issuer, &config.client_id, &config.redirect_url))?;
+        let sessions = Sessions::new(store, &session_keys, purpose, config.session_lifetime, &redirect_url)?;
 
         let http = Http::new()?;
         let issuer = IssuerUrl::new(config.issuer.clone()).map_err(io::Error::other)?;
@@ -276,7 +345,17 @@ impl Oidc {
         let redirect = RedirectUrl::new(config.redirect_url.clone()).map_err(io::Error::other)?;
         let provider = Client::from_provider_metadata(metadata, ClientId::new(config.client_id.clone()), secret)
             .set_redirect_uri(redirect);
-        Ok(Oidc(Arc::new(Inner { config, http, provider, issuer, keys, sessions, callback })))
+        Ok(Oidc(Arc::new(Inner {
+            config,
+            http,
+            provider,
+            issuer,
+            keys,
+            sessions,
+            callback,
+            tries: Mutex::default(),
+            exchanges: Arc::new(Semaphore::new(MOST_EXCHANGES)),
+        })))
     }
 
     /// The sessions that sign-ins start, for `Auth::with_sessions`.
@@ -300,8 +379,14 @@ impl Oidc {
                     Ok(Query(query)) => oidc.callback(query, &headers).await,
                     Err(error) => Err(error),
                 };
-                // Whatever happened, this sign-in is over.
-                answer.map_err(|it| it.with_header(header::SET_COOKIE, Sessions::forget_login()))
+                answer.map_err(|it| {
+                    // If the provider or the store is away, the browser can load
+                    // this page again. After anything else, this sign-in is over.
+                    if it.status() == StatusCode::SERVICE_UNAVAILABLE {
+                        return it;
+                    }
+                    it.with_header(header::SET_COOKIE, Sessions::forget_login())
+                })
             }
         };
         let logout = move |method: Method, headers: HeaderMap| {
@@ -329,15 +414,14 @@ impl Oidc {
             pkce_verifier: verifier.into_secret(),
             return_to: local_path(query.return_to),
         };
-        redirect(url.as_str(), [self.0.sessions.start_login(login).await?])
+        redirect(url.as_str(), [self.0.sessions.start_login(&login)?])
     }
 
     async fn callback(&self, query: Callback, headers: &HeaderMap) -> Result<Response, AppError> {
-        // Taken first, so that nothing below can happen twice for one sign-in.
-        let login = self.0.sessions.take_login(headers).await?;
-        let login = login.ok_or_else(|| start_again("the browser has no sign-in to finish"))?;
+        let login = self.0.sessions.login(headers);
+        let (login, expires) = login.ok_or_else(|| start_again("the browser has no sign-in to finish"))?;
         // `CsrfToken` compares in constant time.
-        if query.state.map(CsrfToken::new) != Some(CsrfToken::new(login.state)) {
+        if query.state.map(CsrfToken::new) != Some(CsrfToken::new(login.state.clone())) {
             return Err(start_again("the state is missing or is another one"));
         }
         if query.iss.is_some_and(|it| it != self.0.issuer.as_str()) {
@@ -349,18 +433,51 @@ impl Oidc {
             return Err(not_trusted(cause));
         }
         let code = query.code.ok_or_else(|| not_trusted("the provider sent no code"))?;
-
-        let request = self.0.provider.exchange_code(AuthorizationCode::new(code))?;
-        let request = request.set_pkce_verifier(PkceCodeVerifier::new(login.pkce_verifier));
-        let tokens = request.request_async(&self.0.http).await.map_err(|error| match error {
-            RequestTokenError::ServerResponse(_) => not_trusted("the provider refused the code"),
-            RequestTokenError::Request(error) => AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause(error),
-            _ => not_trusted("the provider sent no valid tokens"),
-        })?;
+        let busy = || AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause("too many sign-ins at once");
+        let turn = tokio::time::timeout(TURN, self.0.exchanges.clone().acquire_owned()).await;
+        let turn = turn.map_err(|_| busy())?.map_err(|_| busy())?;
+        if !self.tries().begin(&login.state) {
+            return Err(start_again("the provider was asked too often about this sign-in"));
+        }
+        // From here on, only the first with this state goes on.
+        if !self.0.sessions.use_login(&login.state, expires).await? {
+            return Err(start_again("the state was already used"));
+        }
+        // Anybody can come here with a code that they made up. The store only
+        // keeps the state if the provider took the code, so that this does not
+        // fill it. In a task of its own, since a client that hangs up would
+        // stop it before the end.
+        let (oidc, state) = (self.clone(), login.state);
+        let exchange = async move {
+            let tokens = oidc.exchange(code, login.pkce_verifier).await;
+            if let Err(error) = &tokens {
+                if error.status() != StatusCode::SERVICE_UNAVAILABLE {
+                    oidc.tries().end(&state);
+                }
+                oidc.0.sessions.release_login(&state).await;
+            }
+            drop(turn);
+            tokens
+        };
+        let tokens = tokio::spawn(exchange.in_current_span()).await.map_err(AppError::internal)??;
         let user = self.user(&tokens, Nonce::new(login.nonce)).await?;
         let session = self.0.sessions.start(&user, headers).await?;
         tracing::info!(subject = user.subject(), "signed in");
         redirect(&login.return_to, [session, Sessions::forget_login()])
+    }
+
+    fn tries(&self) -> MutexGuard<'_, Tries> {
+        self.0.tries.lock().unwrap_or_else(|it| it.into_inner())
+    }
+
+    async fn exchange(&self, code: String, verifier: String) -> Result<Tokens, AppError> {
+        let request = self.0.provider.exchange_code(AuthorizationCode::new(code))?;
+        let request = request.set_pkce_verifier(PkceCodeVerifier::new(verifier));
+        request.request_async(&self.0.http).await.map_err(|error| match error {
+            RequestTokenError::ServerResponse(_) => not_trusted("the provider refused the code"),
+            RequestTokenError::Request(error) => AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause(error),
+            _ => not_trusted("the provider sent no valid tokens"),
+        })
     }
 
     async fn user(&self, tokens: &Tokens, nonce: Nonce) -> Result<AuthUser, AppError> {
@@ -436,6 +553,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tries_are_counted_and_forgotten() {
+        let mut tries = Tries::default();
+        for count in 1..=MOST_TRIES + 2 {
+            assert_eq!(tries.begin("a"), count <= MOST_TRIES, "{count}");
+        }
+        assert!(tries.begin("b"));
+        tries.end("b");
+        assert!(!tries.begin("b"));
+        for count in 0..3 * MOST_COUNTED {
+            assert!(tries.begin(&count.to_string()));
+        }
+        assert_eq!((tries.counts.len(), tries.order.len()), (MOST_COUNTED, MOST_COUNTED));
+    }
+
+    #[test]
     fn only_local_paths() {
         let to = |it: &str| local_path(Some(it.to_string()));
         for good in ["/", "/items", "/items?page=2&q=a//b", "/a/b#c"] {
@@ -446,5 +578,8 @@ mod tests {
             assert_eq!(to(bad), "/", "{bad:?}");
         }
         assert_eq!(local_path(None), "/");
+        let longest = format!("/{}", "a".repeat(MOST_RETURN_TO - 1));
+        assert_eq!(to(&longest), longest);
+        assert_eq!(to(&format!("{longest}a")), "/");
     }
 }

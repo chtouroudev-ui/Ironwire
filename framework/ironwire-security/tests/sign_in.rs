@@ -323,19 +323,23 @@ async fn the_store_is_bounded() {
     let store = MemoryStore::new(2);
     let (now, later) = (SystemTime::now(), SystemTime::now() + Duration::from_secs(60));
     let save = |key: &str, expires| store.save(key.to_string(), "value".to_string(), expires);
-    save("login:1", later).await.unwrap();
-    save("login:2", now).await.unwrap();
-    // The expired one makes room, once.
-    save("login:3", later).await.unwrap();
-    assert!(save("login:4", later).await.is_err());
-    // Sign-ins that nobody finishes do not lock out anybody's session.
+    let use_once = |key: &str, expires| store.use_once(key.to_string(), expires);
+    assert!(use_once("login:1", later).await.unwrap());
+    assert!(!use_once("login:1", later).await.unwrap());
+    assert!(use_once("login:2", now).await.unwrap());
+    // The expired one makes room, once. None that counts is ever forgotten.
+    assert!(use_once("login:3", later).await.unwrap());
+    assert!(use_once("login:4", later).await.is_err());
+    assert!(!use_once("login:1", later).await.unwrap());
+    store.remove("login:3").await.unwrap();
+    assert!(use_once("login:4", later).await.unwrap());
+    // Sign-ins do not lock out anybody's session.
     save("session:1", later).await.unwrap();
-    assert_eq!(store.load("login:2").await.unwrap(), None);
-    assert_eq!(store.take("login:1").await.unwrap().as_deref(), Some("value"));
-    assert_eq!(store.take("login:1").await.unwrap(), None);
+    assert_eq!(store.load("session:1").await.unwrap().as_deref(), Some("value"));
     save("session:2", now).await.unwrap();
     assert_eq!(store.load("session:2").await.unwrap(), None);
-    assert_eq!(store.take("session:2").await.unwrap(), None);
+    store.remove("session:1").await.unwrap();
+    assert_eq!(store.load("session:1").await.unwrap(), None);
 }
 
 #[tokio::test]
@@ -367,4 +371,10 @@ async fn settings() {
     assert_eq!(from(&base).unwrap().scopes, ["profile", "email"]);
     assert_eq!(from(&base).unwrap().client_secret, None);
     assert!(from(&base[1..]).is_err());
+    let with_keys = |keys: &'static str| from(&[&base[..], &[("SESSION_KEYS", keys)]].concat());
+    let (one, two) = ("0123456789abcdef".repeat(4), "fedcba9876543210".repeat(4));
+    let both: &'static str = format!("{one}, {two}").leak();
+    assert_eq!(with_keys(both).unwrap().session_keys.len(), 2);
+    let error = with_keys("hunter2").unwrap_err().to_string();
+    assert!(error.contains("SESSION_KEYS") && !error.contains("hunter2"), "{error}");
 }

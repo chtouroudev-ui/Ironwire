@@ -12,12 +12,38 @@ pub struct Config {
     /// `HOST` and `PORT`: where to listen. 127.0.0.1:8080.
     pub address: SocketAddr,
     /// `MAX_BODY_BYTES`: the longest body of a request; a longer one gets 413.
-    /// 2 MiB. The head has the parsers' own limits: 8 KiB for the request
+    /// 256 KiB. The head has the parsers' own limits: 8 KiB for the request
     /// line, 100 fields, 16 KiB for all of them.
     pub max_body: usize,
+    /// `MAX_BODIES_BYTES`: how many bytes the bodies of all requests can have
+    /// together, from when they arrive until their request is answered. One
+    /// that would go over it gets 503. 64 MiB, and never less than `max_body`.
+    ///
+    /// The first 8 KiB of each body do not count, so that short requests go on
+    /// while long ones fill it. The buffers of long ones can take twice as much
+    /// memory, since they grow in steps. Each connection can take 45 KiB besides, for
+    /// its head and these 8 KiB, so all of them 440 MiB with 10,000.
+    pub max_bodies: usize,
+    /// `MIN_UPLOAD_RATE`: how many bytes of a body have to arrive per second.
+    /// 1,024; 0 is no limit. A client that falls `upload_grace` behind it gets 408,
+    /// and the connection ends.
+    pub min_upload_rate: usize,
+    /// `UPLOAD_GRACE_SECONDS`: how far a body can be behind that rate, for
+    /// example in a pause. 5 s.
+    pub upload_grace: Duration,
     /// `MAX_CONNECTIONS`: how many connections are open at once. Others wait
     /// to be accepted. 10,000.
     pub max_connections: usize,
+    /// `MAX_CONNECTIONS_PER_ADDRESS`: how many of them can come from one IP
+    /// address, or one /64 network of IPv6. More are closed at once. 1,000; 0 is
+    /// no limit.
+    ///
+    /// **Behind a proxy**, all connections come from its address: set it to 0, or
+    /// to more than the proxy opens, and let the proxy limit its clients.
+    pub max_connections_per_address: usize,
+    /// `FIRST_REQUEST_TIMEOUT_SECONDS`: how long a new connection may wait
+    /// before its first request begins. 10 s.
+    pub first_request_timeout: Duration,
     /// `IDLE_TIMEOUT_SECONDS`: how long a connection may wait for its next
     /// request. 60 s.
     pub idle_timeout: Duration,
@@ -46,8 +72,13 @@ impl Default for Config {
         let seconds = Duration::from_secs;
         Config {
             address: (Ipv4Addr::LOCALHOST, 8080).into(),
-            max_body: 2 << 20,
+            max_body: 256 << 10,
+            max_bodies: 64 << 20,
+            min_upload_rate: 1 << 10,
+            upload_grace: seconds(5),
             max_connections: 10_000,
+            max_connections_per_address: 1_000,
+            first_request_timeout: seconds(10),
             idle_timeout: seconds(60),
             read_timeout: seconds(30),
             request_timeout: seconds(30),
@@ -75,7 +106,13 @@ impl Config {
         let config = Config {
             address: (host, port).into(),
             max_body: optional(&variable, "MAX_BODY_BYTES")?.unwrap_or(default.max_body),
+            max_bodies: optional(&variable, "MAX_BODIES_BYTES")?.unwrap_or(default.max_bodies),
+            min_upload_rate: optional(&variable, "MIN_UPLOAD_RATE")?.unwrap_or(default.min_upload_rate),
+            upload_grace: seconds("UPLOAD_GRACE_SECONDS", default.upload_grace)?,
             max_connections: optional(&variable, "MAX_CONNECTIONS")?.unwrap_or(default.max_connections),
+            max_connections_per_address: optional(&variable, "MAX_CONNECTIONS_PER_ADDRESS")?
+                .unwrap_or(default.max_connections_per_address),
+            first_request_timeout: seconds("FIRST_REQUEST_TIMEOUT_SECONDS", default.first_request_timeout)?,
             idle_timeout: seconds("IDLE_TIMEOUT_SECONDS", default.idle_timeout)?,
             read_timeout: seconds("READ_TIMEOUT_SECONDS", default.read_timeout)?,
             request_timeout: seconds("REQUEST_TIMEOUT_SECONDS", default.request_timeout)?,

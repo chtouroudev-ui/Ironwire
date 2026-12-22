@@ -200,7 +200,7 @@ comparison with another server.
    index built once by `compile`, with which `dispatch_indexed` skips the
    routes whose number of `/` differs from the path's; proven to give
    exactly `dispatch`'s answer. 349 ns, then 271 ns, then 65 ns per
-   request; matchit 24 ns.)
+   request, then 51 ns with segments compared in one pass; matchit 24 ns.)
 4. The public write-up of the three research questions. (Done:
    `docs/findings.md`.)
 

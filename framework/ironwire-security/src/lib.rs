@@ -32,6 +32,7 @@ mod fetch;
 mod jwks;
 mod jwt;
 mod oidc;
+mod seal;
 mod session;
 mod user;
 
@@ -40,5 +41,6 @@ pub use credentials::{AccessToken, ClientCredentials, CredentialsConfig};
 pub use jwks::KeyCache;
 pub use jwt::{Algorithm, JwtConfig, JwtVerifier};
 pub use oidc::{Oidc, OidcConfig};
+pub use seal::{NotAKey, SessionKey};
 pub use session::{MemoryStore, SessionStore, Sessions, Stored};
 pub use user::{Auth, AuthUser, Guarded, RequireRole};

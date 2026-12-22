@@ -48,11 +48,43 @@ async fn main() -> std::io::Result<()> {
   handler returns with `?` is a 500 whose cause is logged and never sent.
   `Router::on_error` changes the format of all of them.
 - **Middleware** is any `tower` layer, such as those of `tower-http`:
-  `layer` around the application, `route_layer` around routes.
+  `layer` around the application, `route_layer` around the routes that are there
+  already. One that would see no request, such as a `route_layer` before the first
+  route, is a panic at the start.
+- **Memory**: a handler runs once the whole body is there. One body can have
+  `MAX_BODY_BYTES` (413 above it) and all of them together `MAX_BODIES_BYTES`, from
+  when their bytes arrive until their request is answered (503 above it, and the
+  connection ends). The first 8 KiB of each do not count, so short requests go on
+  while long ones have filled it. **The most that requests can take** is twice
+  `MAX_BODIES_BYTES`, since buffers grow in steps, and 45 KiB for each connection
+  (measured): with the defaults, 128 MiB and, with 10,000 connections, 440 MiB.
+  Lower `MAX_CONNECTIONS` on a small machine. Middleware runs after the body has arrived. To refuse a request before, use
+  `Router::before_body`, next to the middleware and not in its place:
+
+  ```rust
+  .before_body(async |auth: Auth, request: Request<()>| {
+      auth.authenticate(request.method(), request.headers()).await.map(drop)
+  })
+  ```
+- **Slow clients**: a new connection has `FIRST_REQUEST_TIMEOUT_SECONDS` to begin a
+  request. A body that falls `UPLOAD_GRACE_SECONDS` behind `MIN_UPLOAD_RATE` is a
+  408, and the connection ends. A client that keeps to that rate can still hold its
+  place until `READ_TIMEOUT_SECONDS`.
+- **One client with many connections**: `MAX_CONNECTIONS_PER_ADDRESS` counts each
+  IPv4 address, and each /64 network of IPv6; more are closed at once, with a line
+  in the log once a minute. **Behind a proxy, all have its address**: set it to 0
+  there, and let the proxy limit its clients.
+- **`SafeHeaders`** is a layer that adds `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`, and
+  `Cache-Control: no-store` if the request has an `Authorization` or a `Cookie` or
+  the response a `Set-Cookie`. What a handler sets itself stays. The starter has it.
 - `GET /health` and `GET /ready` are there, `ready_check` adds a check. Every
   response has an `X-Request-Id`, which is also in each line of the log.
 - **Settings** come from the environment (`Config`): `HOST` (127.0.0.1),
-  `PORT` (8080), `MAX_BODY_BYTES` (2 MiB), `MAX_CONNECTIONS` (10,000),
+  `PORT` (8080), `MAX_BODY_BYTES` (256 KiB), `MAX_BODIES_BYTES` (64 MiB),
+  `MIN_UPLOAD_RATE` (1,024 bytes per second; 0 is none), `UPLOAD_GRACE_SECONDS` (5),
+  `MAX_CONNECTIONS` (10,000), `MAX_CONNECTIONS_PER_ADDRESS` (1,000; 0 is no limit),
+  `FIRST_REQUEST_TIMEOUT_SECONDS` (10),
   `IDLE_TIMEOUT_SECONDS` (60), `READ_TIMEOUT_SECONDS`,
   `REQUEST_TIMEOUT_SECONDS` and `WRITE_TIMEOUT_SECONDS` (30),
   `SHUTDOWN_DELAY_SECONDS` (0), `SHUTDOWN_TIMEOUT_SECONDS` (30),
@@ -173,7 +205,24 @@ let app = Router::new()
   `OIDC_REDIRECT_URL`, and `POST /logout`) and the `sessions()` for
   `Auth::with_sessions`. Its settings: `OIDC_ISSUER`, `OIDC_CLIENT_ID`,
   `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL`, `OIDC_SCOPES`, `OIDC_ALGORITHMS`,
-  `OIDC_ROLES_CLAIM`, `SESSION_SECONDS` (8 hours).
+  `OIDC_ROLES_CLAIM`, `SESSION_SECONDS` (8 hours), `SESSION_KEYS`.
+- **A sign-in that is not finished** is kept by the browser only, in a cookie that
+  is encrypted (AES-256-GCM-SIV) and good for 10 minutes, so that starting many
+  takes no room. The store gets its `state` when the browser comes back with a code,
+  and keeps it if the provider takes the code: each works once. If the store has no
+  room for more, sign-ins are a 503 until some of them are 10 minutes old, and
+  sessions go on.
+- **If the provider is away** (no answer, a 5xx or a 429), the answer is 503, and
+  the browser can load the page again, 5 times for one sign-in. If it refuses the
+  code, that sign-in is over. At most 32 codes are with the provider at once; more
+  wait for 5 seconds, and then get a 503. Each instance counts for itself.
+- **`SESSION_KEYS`** has the keys for it, with commas between them; `openssl rand
+  -hex 32` makes one. The first encrypts, and all decrypt. Several instances need the
+  same. To change a key without a failed sign-in: add the new one at the end
+  everywhere, then move it to the front everywhere, then take the old one away
+  after 10 minutes. Without `SESSION_KEYS`, each start makes a key of its own.
+- `return_to` is a path of the application with at most 500 characters; anything
+  else becomes `/`.
 - **Sessions** are kept by the application, and the cookie only has a random ID:
   `__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`. A request that changes
   something is a 403 if a page of another site sent it. `MemoryStore` is for one
@@ -181,7 +230,8 @@ let app = Router::new()
   `SessionStore` on a database.
 - **`ClientCredentials`** (`CLIENT_TOKEN_URL`, `CLIENT_ID`, `CLIENT_SECRET`,
   `CLIENT_SCOPES`, `CLIENT_AUDIENCE`) gets tokens for the application itself, and
-  keeps each until shortly before its end.
+  keeps each until shortly before its end. If there is none, all who wait get the
+  same 503, and the server is asked again a second later.
 - **CORS** is closed: no page of another site can read an answer, unless
   `CORS_ORIGINS` names its origin. Such pages send an access token; the session
   cookie is not for them.
@@ -189,7 +239,9 @@ let app = Router::new()
 
 What it does not do: passwords (that is the provider's work), refresh tokens,
 a sign-out at the provider, encrypted tokens, or tokens that only the issuer can
-check (introspection). An access token is good until its end, even if the
+check (introspection). `cargo audit` names `rsa` (RUSTSEC-2023-0071), a crate of
+`openidconnect`: that one is about how long work with a private RSA key takes, and
+here there is none, only signatures to check. An access token is good until its end, even if the
 issuer takes it back, and a session keeps its roles until its own.
 
 ## Calls to other services
@@ -200,7 +252,7 @@ issuer takes it back, and a session keeps its roles until its own.
 let stock = Client::new(ClientConfig::from_env()?.with_base_url("http://stock:8080"))?;
 
 async fn show(State(stock): State<Client>, caller: Caller, Path(id): Path<i64>) -> Result<Json<Item>, AppError> {
-    let answer = stock.get(&format!("/items/{id}")).caller(&caller).send().await?;
+    let answer = stock.get("/items").segment(id).caller(&caller).send().await?;
     if answer.status() == StatusCode::NOT_FOUND {
         return Err(AppError::not_found());
     }
@@ -208,6 +260,10 @@ async fn show(State(stock): State<Client>, caller: Caller, Path(id): Path<i64>) 
 }
 ```
 
+- **Values go in with `segment` and `query`**, which encode them, and never with
+  `format!`: `stock.get("/items").segment(id).query("page", 2)`. A segment that is
+  empty, `.` or `..` is an error, and so is a path that would not be sent exactly as
+  it is written.
 - **Time limits**, always: `HTTP_CLIENT_CONNECT_TIMEOUT_SECONDS` (2),
   `HTTP_CLIENT_TRY_TIMEOUT_SECONDS` (5) for one try, and
   `HTTP_CLIENT_TIMEOUT_SECONDS` (10) for all of them with the pauses.
@@ -231,7 +287,7 @@ async fn show(State(stock): State<Client>, caller: Caller, Path(id): Path<i64>) 
   `BlockingClient`. **It panics in async code**, such as a handler.
 
 What it does not do: HTTP/2, bodies as a stream, or finding and balancing
-services, which is the work of Docker Compose or Kubernetes. The URL of a call is
+services, which is the work of Docker Compose or Kubernetes. A whole URL is
 yours to check: one that comes from outside can name any machine of your network.
 
 ## Events between services
@@ -278,6 +334,19 @@ relay.stop().await;
   after a pause that grows. After `NATS_MAX_DELIVERIES` (10) it goes to the stream
   `EVENTS_DEAD`, with an error in the log, and stays there until you deal with it.
   A database that is away is no failure of the event.
+- **Too long:** `publish` refuses more than 900 KiB. If NATS takes less
+  (`max_payload` of the server, `max_msg_size` of the stream), such an event stays in
+  `outbox` with a negative `position`, with an error in the log, and the others go
+  on. Raise the limit, and then send it again:
+
+  ```sql
+  WITH again AS (DELETE FROM outbox WHERE position < 0 RETURNING *)
+  INSERT INTO outbox (id, subject, data, traceparent, tracestate)
+  SELECT id, subject, data, traceparent, tracestate FROM again ORDER BY position DESC;
+  ```
+
+  One that a consumer gives up needs a little more room for its headers. If it has
+  none, it stays in its stream, comes back every hour, and is an error in the log.
 - **No order:** events can come in another order than they were published in.
 - `NATS_URL` has to be set. `NATS_CREDENTIALS_FILE`, `NATS_STREAM` (`EVENTS`, shared
   by services that talk to each other), `NATS_REPLICAS` (1), `NATS_MAX_AGE_DAYS`
@@ -286,6 +355,13 @@ relay.stop().await;
 NATS answers before its disk has the event: a process that is killed loses
 nothing, but a machine without power can lose the last 2 minutes. If that
 matters, use 3 replicas, or `sync_interval: always` in the settings of NATS.
+
+`cargo audit` names `curve25519-dalek` 4.1.3 (RUSTSEC-2026-0620), which `async-nats`
+has through `nkeys`: a wrong result for a point that somebody else chose, on a
+processor with AVX-512. Here it only signs with your own key, if
+`NATS_CREDENTIALS_FILE` has one. It also names `chrono`, of SeaORM and
+`openidconnect`, as no longer maintained. There is no newer version of these three
+to go to yet.
 
 ## Traces and metrics
 

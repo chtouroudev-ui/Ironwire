@@ -26,4 +26,4 @@ tracing = "0.1"
 ironwire-data = { path = "../ironwire-data", features = ["testing"] }
 ironwire-messaging = { path = ".", features = ["testing"] }
 serde = { version = "1", features = ["derive"] }
-tokio = { version = "1", features = ["rt-multi-thread"] }
+tokio = { version = "1", features = ["rt-multi-thread", "test-util"] }

@@ -30,14 +30,15 @@ scripts/new-app.sh ../notes
 cd ../notes
 ```
 
-This copies `framework/starter`, gives it the name of its folder, and writes a
-new password for the database into `.env`. The application uses the crates of
+This copies `framework/starter`, gives it the name of its folder, and writes
+new passwords for the database into `.env`. The application uses the crates of
 your clone, so leave that where it is.
 
 ## 3. Its tests
 
 Start a PostgreSQL, which listens on 127.0.0.1 only, and run the tests. Each
-makes a database of its own on that server, and deletes it:
+makes a database of its own on that server, and deletes it. They sign in as
+`tests`; the application is `app`, which can only use its own database:
 
 ```sh
 docker compose up --wait db
@@ -80,7 +81,9 @@ curl --retry 20 --retry-all-errors http://127.0.0.1:8080/ready
 The image has the program, the core and the C library, and no shell. It runs as
 the user 65532, not root, with a read-only file system and without any
 capability. Port 8080 is on 127.0.0.1 only: before you let others in, put a
-reverse proxy with HTTPS before it, as [deploy/](../deploy/README.md) does.
+reverse proxy with HTTPS before it, as [deploy/](../deploy/README.md) does. All
+connections then have one address, so `compose.yaml` sets no limit for each: let
+the proxy limit its clients.
 
 ```sh
 docker compose down

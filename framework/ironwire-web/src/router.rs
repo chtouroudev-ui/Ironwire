@@ -21,6 +21,9 @@ use tower_service::Service;
 type Build<S> = Arc<dyn Fn(&S) -> Arc<dyn Endpoint> + Send + Sync>;
 type Wrap = Arc<dyn Fn(Arc<dyn Endpoint>) -> Arc<dyn Endpoint> + Send + Sync>;
 type Checked = Pin<Box<dyn Future<Output = Result<(), BoxError>> + Send>>;
+type Allowed = Pin<Box<dyn Future<Output = Result<(), AppError>> + Send>>;
+type Rule<S> = Arc<dyn Fn(S, Request<()>) -> Allowed + Send + Sync>;
+pub(crate) type BeforeBody = Arc<dyn Fn(Request<()>) -> Allowed + Send + Sync>;
 type Check<S> = Arc<dyn Fn(S) -> Checked + Send + Sync>;
 pub(crate) type OnError = Arc<dyn Fn(&AppError) -> Response + Send + Sync>;
 
@@ -82,6 +85,7 @@ pub struct Router<S = ()> {
     layers: Vec<Wrap>,
     checks: Vec<Check<S>>,
     on_error: Option<OnError>,
+    before_body: Option<Rule<S>>,
 }
 
 impl<S: Clone + Send + Sync + 'static> Default for Router<S> {
@@ -92,7 +96,7 @@ impl<S: Clone + Send + Sync + 'static> Default for Router<S> {
 
 impl<S: Clone + Send + Sync + 'static> Router<S> {
     pub fn new() -> Router<S> {
-        Router { routes: Vec::new(), layers: Vec::new(), checks: Vec::new(), on_error: None }
+        Router { routes: Vec::new(), layers: Vec::new(), checks: Vec::new(), on_error: None, before_body: None }
     }
 
     /// Adds the handlers of a path. A segment that starts with `:` matches any
@@ -117,12 +121,21 @@ impl<S: Clone + Send + Sync + 'static> Router<S> {
     ///
     /// # Panics
     ///
-    /// If the prefix is not valid.
+    /// If the prefix is not valid, or if `other` has something that would do
+    /// nothing here: middleware without a route, `on_error`, or
+    /// `before_body`.
     pub fn nest(mut self, prefix: &str, other: Router<S>) -> Router<S> {
         if !prefix.is_empty() {
             check_pattern(prefix);
             assert!(!prefix.ends_with('/'), "the prefix {prefix:?} ends with a slash");
         }
+        assert!(
+            other.layers.is_empty() || !other.routes.is_empty(),
+            "a router with middleware and no routes is nested or merged: its middleware would see nothing; \
+             call `layer` on the outer router"
+        );
+        assert!(other.on_error.is_none(), "`on_error` of a nested router would do nothing: call it on the outer one");
+        assert!(other.before_body.is_none(), "`before_body` of a nested router would do nothing: call it on the outer one");
         for mut route in other.routes {
             if route.pattern == "/" && !prefix.is_empty() {
                 route.pattern.clear();
@@ -155,7 +168,12 @@ impl<S: Clone + Send + Sync + 'static> Router<S> {
         self
     }
 
-    /// Adds a `tower` middleware around each route added so far.
+    /// Adds a `tower` middleware around each route added so far, and none that
+    /// is added later.
+    ///
+    /// # Panics
+    ///
+    /// If there is no route yet: it would protect nothing.
     pub fn route_layer<L, B>(mut self, layer: L) -> Router<S>
     where
         L: Layer<Next> + Send + Sync + 'static,
@@ -165,6 +183,11 @@ impl<S: Clone + Send + Sync + 'static> Router<S> {
         B: http_body::Body<Data = Bytes> + Send + 'static,
         B::Error: Into<BoxError>,
     {
+        assert!(
+            !self.routes.is_empty(),
+            "`route_layer` comes before any route, so its middleware would see nothing: \
+             call it after the routes, or use `layer`"
+        );
         let wrap = wrap(layer);
         self.routes.iter_mut().for_each(|it| it.wraps.push(wrap.clone()));
         self
@@ -174,12 +197,41 @@ impl<S: Clone + Send + Sync + 'static> Router<S> {
     /// 404, 405, and requests that the server refuses. Without it, they are
     /// `application/problem+json`. The cause of an error is logged before.
     ///
-    /// An application has one: that of a router that is nested is not used.
+    /// An application has one: a router that is nested cannot have its own.
     pub fn on_error<R: IntoResponse>(
         mut self,
         response: impl Fn(&AppError) -> R + Send + Sync + 'static,
     ) -> Router<S> {
         self.on_error = Some(Arc::new(move |error| response(error).into_response()));
+        self
+    }
+
+    /// Asks `rule` about each request that has a body, before the body is read:
+    /// with its error, the client gets that answer, and the connection ends.
+    ///
+    /// It saves the memory and the time for bodies that would be refused
+    /// anyway. **It does not take the place of middleware**: it does not see a
+    /// request without a body, nor what a handler needs. All its answers have to
+    /// come in `Config::request_timeout`.
+    ///
+    /// ```
+    /// use ironwire_web::{AppError, Request, Router, StatusCode, header};
+    ///
+    /// let router: Router = Router::new().before_body(async |_, request: Request<()>| {
+    ///     let known = request.headers().contains_key(header::AUTHORIZATION);
+    ///     if known { Ok(()) } else { Err(AppError::new(StatusCode::UNAUTHORIZED)) }
+    /// });
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If there is one already.
+    pub fn before_body<F>(mut self, rule: impl Fn(S, Request<()>) -> F + Send + Sync + 'static) -> Router<S>
+    where
+        F: Future<Output = Result<(), AppError>> + Send + 'static,
+    {
+        assert!(self.before_body.is_none(), "an application has one `before_body`");
+        self.before_body = Some(Arc::new(move |state, request| Box::pin(rule(state, request))));
         self
     }
 
@@ -252,7 +304,8 @@ impl<S: Clone + Send + Sync + 'static> Router<S> {
         });
         let routes = Routes { table: RouteTable::new(table.join("\n")), routes: routes.collect(), methods };
         let entry = self.layers.iter().fold(Arc::new(routes) as Arc<dyn Endpoint>, |inner, wrap| wrap(inner));
-        App { entry, on_error: self.on_error }
+        let before_body = self.before_body.map(|rule| -> BeforeBody { Arc::new(move |it| rule(state.clone(), it)) });
+        App { entry, on_error: self.on_error, before_body }
     }
 }
 
@@ -276,6 +329,7 @@ fn check_pattern(pattern: &str) {
 pub struct App {
     pub(crate) entry: Arc<dyn Endpoint>,
     pub(crate) on_error: Option<OnError>,
+    pub(crate) before_body: Option<BeforeBody>,
 }
 
 /// Finds the route of a request, with `router::dispatch_indexed`.

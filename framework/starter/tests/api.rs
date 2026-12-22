@@ -43,5 +43,7 @@ async fn says_what_is_wrong() {
     assert_eq!(refused.json::<Value>()["errors"][0]["field"], "title");
     assert_eq!(client.get("/notes/x").send().await.status(), 400);
     assert_eq!(client.get("/ready").send().await.status(), 200);
+    let list = client.get("/notes").header("Authorization", "Bearer x").send().await;
+    assert_eq!((list.header("x-content-type-options"), list.header("cache-control")), ("nosniff", "no-store"));
     test.remove().await;
 }

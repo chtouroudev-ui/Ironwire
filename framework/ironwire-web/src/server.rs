@@ -3,18 +3,19 @@
 use crate::connection;
 use crate::error::Raised;
 use crate::extract::RequestId;
-use crate::router::App;
+use crate::router::{App, BeforeBody};
 use crate::{AppError, Config, IntoResponse, Request, Response};
 use http::{HeaderName, HeaderValue, StatusCode};
+use std::collections::HashMap;
 use std::fmt::Write;
 use std::future::poll_fn;
 use std::hash::{BuildHasher, RandomState};
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::pin;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::task::Poll;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -37,6 +38,41 @@ pub(crate) struct Shared {
     pub app: App,
     pub config: Config,
     pub stage: watch::Sender<Stage>,
+    /// How many bytes of bodies are held now.
+    pub bodies: AtomicUsize,
+}
+
+/// The bytes of bodies that one connection holds. They count until it says
+/// otherwise, or ends, in whatever way.
+pub(crate) struct Held {
+    shared: Arc<Shared>,
+    bytes: usize,
+}
+
+impl Held {
+    pub fn new(shared: Arc<Shared>) -> Held {
+        Held { shared, bytes: 0 }
+    }
+
+    /// Says how many bytes the connection holds now. False if these are too
+    /// many for the server; then the connection has to let go of them.
+    pub fn set(&mut self, bytes: usize) -> bool {
+        let before = std::mem::replace(&mut self.bytes, bytes);
+        if bytes <= before {
+            self.shared.bodies.fetch_sub(before - bytes, Ordering::Relaxed);
+            return true;
+        }
+        let more = bytes - before;
+        let config = &self.shared.config;
+        let all = self.shared.bodies.fetch_add(more, Ordering::Relaxed).saturating_add(more);
+        all <= config.max_bodies.max(config.max_body)
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.set(0);
+    }
 }
 
 /// What the framework knows about a request.
@@ -57,13 +93,50 @@ impl Context {
     }
 }
 
+/// How many connections each address has.
+#[derive(Clone, Default)]
+struct Addresses(Arc<Mutex<HashMap<IpAddr, usize>>>);
+
+/// The place of one connection among those of its address, until it is dropped.
+struct AddressPlace(Addresses, IpAddr);
+
+impl Addresses {
+    /// None if there are `limit` already.
+    fn enter(&self, address: IpAddr, limit: usize) -> Option<AddressPlace> {
+        // Somebody who has one address of IPv6 has all of its /64.
+        let address = match address.to_canonical() {
+            IpAddr::V6(it) => IpAddr::V6((u128::from(it) & (u128::MAX << 64)).into()),
+            it => it,
+        };
+        let mut counts = self.0.lock().unwrap_or_else(|it| it.into_inner());
+        let count = counts.entry(address).or_default();
+        if *count >= limit {
+            return None;
+        }
+        *count += 1;
+        Some(AddressPlace(self.clone(), address))
+    }
+}
+
+impl Drop for AddressPlace {
+    fn drop(&mut self) {
+        let mut counts = self.0.0.lock().unwrap_or_else(|it| it.into_inner());
+        if let Some(count) = counts.get_mut(&self.1) {
+            *count -= 1;
+            if *count == 0 {
+                counts.remove(&self.1);
+            }
+        }
+    }
+}
+
 /// An application with its settings.
 #[derive(Clone)]
 pub struct Server(Arc<Shared>);
 
 impl Server {
     pub fn new(app: App, config: Config) -> Server {
-        Server(Arc::new(Shared { app, config, stage: watch::Sender::new(Stage::Running) }))
+        Server(Arc::new(Shared { app, config, stage: watch::Sender::new(Stage::Running), bodies: AtomicUsize::new(0) }))
     }
 
     /// Listens on the address of the settings until the process gets SIGTERM
@@ -83,6 +156,9 @@ impl Server {
     pub async fn serve(self, listener: TcpListener, stop: impl Future<Output = ()>) {
         let config = &self.0.config;
         let places = Arc::new(Semaphore::new(config.max_connections.min(Semaphore::MAX_PERMITS)));
+        let addresses = Addresses::default();
+        let limit = Some(config.max_connections_per_address).filter(|it| *it > 0).unwrap_or(usize::MAX);
+        let mut warned: Option<Instant> = None;
         let mut connections = JoinSet::new();
         let stop = async {
             stop.await;
@@ -97,11 +173,20 @@ impl Server {
                 while connections.try_join_next().is_some() {}
                 match listener.accept().await {
                     Ok((stream, peer)) => {
+                        let Some(of_address) = addresses.enter(peer.ip(), limit) else {
+                            // At most once a minute, or the log would be the next to fill up.
+                            if warned.is_none_or(|it| it.elapsed() > Duration::from_secs(60)) {
+                                warned = Some(Instant::now());
+                                let what = "more connections than MAX_CONNECTIONS_PER_ADDRESS are closed";
+                                tracing::warn!(address = %peer.ip(), limit, "{what}");
+                            }
+                            continue;
+                        };
                         let _ = stream.set_nodelay(true);
                         let connection = self.connection(stream, Some(peer));
                         connections.spawn(async move {
                             connection.await;
-                            drop(place);
+                            drop((place, of_address));
                         });
                     }
                     Err(error) => {
@@ -246,6 +331,24 @@ pub(crate) async fn answer(mut request: Request, peer: Option<SocketAddr>, share
     response
 }
 
+/// Asks the application's `before_body`, with the time limit of a handler. A
+/// panic is a 500.
+pub(crate) async fn allow(request: Request<()>, rule: BeforeBody, shared: &Shared) -> Result<(), AppError> {
+    let mut asked = None;
+    let mut request = Some(request);
+    let work = poll_fn(move |cx| {
+        let poll = AssertUnwindSafe(|| {
+            let asked = asked.get_or_insert_with(|| rule(request.take().expect("it is taken once")));
+            asked.as_mut().poll(cx)
+        });
+        catch_unwind(poll).unwrap_or_else(|_| Poll::Ready(Err(AppError::internal("`before_body` panicked"))))
+    });
+    match tokio::time::timeout(shared.config.request_timeout, work).await {
+        Ok(it) => it,
+        Err(elapsed) => Err(AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause(elapsed)),
+    }
+}
+
 /// The response to a request that has no handler to run: it cannot be read, or
 /// it is too long.
 pub(crate) fn refuse(error: AppError, peer: Option<SocketAddr>, shared: &Arc<Shared>) -> Response {
@@ -260,4 +363,28 @@ pub(crate) fn refuse(error: AppError, peer: Option<SocketAddr>, shared: &Arc<Sha
         response.headers_mut().insert(REQUEST_ID, id);
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn places_of_addresses() {
+        let addresses = Addresses::default();
+        let enter = |address: &str| addresses.enter(address.parse().unwrap(), 2);
+        let (one, two) = (enter("192.0.2.1").unwrap(), enter("::ffff:192.0.2.1").unwrap());
+        assert!(enter("192.0.2.1").is_none());
+        let _other = enter("192.0.2.2").unwrap();
+        drop(one);
+        let three = enter("192.0.2.1").unwrap();
+        assert!(enter("192.0.2.1").is_none());
+        // One network of IPv6.
+        let _v6 = (enter("2001:db8:0:1::1").unwrap(), enter("2001:db8:0:1:ffff::2").unwrap());
+        assert!(enter("2001:db8:0:1::3").is_none());
+        assert!(enter("2001:db8:0:2::1").is_some());
+        drop((two, three));
+        // Nothing is left of an address that is gone.
+        assert_eq!(addresses.0.lock().unwrap().len(), 2);
+    }
 }

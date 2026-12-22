@@ -3,7 +3,7 @@
 mod note;
 
 use ironwire_data::Database;
-use ironwire_web::{App, Router, get};
+use ironwire_web::{App, Router, SafeHeaders, get};
 use sea_orm_migration::prelude::*;
 
 /// The application, whose state is its database.
@@ -12,6 +12,7 @@ pub fn app(db: Database) -> App {
         .route("/notes", get(note::list).post(note::create))
         .route("/notes/:id", get(note::show).put(note::replace).delete(note::delete))
         .ready_check(|db: Database| async move { db.ping().await })
+        .layer(SafeHeaders)
         .with_state(db)
 }
 

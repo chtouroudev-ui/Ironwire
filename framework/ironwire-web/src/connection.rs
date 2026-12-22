@@ -5,7 +5,7 @@
 //! what to do next (`Lifecycle`). This file moves the bytes, keeps the time, and
 //! is not proven.
 
-use crate::server::{Shared, Stage, answer, refuse};
+use crate::server::{Held, Shared, Stage, allow, answer, refuse};
 use crate::{AppError, Request, Response};
 use bytes::{Buf, Bytes, BytesMut};
 use http::{HeaderName, HeaderValue, Method, StatusCode, Uri, header};
@@ -26,6 +26,8 @@ use tokio::time::{Instant, Sleep, sleep_until, timeout, timeout_at};
 
 /// How much room to have before a read.
 const READ: usize = 8 << 10;
+/// How much of each body does not count for `max_bodies`.
+const FREE: usize = 8 << 10;
 /// How much to write at once. A longer body is written in pieces.
 const WRITE: usize = 64 << 10;
 /// The most fields of a head that the parser accepts, and of trailers.
@@ -73,6 +75,12 @@ enum Refusal {
     Invalid(AppError),
 }
 
+/// All bodies together are too long. The client may try again.
+fn busy() -> Refusal {
+    let error = AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause("MAX_BODIES_BYTES is reached");
+    Refusal::Invalid(error.with_header(header::RETRY_AFTER, HeaderValue::from_static("1")))
+}
+
 struct Connection<I> {
     io: I,
     peer: Option<SocketAddr>,
@@ -83,10 +91,16 @@ struct Connection<I> {
     clock: Pin<Box<Sleep>>,
     input: BytesMut,
     pending: Option<Pending>,
+    /// Whether `before_body` has to be asked about `pending`.
+    unasked: bool,
+    held: Held,
     /// Whether an empty line can still be skipped before the next request.
     skip: bool,
     /// When the request that is being read has to be complete.
     due: Option<Instant>,
+    /// When the body that is being read is too far behind `min_upload_rate`.
+    /// Each byte moves it on.
+    slow_at: Option<Instant>,
     /// When the wait for the next request ends.
     idle: Instant,
     /// What was not written yet.
@@ -97,7 +111,7 @@ pub(crate) async fn run<I>(io: I, peer: Option<SocketAddr>, shared: Arc<Shared>)
 where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let idle = Instant::now() + shared.config.idle_timeout;
+    let idle = Instant::now() + shared.config.first_request_timeout;
     let mut stage = shared.stage.subscribe();
     let connection = Connection {
         io,
@@ -108,8 +122,11 @@ where
         clock: Box::pin(sleep_until(idle)),
         input: BytesMut::new(),
         pending: None,
+        unasked: false,
+        held: Held::new(shared.clone()),
         skip: true,
         due: None,
+        slow_at: None,
         idle,
         output: Vec::new(),
         shared,
@@ -123,7 +140,13 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
     async fn serve(mut self) -> io::Result<()> {
         let mut life = Lifecycle::new();
         loop {
-            let seen = self.next_request();
+            let mut seen = self.next_request();
+            if std::mem::take(&mut self.unasked) {
+                seen = match self.ask().await? {
+                    Ok(()) => self.next_request(),
+                    Err(error) => Err(Refusal::Invalid(error)),
+                };
+            }
             let event = match &seen {
                 Ok(Some(ready)) => Event::Complete { close: ready.close || self.is_closing() },
                 Ok(None) => Event::Partial { full: false },
@@ -146,16 +169,29 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                 (Action::Read, _) => {
                     self.flush().await?;
                     match self.fill().await? {
-                        Some(0) => life.on(Event::Eof),
+                        Some(0) => {
+                            life.on(Event::Eof);
+                            return Ok(());
+                        }
                         Some(_) => continue,
-                        None => life.on(Event::Idle),
-                    };
-                    return Ok(());
+                        None if self.slow_at.is_some_and(|it| it <= Instant::now()) => {
+                            life.on(Event::Invalid);
+                            AppError::new(StatusCode::REQUEST_TIMEOUT).with_detail("The body came too slowly.")
+                        }
+                        None => {
+                            life.on(Event::Idle);
+                            return Ok(());
+                        }
+                    }
                 }
                 (Action::BadRequest, Err(Refusal::Invalid(error))) => error,
                 (Action::TooLarge, _) => AppError::new(StatusCode::PAYLOAD_TOO_LARGE),
                 (action, _) => unreachable!("{action:?} about a request on an open connection"),
             };
+            // Let go of it now: the client can take its time with the rest.
+            self.pending = None;
+            self.input = BytesMut::new();
+            self.held.set(0);
             let response = refuse(error, self.peer, &self.shared);
             self.write(response, Version::Http11, false, true).await?;
             break;
@@ -196,9 +232,17 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
     /// Reads more. `None` if there was nothing for too long, or if the server
     /// is stopping and no request has begun.
     async fn fill(&mut self) -> io::Result<Option<usize>> {
-        self.input.reserve(READ);
+        let room = match &self.pending {
+            // No more than what is missing: see `next_request`.
+            Some(Pending { body: Unread::Sized(length), .. }) if *length <= FREE => {
+                length.saturating_sub(self.input.len()).max(1)
+            }
+            _ => READ,
+        };
+        self.input.reserve(room);
         let mut read = pin!(self.io.read_buf(&mut self.input));
         let end = self.due.unwrap_or(self.idle);
+        let end = self.slow_at.map_or(end, |it| it.min(end));
         let read = poll_fn(|cx| {
             if let Poll::Ready(it) = read.as_mut().poll(cx) {
                 return Poll::Ready(Some(it));
@@ -221,6 +265,11 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
         });
         let Some(count) = read.await else { return Ok(None) };
         let count = count?;
+        if let Some(slow_at) = &mut self.slow_at {
+            let config = &self.shared.config;
+            let earned = Duration::from_secs_f64(count as f64 / config.min_upload_rate as f64);
+            *slow_at = (*slow_at + earned).min(Instant::now() + config.upload_grace);
+        }
         if self.due.is_none() && count > 0 {
             self.due = Some(Instant::now() + self.shared.config.read_timeout);
         }
@@ -235,6 +284,14 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
             self.output.shrink_to(WRITE);
         }
         Ok(())
+    }
+
+    /// Asks `before_body` about the request whose body is not read yet.
+    async fn ask(&mut self) -> io::Result<Result<(), AppError>> {
+        // Do not hold back the answers before this one.
+        self.flush().await?;
+        let (Some(pending), Some(rule)) = (&self.pending, &self.shared.app.before_body) else { return Ok(Ok(())) };
+        Ok(allow(pending.request.clone(), rule.clone(), &self.shared).await)
     }
 
     /// Takes the next request from the input, once it is complete.
@@ -252,6 +309,11 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                     }
                 }
                 match self.read_head()? {
+                    Some(it) if self.shared.app.before_body.is_some() && !matches!(it.body, Unread::Sized(0)) => {
+                        self.pending = Some(it);
+                        self.unasked = true;
+                        return Ok(None);
+                    }
                     Some(it) => it,
                     None => return Ok(None),
                 }
@@ -260,7 +322,16 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
         let limit = self.shared.config.max_body;
         match read_body(&mut self.input, &mut pending.body, limit)? {
             Some(body) => {
+                if body.len() > FREE && !self.held.set(body.len() - FREE) {
+                    return Err(busy());
+                }
+                if body.len() > READ {
+                    // The buffer still has the room of this body, and would keep
+                    // it for as long as the client keeps the connection.
+                    self.input = BytesMut::from(&*self.input);
+                }
                 self.skip = true;
+                self.slow_at = None;
                 self.due = None;
                 if !self.input.is_empty() {
                     self.due = Some(Instant::now() + self.shared.config.read_timeout);
@@ -269,9 +340,29 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                 Ok(Some(Ready { request, version: pending.version, close: pending.close }))
             }
             None => {
+                let done = match &pending.body {
+                    Unread::Sized(_) => 0,
+                    Unread::Chunks(data, _) | Unread::Trailers(data) => data.len(),
+                };
+                if !self.held.set((done + self.input.len()).saturating_sub(FREE)) {
+                    return Err(busy());
+                }
                 if std::mem::take(&mut pending.expects_continue) {
                     push_status(&mut self.output, 100, b"Continue");
                     self.output.extend_from_slice(b"\r\n");
+                }
+                if self.slow_at.is_none() && self.shared.config.min_upload_rate > 0 {
+                    self.slow_at = Some(Instant::now() + self.shared.config.upload_grace);
+                }
+                if let Unread::Sized(length) = pending.body
+                    && length <= FREE
+                    && self.input.capacity() > length
+                {
+                    // It does not count, so it gets no more room than it needs: the
+                    // buffer would grow to twice of that, and has room for a head.
+                    let mut exact = BytesMut::with_capacity(length);
+                    exact.extend_from_slice(&self.input);
+                    self.input = exact;
                 }
                 self.pending = Some(pending);
                 Ok(None)
@@ -369,6 +460,8 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                 work.await
             }
         };
+        // The handler has had the body.
+        self.held.set(0);
         self.write(response, version, is_head, close).await
     }
 
