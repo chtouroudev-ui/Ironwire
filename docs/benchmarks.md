@@ -656,6 +656,54 @@ which it does at least every 10 ms.
 - These numbers come from another machine than those of the five stacks
   below, and cannot be compared with them.
 
+## 2026-12-22, a proven server for one connection
+
+[`oneconn/`](../oneconn/README.md) serves one connection on descriptors 0
+and 1 and exits, one process per connection, started by systemd
+(`Accept=yes`). Its build proves that it never panics and that its own
+system calls are reads and writes to descriptor 1 (every read of
+descriptor 0, by its IO clause). It answers every complete request with a
+fixed `200 OK`, after `parse_request` reads it, so it does less work per
+request than `server/`, which routes and writes the answer with the proven
+response writers.
+
+`scripts/oneconn-bench.sh` runs both on the same machine (Intel Core
+i5-12400F, 12 threads, Linux 7.0) with `connbench`, which sends `GET /` and
+checks each answer: 64 keep-alive clients for 200,000 requests, then a new
+connection for each request with 64 clients and with one. `oneconn` runs
+under `systemd-socket-activate --inetd -a`, `server/` in its threads mode.
+Three rounds, the two servers one after the other in each; the machine was
+running other work (load average 3 to 6).
+
+| Clients | `server/` threads | `oneconn` | |
+|---|---|---|---|
+| 64, keep-alive | 447,000 to 771,000 req/s, p50 70 to 91 µs | 589,000 to 826,000 req/s, p50 54 to 74 µs | about the same, with less work per request |
+| 64, a connection per request | 16,800 to 19,800 req/s | 8,000 to 14,700 req/s | 0.5 to 0.75 times |
+| 1, a connection per request | 17,000 to 31,100 req/s, p50 27 to 38 µs | 1,070 to 1,850 req/s, p50 0.26 to 1.04 ms | 10 to 30 times slower |
+
+No answer was wrong in either. Once a connection is open, the proven
+program is as fast as the threads mode: both spend their time in the
+kernel's `read` and `write`. Opening a connection costs it a `fork` and an
+`exec`, about 0.5 to 1 ms, where `server/` starts a thread. With 64 clients
+those overlap on 12 cores; with one, nothing hides them. Under systemd
+proper, which makes a unit for each connection, a connection would cost
+more than under `systemd-socket-activate`.
+
+So the design suits keep-alive clients, such as a proxy in front that keeps
+its connections open, and not clients that open one connection for each
+request. Raw data: [`benchmarks/2026-12-22-oneconn/`](benchmarks/2026-12-22-oneconn/),
+with `strace` of one run: the runtime's start (`sysinfo`, `getrlimit`,
+`rt_sigprocmask`, `rt_sigaction`), the program's `read` and `write`, and
+`exit_group`.
+
+### Caveats
+
+- `oneconn` does not route yet, and its answer is fixed: this compares the
+  cost of the two ways of running, not two equal servers.
+- `systemd-socket-activate` is a test tool. Under systemd, or behind
+  `inetd`, the cost of a connection differs.
+- The spread between rounds is wide because the machine was not idle.
+
 ## The same CRUD service in Ironwire, Go, Node, Spring and Python
 
 One small service over PostgreSQL ([`bench/crud/SPEC.md`](../bench/crud/SPEC.md):

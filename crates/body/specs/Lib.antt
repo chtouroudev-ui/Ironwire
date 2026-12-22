@@ -1,6 +1,8 @@
 -- The specification of the request body's framing (RFC 9112, section 6).
 -- docs/spec-body.md explains it in plain English.
 
+pub mod Allows
+
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, [], cond, drop, eqb, false, leb, length, ltb, take, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌+◌, ◌-◌, ◌*◌

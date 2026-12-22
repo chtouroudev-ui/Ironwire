@@ -1,0 +1,13 @@
+# strace -f oneconn, on a pipe: a GET, then a chunked POST, then the end of the input.
+execve("bazel-out/k8-opt/bin/oneconn/oneconn", ["oneconn"], ...) = 0
+sysinfo({uptime=65409, loads=[254880, 369184, 494080], totalram=32964481024, freeram=26049
+getrlimit(RLIMIT_STACK, {rlim_cur=8192*1024, rlim_max=RLIM64_INFINITY}) = 0
+rt_sigprocmask(0x3 /* SIG_??? */, 0x7ffe2d34e000, NULL, 8) = -1 EINVAL (Invalid argument)
+rt_sigaction(SIGPIPE, {sa_handler=SIG_IGN, sa_mask=[], sa_flags=0}, NULL, 8) = 0
+read(0, "GET / HTTP/1.1\r\nHost: a\r\n\r\nPOST "..., 65536) = 97
+write(1, "HTTP/1.1 200 OK\r\nContent-Length:"..., 41) = 41
+write(1, "HTTP/1.1 200 OK\r\nContent-Length:"..., 41) = 41
+read(0, "", 65536)                      = 0
+exit_group(0)                           = ?
++++ exited with 0 +++
+9c1d9f113f0a02323e9f6508b2a6f77a8ec3bc2544150d9c8d054c6909769f2c  bazel-out/k8-opt/bin/oneconn/oneconn

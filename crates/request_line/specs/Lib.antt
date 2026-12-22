@@ -4,6 +4,7 @@
 -- Laws of the spec (in specs/, so that crates that depend on this one can
 -- use them).
 pub mod Stable
+pub mod Allows
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use

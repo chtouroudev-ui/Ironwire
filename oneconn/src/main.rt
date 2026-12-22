@@ -1,0 +1,119 @@
+//! Serves one HTTP/1.1 connection on file descriptors 0 (in) and 1 (out),
+//! then exits: systemd starts one per connection with `Accept=yes`, as
+//! inetd does. Proven never to panic, and to make no system call but
+//! reads of 0 and writes to 1 (`specs.Allowed`).
+
+#![never_panics]
+
+use std::io;
+use std::os::linux;
+use request::{parse_request, Request};
+
+const INPUT: u32 = 0;
+const OUTPUT: u32 = 1;
+
+/// The answer to every complete request, for now.
+const ANSWER: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nok\n";
+/// The answer to bytes that are no request, or one too large to read.
+const BAD: &[u8] = b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+
+/// A write may take only some of the bytes.
+fn write_all(mut bytes: &[u8]) -> Result<(), ()>
+    spec { λ run. limited_to (λ _ _. call_on "write" 1) this-clauses run }
+    requires io { specs.Allowed io.old }
+    always io { specs.Own specs.Allowed io.log }
+    ensures io { specs.Allowed io.new }
+{
+    while bytes.len() > 0 {
+        let written = match io::write(OUTPUT, bytes) {
+            Ok(n) => n,
+            Err(_) => return Err(()),
+        };
+        bytes = bytes.split_at(written).1;
+    }
+    Ok(())
+}
+
+/// Reads standard input into `buffer`. `None` is an error, or a count
+/// larger than the buffer, which Linux never gives. Written on the raw
+/// call, since `std::io::read` has no limit that a caller could cite.
+fn read_in(buffer: &mut [u8]) -> Option<usize>
+    ensures at_most { (count : ℕ) → result ≡ Some count → count ≤ length buffer.old }
+    spec { λ run. limited_to (λ _ _. call_named "read") this-clauses run }
+    requires io { specs.Allowed io.old × (0 < length buffer.old) }
+    always io { specs.Own specs.Allowed io.log }
+    ensures io { specs.Allowed io.new }
+{
+    let size = buffer.len();
+    let answer = linux::read(INPUT, buffer);
+    if answer < 0 {
+        return None;
+    }
+    let count = answer as usize;
+    if count > size {
+        return None;
+    }
+    Some(count)
+}
+
+/// Moves `buf[from..to]` to the start of `buf`.
+fn shift(buf: &mut [u8], from: usize, to: usize)
+    requires { (from ≤ to) × (to ≤ length buf.old) }
+    ensures { length buf.new ≡ length buf.old }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let mut k = 0;
+    while from + k < to {
+        buf[k] = buf[from + k];
+        k += 1;
+    }
+}
+
+/// Answers each request until the input ends, an error, or a bad request.
+fn serve() -> Result<(), ()>
+    spec { λ run. limited_to (λ _. call_named "read" ∪ call_on "write" 1) this-clauses run }
+    requires io { specs.Allowed io.old }
+    always io { specs.Own specs.Allowed io.log }
+    ensures io { specs.Allowed io.new }
+{
+    let mut buf = [0; 65536];
+    let mut filled = 0;
+    loop {
+        match parse_request(buf.split_at(filled).0) {
+            Request::Complete(_, _, end) => {
+                write_all(ANSWER)?;
+                shift(&mut buf, end, filled);
+                filled -= end;
+                continue;
+            }
+            Request::Invalid(_) => {
+                write_all(BAD)?;
+                return Ok(());
+            }
+            Request::Partial => {
+                if filled == buf.len() {
+                    write_all(BAD)?;
+                    return Ok(());
+                }
+                let count = match read_in(buf.split_at_mut(filled).1) {
+                    Some(n) => n,
+                    None => return Err(()),
+                };
+                if count == 0 {
+                    return Ok(());
+                }
+                filled += count;
+            }
+        }
+    }
+}
+
+fn main() -> u8
+    always io { specs.Own specs.Allowed io.log }
+    spec { λ run. limited_to (λ _. call_named "read" ∪ call_on "write" 1) this-clauses run }
+{
+    match serve() {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
+}

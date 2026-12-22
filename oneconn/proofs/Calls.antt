@@ -1,0 +1,57 @@
+-- One more read of file 0, or write to file 1, keeps every call allowed.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from native.List use drop, length, take
+from Rattle.oneconn.specs use Allowed, is_allowed
+from Rattle.std.specs.System.Io use Exchange, Reads, Writes, is_transfer
+from Rattle.std.specs.System.Linux use Appends, request
+from RattleDenotation.Platform use SystemRequest
+from RattleIntegers.Integer use pos
+from Rattle.std.specs.Lemmas.Io use all_and_one_more, is_a_read, is_a_write, or_true
+from RattleLanguage.Options use all
+from std.Bool use Bool, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+mod _ (io after : List Exchange) where
+  pub after_read : {size : ℕ} → Allowed io → Reads 0 size io after → Allowed after
+  after_read ok it =
+      ap (all is_allowed) (sym it.is_next)
+      ∙ all_and_one_more is_allowed io it.call (ap (◌|| is_transfer "write" 1 it.call) (is_a_read it))
+      ∙ ok
+
+  pub after_write : {bytes : List ℕ} → Allowed io → Writes 1 bytes io after → Allowed after
+  after_write ok it =
+      ap (all is_allowed) (sym it.is_next)
+      ∙ all_and_one_more is_allowed io it.call
+          (ap (is_transfer "read" 0 it.call ||◌) (is_a_write it) ∙ or_true _)
+      ∙ ok
+
+-- The same test, of a request alone.
+abbrev allowed_request : SystemRequest → Bool
+allowed_request r = is_allowed (record { request = r; received = []; result = pos 0 })
+
+pub read_allowed : (call : Exchange) (m : ℕ)
+    → call.request ≡ request "read" [ 0, suc m ] [] → is_allowed call ≡ true
+read_allowed call m is = ap allowed_request is
+
+-- A raw read of file 0, into a buffer that isn't empty.
+pub after_raw_read : (io after : List Exchange) (n : ℕ) → 0 < n
+    → Allowed io → Appends (request "read" [ 0, n ] []) io after → Allowed after
+after_raw_read _ _ zero h _ _ = absurd (omega only (h))
+after_raw_read io after (suc m) _ ok it =
+    ap (all is_allowed) (sym it.is_next)
+    ∙ all_and_one_more is_allowed io it.call (read_allowed it.call m it.is_call.0)
+    ∙ ok
+
+-- How long the two parts of a split are.
+
+pub take_length : (n : ℕ) (l : List ℕ) → n ≤ length l → length (take n l) ≡ n
+take_length zero _ _ = omega
+take_length (suc _) [] h = absurd (omega only (h))
+take_length (suc n) (_ ∷ rest) h = omega only (take_length n rest (omega only (h)))
+
+pub drop_length : (n : ℕ) (l : List ℕ) → n ≤ length l → n + length (drop n l) ≡ length l
+drop_length zero _ _ = omega
+drop_length (suc _) [] h = absurd (omega only (h))
+drop_length (suc n) (_ ∷ rest) h = omega only (drop_length n rest (omega only (h)))

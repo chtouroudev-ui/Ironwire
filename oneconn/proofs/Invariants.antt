@@ -1,0 +1,23 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.oneconn.crate.given use write_all-given, shift-given, serve-given
+from Rattle.oneconn.specs use Allowed
+from RattleGenerated.Prelude use length, ℕ, ◌+◌, ◌≡◌, ◌≤◌
+
+-- Each call so far was allowed.
+abbrev pub write_all {𝓁} : write_all-given {𝓁, _}
+write_all = record { loop-bytes = λ now. Allowed now.io.now }
+
+-- The bytes before `from + k` have been moved; the buffer keeps its length.
+abbrev pub shift {𝓁} : shift-given {𝓁, _}
+shift = record {
+  loop-from = λ now.
+    (now.from + now.k ≤ now.to) × (now.to ≤ length now.buf.old) × (length now.buf.old ≡ length now.args.buf.old);
+}
+
+-- `buf[..filled]` holds what was read and not answered.
+abbrev pub serve {𝓁} : serve-given {𝓁, _}
+serve = record {
+  loop-buf = λ now. Allowed now.io.now × (now.filled ≤ length now.buf) × (length now.buf ≡ 65536);
+}
