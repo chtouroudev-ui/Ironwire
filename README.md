@@ -167,7 +167,8 @@ abusive clients; a mutation fuzzer and 42 conformance cases from RFC 9112
 and RFC 9110 check it too. It meets every MUST of those cases; two lesser
 points are left, and documented (see [docs/benchmarks.md](docs/benchmarks.md)).
 Phase 6 (`v0.7.0`) made it fast: an `epoll` mode, SIMD in the header
-parser and the router, and a proven route index (65 ns per request); the
+parser and the router, and a proven route index (65 ns per request, 51 ns
+since segments are compared in one pass); the
 three research questions are written up in [docs/findings.md](docs/findings.md).
 Phase 7 (`v0.8.0`) gives it a handler API: responses are written by proven
 code (no header injection, lengths that read back as written), the
@@ -219,8 +220,9 @@ says little. Method, raw numbers and every caveat:
 [docs/benchmarks.md](docs/benchmarks.md). On chunked bodies, the proven
 decoder takes about 42 ns per body and a loop over httparse's
 `parse_chunk_size` about 40 ns (6% slower). The proven router, with
-an index of its table built once, takes about 65 ns per request on 25
-routes, against 24 ns for matchit (2.8 times slower; it started at 349 ns). The experimental server answers
+an index of its table built once and each segment compared in one pass,
+takes about 51 ns per request on 25 routes, against 24 ns for matchit (2.2
+times slower; it started at 349 ns). The experimental server answers
 about 700,000 to 1,000,000 small requests per second on loopback, with the
 load generator on the same machine. Run
 `scripts/bench.sh ROUNDS MODE` with `head`, `chunked` or `route` to

@@ -242,3 +242,33 @@ fn builds_an_index_and_routes_with_it() {
         i += 1;
     }
 }
+
+fn seg_same(p: &[u8], q: &[u8], n: usize) -> bool {
+    match seg_eq(p, q) {
+        Seg::Same(k) => k == n,
+        Seg::Differ => false,
+    }
+}
+
+fn seg_differ(p: &[u8], q: &[u8]) -> bool {
+    matches!(seg_eq(p, q), Seg::Differ)
+}
+
+#[test]
+fn compares_segments_in_one_pass() {
+    check(seg_same(b"users", b"users", 5));
+    check(seg_same(b"users/:id", b"users/42", 5));
+    check(seg_same(b"users", b"users/42", 5));
+    check(seg_same(b"users/x", b"users", 5));
+    check(seg_same(b"", b"", 0));
+    check(seg_same(b"/a", b"/b", 0));
+    check(seg_same(b"", b"/b", 0));
+    check(seg_differ(b"users", b"user"));
+    check(seg_differ(b"user", b"users"));
+    check(seg_differ(b"users", b"orgs"));
+    check(seg_differ(b"users", b"usert"));
+    check(seg_differ(b"", b"a"));
+    check(seg_differ(b"a", b""));
+    check(seg_differ(b"a/b", b"ab"));
+    check(seg_differ(b"ab", b"a/b"));
+}
