@@ -240,8 +240,8 @@ of three rounds):
 | start | 22 ms | 33 ms | 0.29 s | 6.8 s | 0.37 s |
 | memory after load | 8 MiB | 19 MiB | 104 MiB | 285 MiB | 55 MiB |
 
-With a database, Ironwire and Go are level: the gaps are smaller than the
-spread between rounds. In an earlier run Go was 18% to 26% ahead; since then, a
+With a database, Ironwire and Go are level: the gaps are smaller than
+Ironwire's own spread between rounds. In an earlier run Go was 18% to 26% ahead; since then, a
 plain SQL statement of `ironwire-data` costs one round trip to PostgreSQL
 instead of two
 ([before and after](docs/benchmarks.md#2026-12-22-ironwire-data-one-round-trip-per-statement)).

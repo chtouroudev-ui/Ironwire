@@ -697,8 +697,8 @@ No request failed. How to read this:
 
 - **Ironwire and Go are level with a database.** Reads are equal; Ironwire is
   4% ahead on lists, 7% on updates and 6% on creates. It led every round of
-  updates and creates, but these gaps are smaller than the spread between
-  rounds. Without the database, Ironwire answers twice as many requests as
+  updates and creates, but these gaps are smaller than its own spread between
+  rounds (10% to 17%). Without the database, Ironwire answers twice as many requests as
   Go.
 - **What changed.** In the run before,
   [`benchmarks/2026-12-22-crud/`](benchmarks/2026-12-22-crud/) (Ironwire at
