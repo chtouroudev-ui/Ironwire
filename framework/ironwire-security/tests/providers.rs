@@ -305,6 +305,9 @@ impl SessionStore for Slow {
     fn remove<'a>(&'a self, key: &'a str) -> Stored<'a, ()> {
         self.store.remove(key)
     }
+    fn replace<'a>(&'a self, key: &'a str, value: String) -> Stored<'a, bool> {
+        self.store.replace(key, value)
+    }
     fn remove_all<'a>(&'a self, whose: &'a str) -> Stored<'a, u64> {
         Box::pin(async move {
             self.check()?;

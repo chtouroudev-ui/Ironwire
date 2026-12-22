@@ -56,7 +56,7 @@ impl CredentialsConfig {
 
 /// An access token. Its text is only in `secret` and `header`, and in no log.
 #[derive(Clone)]
-pub struct AccessToken(Arc<str>);
+pub struct AccessToken(pub(crate) Arc<str>);
 
 impl AccessToken {
     /// The token itself. Do not log it.

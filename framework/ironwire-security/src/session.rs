@@ -52,6 +52,11 @@ pub trait SessionStore: Send + Sync + 'static {
     /// Forgets a key, whether it is there or not.
     fn remove<'a>(&'a self, key: &'a str) -> Stored<'a, ()>;
 
+    /// Puts another value in the place of the one of a session. False if there is
+    /// no such session any more: this never brings one back, nor does it change
+    /// when it ends.
+    fn replace<'a>(&'a self, key: &'a str, value: String) -> Stored<'a, bool>;
+
     /// Ends all sessions with this `NewSession::user`, or with this
     /// `NewSession::provider_session`, and says how many there were. No text is
     /// both.
@@ -75,8 +80,8 @@ pub struct NewSession {
     pub user: String,
     /// A hash of the issuer and of its session, if it said which.
     pub provider_session: Option<String>,
-    /// The user: what `AuthUser` has, and the ID token, encrypted, if the sign-out
-    /// needs it. As JSON.
+    /// The user: what `AuthUser` has, and the tokens of the provider, encrypted, if
+    /// they are kept. As JSON.
     pub value: String,
     /// When it ends, used or not.
     pub lifetime: Duration,
@@ -173,6 +178,16 @@ impl SessionStore for MemoryStore {
         })
     }
 
+    fn replace<'a>(&'a self, key: &'a str, value: String) -> Stored<'a, bool> {
+        Box::pin(async move {
+            let now = Instant::now();
+            let mut entries = self.entries(key);
+            let Some(entry) = entries.values.get_mut(key).filter(|it| it.ends_at > now) else { return Ok(false) };
+            entry.value = value;
+            Ok(true)
+        })
+    }
+
     fn remove_all<'a>(&'a self, whose: &'a str) -> Stored<'a, u64> {
         Box::pin(async move {
             let now = Instant::now();
@@ -227,7 +242,44 @@ pub(crate) struct Record {
     pub provider: String,
     /// The ID token, sealed, for the sign-out at the provider.
     pub id_token: Option<String>,
+    /// A `UserTokens`, sealed for this session only.
+    #[serde(default)]
+    pub tokens: Option<String>,
 }
+
+/// The tokens with which the application calls others for a user.
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct UserTokens {
+    pub access: String,
+    /// When the access token ends, in seconds since 1970.
+    pub expires: u64,
+    /// From when on to get a new one. Before its end, so that it does not end on
+    /// its way.
+    pub renew: u64,
+    pub refresh: Option<String>,
+}
+
+impl UserTokens {
+    pub fn new(access: String, lifetime: Duration, refresh: Option<String>) -> UserTokens {
+        let expires = seconds(SystemTime::now() + lifetime);
+        let early = (lifetime / 3).min(Duration::from_secs(30)).as_secs();
+        UserTokens { access, expires, renew: expires.saturating_sub(early), refresh }
+    }
+
+    pub fn is_good(&self) -> bool {
+        self.expires > seconds(SystemTime::now())
+    }
+
+    pub fn is_new(&self) -> bool {
+        self.renew > seconds(SystemTime::now())
+    }
+}
+
+/// How long one instance has the right to renew the tokens of a session. Longer
+/// than a request to the provider can take, and no longer, since an instance that
+/// is killed does not give it back.
+const RENEWING: Duration = Duration::from_secs(30);
+
 
 /// The sessions of an application. `Oidc::sessions` has them.
 #[derive(Clone)]
@@ -358,15 +410,18 @@ impl Sessions {
     /// `None` if the provider has ended its own session (`sid`) meanwhile.
     pub(crate) async fn start(
         &self,
-        record: &Record,
+        record: &mut Record,
+        tokens: Option<&UserTokens>,
         provider_session: Option<&str>,
         headers: &HeaderMap,
     ) -> Result<Option<HeaderValue>, AppError> {
         // 256 bits of it are random.
         let id = CsrfToken::new_random_len(32).into_secret();
+        let key_of_it = key("session", &id);
+        record.tokens = tokens.map(|it| self.seal_tokens(&key_of_it, it)).transpose()?;
         let user = &record.user;
         let session = NewSession {
-            key: key("session", &id),
+            key: key_of_it.clone(),
             user: user_key(user.issuer(), user.subject()),
             provider_session: provider_session.map(|it| pair_key("provider", user.issuer(), it)),
             value: serde_json::to_string(record)?,
@@ -379,7 +434,7 @@ impl Sessions {
         if let Some(it) = provider_session {
             let ended = self.0.store.load(&pair_key("ended", user.issuer(), it), None).await.map_err(failed)?;
             if ended.is_some() {
-                self.0.store.remove(&key("session", &id)).await.map_err(failed)?;
+                self.0.store.remove(&key_of_it).await.map_err(failed)?;
                 return Ok(None);
             }
         }
@@ -454,9 +509,63 @@ impl Sessions {
         Ok(record.map(|it| it.user))
     }
 
+    fn seal_tokens(&self, key: &str, tokens: &UserTokens) -> Result<String, AppError> {
+        self.seal(format!("tokens {key}").as_bytes(), &serde_json::to_vec(tokens)?)
+    }
+
+    /// The tokens of a session. `None` too if they were sealed with a key that is
+    /// gone, or for another session.
+    pub(crate) fn tokens_of(&self, key: &str, record: &Record) -> Option<UserTokens> {
+        let text = self.open(format!("tokens {key}").as_bytes(), record.tokens.as_ref()?)?;
+        serde_json::from_str(&text).ok()
+    }
+
+    /// Whether this is the only one, of all instances, that renews the tokens of a
+    /// session now. `end_renewal` gives that back.
+    pub(crate) async fn begin_renewal(&self, session: &str) -> Result<bool, AppError> {
+        self.0.store.use_once(format!("renewal:{session}"), RENEWING).await.map_err(failed)
+    }
+
+    pub(crate) async fn end_renewal(&self, session: &str) {
+        if let Err(error) = self.0.store.remove(&format!("renewal:{session}")).await {
+            tracing::warn!(error = %error, "the tokens of a session cannot be renewed again for a moment");
+        }
+    }
+
+    /// Keeps the new tokens. False if the session has ended meanwhile.
+    pub(crate) async fn renew(
+        &self,
+        session: &str,
+        record: &mut Record,
+        tokens: &UserTokens,
+    ) -> Result<bool, AppError> {
+        record.tokens = Some(self.seal_tokens(session, tokens)?);
+        self.0.store.replace(session, serde_json::to_string(record)?).await.map_err(failed)
+    }
+
+    pub(crate) async fn end_session(&self, session: &str) -> Result<(), AppError> {
+        self.0.store.remove(session).await.map_err(failed)
+    }
+
+    /// The check of `Auth`, for others who use the session of a request.
+    pub(crate) fn check(&self, method: &Method, headers: &HeaderMap) -> Result<(), AppError> {
+        self.check_origin(method, headers)
+    }
+
     async fn record(&self, headers: &HeaderMap) -> Result<Option<Record>, AppError> {
-        let Some(id) = cookie_of(headers, SESSION) else { return Ok(None) };
-        let text = self.0.store.load(&key("session", &id), self.0.idle).await.map_err(failed)?;
+        match Sessions::key_of(headers) {
+            Some(key) => self.record_of(&key).await,
+            None => Ok(None),
+        }
+    }
+
+    /// The key of the session that the browser names, if it is there or not.
+    pub(crate) fn key_of(headers: &HeaderMap) -> Option<String> {
+        cookie_of(headers, SESSION).map(|id| key("session", &id))
+    }
+
+    pub(crate) async fn record_of(&self, key: &str) -> Result<Option<Record>, AppError> {
+        let text = self.0.store.load(key, self.0.idle).await.map_err(failed)?;
         // One of another version of the application is as good as none.
         Ok(text.and_then(|it| serde_json::from_str(&it).ok()))
     }

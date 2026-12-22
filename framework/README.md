@@ -210,6 +210,8 @@ let app = Router::new()
   `INTROSPECTION_ISSUER`, `INTROSPECTION_AUDIENCE`, `INTROSPECTION_ROLES_CLAIM`.
   - An answer has to name one of the audiences and a subject. Some servers name an
     audience only if they are told to; without one, every token is refused.
+  - Keycloak only tells a client about tokens that are for it, so
+    `INTROSPECTION_CLIENT_ID` has to be the client in the audience.
   - An answer is kept for `INTROSPECTION_CACHE_SECONDS` (10), but never after the end
     of the token: **one that is taken back can be good for that long**. 0 asks for
     each request. Memory has a hash of each token, not the token, for at most 11,000
@@ -248,6 +250,28 @@ let app = Router::new()
   - A sign-in that is on its way ends too if the token names its session. If it only
     names the user, one that finishes a moment later stays.
   - If the store is away, the answer is 503. It is up to the provider to try again.
+- **To call other services for a user**, set `OIDC_KEEP_TOKENS=true`. The session then
+  keeps the access token and the refresh token, encrypted with `SESSION_KEYS`, and the
+  browser never gets them.
+
+  ```rust
+  // In a handler, with the `Oidc` in the state.
+  let token = oidc.access_token(&method, &headers).await?;    // for `Authorization`
+  ```
+
+  - It is renewed shortly before its end (a third of its time, 30 seconds at most),
+    by one request at a time in all instances, since many providers take each refresh
+    token only once. If the client hangs up meanwhile, the new ones are kept.
+  - If the provider refuses to renew it, the session ends: 401. If the provider is
+    away, that is a 503 once the token has ended, and the session goes on.
+  - If an ID token comes with it, the claims and the roles of the user are renewed
+    too. Nothing is renewed unless a handler asks for a token.
+  - Many providers give a refresh token only for the scope `offline_access`. Without
+    one, there is a 401 when the token has ended, and the user signs in again.
+  - If an instance is killed in the second in which the provider has given out new
+    tokens, they are lost, and that user has to sign in again.
+  - It has to be in every `SESSION_KEYS` for as long as sessions last: after the key is
+    gone, `access_token` is a 401 until the user signs in again.
 - **Several providers:** `Oidc::discover_all(OidcConfig::several_from_env()?, store)`.
   `OIDC_PROVIDERS=google,staff` has their names, `OIDC_GOOGLE_ISSUER` and so on what
   each needs, and the paths are `/login/google` and `/backchannel-logout/google`.
@@ -303,8 +327,8 @@ let app = Router::new()
 
   - A sign-out counts in all instances at once. All need the same `SESSION_KEYS`.
   - The table `ironwire_sessions` has a hash (SHA-256) of each ID, never the ID. The
-    only token in it is the ID token, encrypted, and only with `OIDC_LOGOUT_URL`: who
-    reads it cannot sign in with it. **It has the claims of each user
+    tokens of the provider are in it only with `OIDC_LOGOUT_URL` or
+    `OIDC_KEEP_TOKENS`, and encrypted: who reads it cannot sign in with it. **It has the claims of each user
     in plain text**, such as the name and the e-mail address, until the session is
     deleted; `OIDC_SCOPES` decides which there are. Who can write to it can be
     anybody.
@@ -325,8 +349,14 @@ let app = Router::new()
   cookie is not for them.
 - The log says why a token or a sign-in was refused, and never has the token.
 
-What it does not do: passwords (that is the provider's work), refresh tokens,
-encrypted tokens, or proofs that a token belongs to its
+`scripts/test-keycloak.sh` runs all of this against a real Keycloak (26.8.4): sign-in,
+roles, access tokens that are checked here and there, renewal with refresh tokens
+that work once, client credentials, the sign-out there, and a session that its
+administrator ends. **Keycloak does not put roles into ID tokens unless told to**: the
+client needs a mapper for `realm_access.roles`, as in `scripts/keycloak.sh`.
+
+What it does not do: passwords (that is the provider's work), to take tokens back at
+the provider (RFC 7009), encrypted tokens, or proofs that a token belongs to its
 sender (DPoP, mTLS). It gives out no tokens either: it is no authorization server,
 for which there is Keycloak, for example. A JWT is good until its end, even if the
 issuer takes it back, and a session keeps its roles until its own.
