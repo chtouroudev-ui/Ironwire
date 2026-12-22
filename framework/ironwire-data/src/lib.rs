@@ -6,6 +6,7 @@
 //! - `Repository`: find, save and delete the rows of one table.
 //! - `Database::begin`: a transaction, undone unless it is committed.
 //! - `Database::migrate`: brings the tables up to date at the start.
+//! - `sqlite::SqliteDatabase`, with the feature `sqlite`: the same in one file.
 //! - `DataError`: becomes a response with `?`, and tells the client nothing
 //!   that the database said.
 //!
@@ -20,6 +21,8 @@ mod database;
 mod error;
 mod lease;
 mod repository;
+#[cfg(feature = "sqlite")]
+pub mod sqlite;
 #[cfg(feature = "testing")]
 pub mod testing;
 

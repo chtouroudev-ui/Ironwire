@@ -401,7 +401,7 @@ does; `framework/README.md` says what it does not do. None of it is proven.
 | `restclient`, `webclient` | `ironwire-client`, with retries and a circuit breaker | done |
 | `security`, `security-oauth2-client`, `security-oauth2-resource-server`, `oauth2-client`, `oauth2-resource-server` | `ironwire-security` (PR 77 to 92) | done; passwords are left to the provider |
 | `session-jdbc` | `ironwire-security`, feature `postgres` (PR 81) | done |
-| `jdbc`, `data-jdbc`, `data-jpa`, `r2dbc`, `data-r2dbc` | `ironwire-data`: PostgreSQL with SQLx and SeaORM | done for PostgreSQL; SQLite is planned (1) |
+| `jdbc`, `data-jdbc`, `data-jpa`, `r2dbc`, `data-r2dbc` | `ironwire-data`: PostgreSQL with SQLx and SeaORM | done for PostgreSQL and SQLite |
 | `flyway`, `liquibase` | `ironwire-data`: `Database::migrate` | done |
 | `opentelemetry` | `ironwire-telemetry`: traces and metrics of requests | done |
 | `mongodb`, `data-mongodb`, `data-mongodb-reactive` | `ironwire-mongo` | done |

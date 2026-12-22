@@ -13,7 +13,7 @@ use ironwire_web::trace::inject;
 use ironwire_web::{AppError, BoxError, HeaderMap, HeaderName, HeaderValue};
 use serde::Serialize;
 use std::error::Error;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tracing::Instrument;
 
 /// NATS takes 1 MiB, with the headers, unless it is told otherwise.
@@ -29,6 +29,12 @@ pub(crate) fn is_too_long(error: &PublishError) -> bool {
 
 /// How many events to send before waiting for NATS to have them.
 const BATCH: i64 = 100;
+
+/// For how long to send events once the relay is stopped.
+const LAST_EVENTS: Duration = Duration::from_secs(10);
+
+/// For how long to try that again if it fails.
+const LAST_TRIES: Duration = Duration::from_secs(2);
 
 /// The key of the lock of the instance that sends: "iw-relay" in ASCII.
 const RELAYING: i64 = i64::from_be_bytes(*b"iw-relay");
@@ -93,11 +99,16 @@ pub(crate) async fn relay(messaging: Messaging, db: Database, mut stop: Stop) {
             break;
         }
     }
-    // What came since the last look. The next start sends what is left if this
-    // fails, or if there is no end to it.
-    for _ in 0..10 {
-        if !matches!(send_some(&messaging, &db).await, Ok(1..)) {
-            break;
+    // What came since the last look. The next start sends what is left if there is no
+    // end to it, or if it goes on failing.
+    let begin = Instant::now();
+    loop {
+        match send_some(&messaging, &db).await {
+            Ok(0) => return,
+            Ok(_) if begin.elapsed() < LAST_EVENTS => {}
+            Ok(_) => return tracing::warn!("events stay in the outbox until the next start: there are too many"),
+            Err(_) if begin.elapsed() < LAST_TRIES => tokio::time::sleep(LAST_TRIES / 10).await,
+            Err(error) => return tracing::warn!(error = %error, "events stay in the outbox until the next start"),
         }
     }
 }

@@ -3,12 +3,14 @@ name = "ironwire-data"
 version = "0.0.0"
 edition = "2024"
 publish = false
-description = "PostgreSQL for ironwire-web applications: a pool, repositories, transactions, migrations"
+description = "PostgreSQL and SQLite for ironwire-web applications: a pool, repositories, transactions, migrations"
 license = "Apache-2.0"
 
 [features]
 # `testing::TestDatabase`, for the tests of an application.
 testing = []
+# `sqlite::SqliteDatabase`. It compiles SQLite itself, which needs a C compiler.
+sqlite = ["sea-orm/sqlx-sqlite", "sea-orm-migration/sqlx-sqlite", "sqlx/sqlite-bundled"]
 # TLS to the database, for `sslmode=require` and stricter.
 tls = ["sqlx/tls-rustls"]
 
