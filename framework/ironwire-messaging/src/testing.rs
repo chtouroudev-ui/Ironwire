@@ -12,6 +12,8 @@ use tokio::process::{Child, Command};
 /// into `target/`. It listens on 127.0.0.1 and has a folder of its own.
 pub struct TestNats {
     pub url: String,
+    /// `max_payload` of the server, from its next start on.
+    pub max_payload: Option<usize>,
     port: u16,
     /// Has the port also while the server does not run, so that nobody else gets
     /// it. It does not listen, and allows the server to.
@@ -36,7 +38,8 @@ impl TestNats {
         socket.set_reuseaddr(true).expect("cannot share a port");
         socket.bind(([127, 0, 0, 1], 0).into()).expect("there is no free port");
         let port = socket.local_addr().expect("a socket without an address").port();
-        TestNats { url: format!("nats://127.0.0.1:{port}"), port, _socket: socket, folder, process: None }
+        let url = format!("nats://127.0.0.1:{port}");
+        TestNats { url, max_payload: None, port, _socket: socket, folder, process: None }
     }
 
     /// Starts it, or starts it again with what it had stored.
@@ -49,7 +52,16 @@ impl TestNats {
         let program = std::env::var("NATS_SERVER").unwrap_or(target);
         let mut command = Command::new(&program);
         command.args(["--addr", "127.0.0.1", "--port", &self.port.to_string(), "--jetstream", "--store_dir"]);
-        command.arg(&self.folder).stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
+        if let Some(limit) = self.max_payload {
+            // It has no argument for this.
+            std::fs::create_dir_all(&self.folder).expect("cannot make a folder");
+            let file = self.folder.join("nats.conf");
+            std::fs::write(&file, format!("max_payload: {limit}\n")).expect("cannot write the settings of NATS");
+            command.arg(&self.folder).arg("--config").arg(file);
+        } else {
+            command.arg(&self.folder);
+        }
+        command.stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
         let process = command.spawn().unwrap_or_else(|it| panic!("{program}: {it}; see scripts/nats-server.sh"));
         let process = self.process.insert(process);
         let start = Instant::now();

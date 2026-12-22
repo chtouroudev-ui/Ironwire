@@ -1,6 +1,11 @@
 # The application in an image of its own, without a shell, run by a user that is
 # not root. `docker compose` builds it, since it needs the folder `framework` of
 # Ironwire as a second context: see compose.yaml.
+#
+# The two images below are tags that get security fixes: build again, with
+# `docker compose build --pull`, to have them. To pin one by its digest is safer
+# against a bad push, and freezes the fixes too, so do that with a tool that
+# updates it, such as Renovate or Dependabot.
 FROM rust:1-slim-trixie AS build
 ARG IRONWIRE
 WORKDIR /app

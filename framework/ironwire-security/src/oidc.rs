@@ -24,10 +24,12 @@ use openidconnect::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
+use tokio::sync::Semaphore;
 use tracing::Instrument;
 
 /// The claims that OpenID Connect does not define, such as the roles.
@@ -181,6 +183,53 @@ struct Inner {
     sessions: Sessions,
     /// The path of `redirect_url`.
     callback: String,
+    tries: Mutex<Tries>,
+    /// Places for requests to exchange a code.
+    exchanges: Arc<Semaphore>,
+}
+
+/// How often one sign-in can ask the provider about a code. More than once only
+/// helps if the provider was away.
+const MOST_TRIES: u8 = 5;
+/// How many of the last sign-ins to count the tries of.
+const MOST_COUNTED: usize = 10_000;
+/// How many requests to exchange a code can be on their way at once, and how
+/// long one more waits for its turn.
+const MOST_EXCHANGES: usize = 32;
+const TURN: Duration = Duration::from_secs(5);
+
+/// How often the last sign-ins have asked the provider about a code. It only
+/// protects the provider, so each instance counts for itself, and may forget the
+/// oldest: that a state works once is the work of the store.
+#[derive(Default)]
+struct Tries {
+    counts: HashMap<String, u8>,
+    order: VecDeque<String>,
+}
+
+impl Tries {
+    /// Counts one more. False if there were too many.
+    fn begin(&mut self, state: &str) -> bool {
+        if let Some(count) = self.counts.get_mut(state) {
+            *count = count.saturating_add(1);
+            return *count <= MOST_TRIES;
+        }
+        if self.order.len() >= MOST_COUNTED
+            && let Some(oldest) = self.order.pop_front()
+        {
+            self.counts.remove(&oldest);
+        }
+        self.order.push_back(state.to_string());
+        self.counts.insert(state.to_string(), 1);
+        true
+    }
+
+    /// The provider has said no, so this one gets no more.
+    fn end(&mut self, state: &str) {
+        if let Some(count) = self.counts.get_mut(state) {
+            *count = MOST_TRIES;
+        }
+    }
 }
 
 /// What the provider adds to the redirect URL.
@@ -296,7 +345,17 @@ impl Oidc {
         let redirect = RedirectUrl::new(config.redirect_url.clone()).map_err(io::Error::other)?;
         let provider = Client::from_provider_metadata(metadata, ClientId::new(config.client_id.clone()), secret)
             .set_redirect_uri(redirect);
-        Ok(Oidc(Arc::new(Inner { config, http, provider, issuer, keys, sessions, callback })))
+        Ok(Oidc(Arc::new(Inner {
+            config,
+            http,
+            provider,
+            issuer,
+            keys,
+            sessions,
+            callback,
+            tries: Mutex::default(),
+            exchanges: Arc::new(Semaphore::new(MOST_EXCHANGES)),
+        })))
     }
 
     /// The sessions that sign-ins start, for `Auth::with_sessions`.
@@ -320,8 +379,14 @@ impl Oidc {
                     Ok(Query(query)) => oidc.callback(query, &headers).await,
                     Err(error) => Err(error),
                 };
-                // Whatever happened, this sign-in is over.
-                answer.map_err(|it| it.with_header(header::SET_COOKIE, Sessions::forget_login()))
+                answer.map_err(|it| {
+                    // If the provider or the store is away, the browser can load
+                    // this page again. After anything else, this sign-in is over.
+                    if it.status() == StatusCode::SERVICE_UNAVAILABLE {
+                        return it;
+                    }
+                    it.with_header(header::SET_COOKIE, Sessions::forget_login())
+                })
             }
         };
         let logout = move |method: Method, headers: HeaderMap| {
@@ -368,6 +433,12 @@ impl Oidc {
             return Err(not_trusted(cause));
         }
         let code = query.code.ok_or_else(|| not_trusted("the provider sent no code"))?;
+        let busy = || AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause("too many sign-ins at once");
+        let turn = tokio::time::timeout(TURN, self.0.exchanges.clone().acquire_owned()).await;
+        let turn = turn.map_err(|_| busy())?.map_err(|_| busy())?;
+        if !self.tries().begin(&login.state) {
+            return Err(start_again("the provider was asked too often about this sign-in"));
+        }
         // From here on, only the first with this state goes on.
         if !self.0.sessions.use_login(&login.state, expires).await? {
             return Err(start_again("the state was already used"));
@@ -379,9 +450,13 @@ impl Oidc {
         let (oidc, state) = (self.clone(), login.state);
         let exchange = async move {
             let tokens = oidc.exchange(code, login.pkce_verifier).await;
-            if tokens.is_err() {
+            if let Err(error) = &tokens {
+                if error.status() != StatusCode::SERVICE_UNAVAILABLE {
+                    oidc.tries().end(&state);
+                }
                 oidc.0.sessions.release_login(&state).await;
             }
+            drop(turn);
             tokens
         };
         let tokens = tokio::spawn(exchange.in_current_span()).await.map_err(AppError::internal)??;
@@ -389,6 +464,10 @@ impl Oidc {
         let session = self.0.sessions.start(&user, headers).await?;
         tracing::info!(subject = user.subject(), "signed in");
         redirect(&login.return_to, [session, Sessions::forget_login()])
+    }
+
+    fn tries(&self) -> MutexGuard<'_, Tries> {
+        self.0.tries.lock().unwrap_or_else(|it| it.into_inner())
     }
 
     async fn exchange(&self, code: String, verifier: String) -> Result<Tokens, AppError> {
@@ -472,6 +551,21 @@ impl Oidc {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tries_are_counted_and_forgotten() {
+        let mut tries = Tries::default();
+        for count in 1..=MOST_TRIES + 2 {
+            assert_eq!(tries.begin("a"), count <= MOST_TRIES, "{count}");
+        }
+        assert!(tries.begin("b"));
+        tries.end("b");
+        assert!(!tries.begin("b"));
+        for count in 0..3 * MOST_COUNTED {
+            assert!(tries.begin(&count.to_string()));
+        }
+        assert_eq!((tries.counts.len(), tries.order.len()), (MOST_COUNTED, MOST_COUNTED));
+    }
 
     #[test]
     fn only_local_paths() {

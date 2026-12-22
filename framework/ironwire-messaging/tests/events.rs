@@ -481,3 +481,88 @@ async fn a_stop_waits_for_the_handler() {
     consumer.stop().await;
     world.end().await;
 }
+
+/// NATS will never take it. It is not lost, and the others go on.
+#[tokio::test]
+#[ignore = "needs PostgreSQL and NATS"]
+async fn too_long_for_nats() {
+    use async_nats::jetstream::stream::Config;
+    let mut world = World::new().await;
+    world.nats.max_payload = Some(100_000);
+    world.nats.start().await;
+    let nats = async_nats::jetstream::new(async_nats::connect(&world.nats.url).await.unwrap());
+    let mut config = Config {
+        name: "EVENTS".into(),
+        subjects: vec!["EVENTS.>".into()],
+        max_message_size: 50_000,
+        ..Config::default()
+    };
+    nats.create_stream(config.clone()).await.unwrap();
+    let messaging = world.messaging().await;
+    let relay = messaging.start_relay(world.db.clone());
+    let consumer = messaging.start_consumer("one", "a", world.db.clone(), Write(""));
+    // Longer than the stream takes, and than the server does.
+    let (long, longer) = ("m".repeat(60_000), "n".repeat(200_000));
+    let transaction = world.db.begin().await.unwrap();
+    for text in ["1", &long, "2", &longer, "3"] {
+        publish(&transaction, "a", &text).await.unwrap();
+    }
+    transaction.commit().await.unwrap();
+    world.expect(&["1", "2", "3"]).await;
+    let sql = "SELECT length(data) FROM outbox WHERE position < 0 ORDER BY position DESC";
+    let aside: Vec<i32> = sqlx::query_scalar(sql).fetch_all(world.db.pool()).await.unwrap();
+    assert_eq!(aside, [60_002, 200_002]);
+    assert_eq!(world.count("outbox").await, 2);
+    world.publish("a", "4").await;
+    world.expect(&["1", "2", "3", "4"]).await;
+
+    // Once NATS takes them, they can be sent as the documentation says.
+    config.max_message_size = -1;
+    nats.update_stream(config).await.unwrap();
+    world.nats.kill().await;
+    world.nats.max_payload = None;
+    world.nats.start().await;
+    let again = "WITH again AS (DELETE FROM outbox WHERE position < 0 RETURNING *)
+        INSERT INTO outbox (id, subject, data, traceparent, tracestate)
+        SELECT id, subject, data, traceparent, tracestate FROM again ORDER BY position DESC";
+    sqlx::query(again).execute(world.db.pool()).await.unwrap();
+    world.expect(&["1", "2", "3", "4", &long, &longer]).await;
+    consumer.stop().await;
+    relay.stop().await;
+    world.end().await;
+}
+
+/// The copy of an event that was given up has longer headers.
+#[tokio::test]
+#[ignore = "needs PostgreSQL and NATS"]
+async fn too_long_to_be_given_up() {
+    let mut world = World::new().await;
+    world.nats.max_payload = Some(10_000);
+    world.nats.start().await;
+    // NATS brings an event again after 10.5 s without an answer.
+    world.config.timeout = milliseconds(500);
+    let messaging = world.messaging().await;
+    let relay = messaging.start_relay(world.db.clone());
+    let tries = Arc::new(AtomicU32::new(0));
+    let handler = Fail { times: 100, timeout: world.config.timeout, tries: tries.clone() };
+    let consumer = messaging.start_consumer("one", "a", world.db.clone(), handler);
+    // The longest that NATS takes: its headers have 103 bytes.
+    let longest = format!("bad{}", "x".repeat(10_000 - 103 - 2 - 3));
+    world.publish("a", &longest).await;
+    until("it was tried", async || tries.load(Ordering::SeqCst) == 3).await;
+    world.publish("a", "good").await;
+    world.expect(&["good"]).await;
+    let nats = async_nats::jetstream::new(async_nats::connect(&world.nats.url).await.unwrap());
+    assert_eq!(given_up(&nats).await, 0);
+    assert_eq!(world.count("outbox").await, 0);
+    // It is still there, and comes again much later, not all the time.
+    until("it waits", async || waiting(&nats).await == Some((1, 0))).await;
+    tokio::time::sleep(Duration::from_secs(12)).await;
+    let stream = nats.get_stream("EVENTS").await.unwrap();
+    let mut consumer_of_nats: PullConsumer = stream.get_consumer("one").await.unwrap();
+    let info = consumer_of_nats.info().await.unwrap();
+    assert_eq!((info.delivered.consumer_sequence, info.num_ack_pending), (4, 1));
+    consumer.stop().await;
+    relay.stop().await;
+    world.end().await;
+}

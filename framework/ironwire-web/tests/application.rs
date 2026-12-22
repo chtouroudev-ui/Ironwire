@@ -284,6 +284,36 @@ fn bad_routes_panic_at_the_start() {
     assert_eq!(panics(twice), "two routes for GET /a/:b and /a/:c");
 }
 
+#[tokio::test]
+async fn safe_headers() {
+    let own = [("cache-control", "max-age=60"), ("x-frame-options", "SAMEORIGIN"), ("content-security-policy", "a")];
+    let app = Router::new()
+        .route("/", get(async || "page"))
+        .route("/own", get(move || std::future::ready((own, "page"))))
+        .route("/cookie", get(async || ([("set-cookie", "a=b")], "page")))
+        .layer(SafeHeaders);
+    let client = client(app, ());
+    for path in ["/", "/none", "/cookie", "/own"] {
+        let answer = client.get(path).send().await;
+        assert_eq!(answer.header("x-content-type-options"), "nosniff", "{path}");
+        if path != "/own" {
+            assert_eq!(answer.header("x-frame-options"), "DENY", "{path}");
+            assert_eq!(answer.header("content-security-policy"), "frame-ancestors 'none'", "{path}");
+        }
+    }
+    assert_eq!(client.get("/").send().await.header("cache-control"), "");
+    assert_eq!(client.get("/cookie").send().await.header("cache-control"), "no-store");
+    for name in ["Cookie", "Authorization"] {
+        assert_eq!(client.get("/").header(name, "x").send().await.header("cache-control"), "no-store", "{name}");
+        // The handler has the last word, once.
+        let answer = client.get("/own").header(name, "x").send().await;
+        for (header, value) in own {
+            let all: Vec<_> = answer.headers().get_all(header).iter().collect();
+            assert_eq!(all, [value], "{header}");
+        }
+    }
+}
+
 /// What would protect nothing stops the start, and does not wait to be noticed.
 #[test]
 fn middleware_that_sees_nothing_panics_at_the_start() {

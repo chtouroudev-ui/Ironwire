@@ -55,6 +55,15 @@ cd "$work/ironwire"
 block 2
 block 3
 cargo clippy --all-targets -- -D warnings
+# What the user of the application cannot do.
+sql() { docker compose exec -T -e PGPASSWORD="$APP_PASSWORD" db psql -h 127.0.0.1 -U app -Atc "$2" "$1" 2>&1 || true; }
+rights="rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls"
+[ "$(sql notes "SELECT $rights FROM pg_roles WHERE rolname = 'app'")" = f ]
+for database in postgres template1; do
+  sql "$database" "SELECT 1" | grep -q "permission denied for database"
+done
+sql notes "CREATE DATABASE more" | grep -q "permission denied"
+sql notes "COPY (SELECT 1) TO PROGRAM 'true'" | grep -q "permission denied"
 echo "--- block 4, in another terminal"
 [ "$(cat "$work/4.sh")" = "cargo run" ]
 cargo run &

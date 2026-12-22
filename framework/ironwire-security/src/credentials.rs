@@ -89,7 +89,18 @@ struct Inner {
     client: BasicClient<EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointSet>,
     config: CredentialsConfig,
     /// Locked while a new one is on its way, so that one request gets it for all.
-    kept: Mutex<Option<(AccessToken, Instant)>>,
+    kept: Mutex<Kept>,
+}
+
+/// How long to give the same error, before the server is asked again.
+const FAILURE_TIME: Duration = Duration::from_secs(1);
+
+#[derive(Default)]
+struct Kept {
+    /// With its end.
+    token: Option<(AccessToken, Instant)>,
+    /// When the last request failed, and why.
+    failure: Option<(Instant, Arc<str>)>,
 }
 
 impl ClientCredentials {
@@ -99,17 +110,25 @@ impl ClientCredentials {
         let client = BasicClient::new(ClientId::new(config.client_id.clone()))
             .set_client_secret(ClientSecret::new(config.client_secret.clone()))
             .set_token_uri(url);
-        Ok(ClientCredentials(Arc::new(Inner { http: Http::new()?, client, config, kept: Mutex::new(None) })))
+        Ok(ClientCredentials(Arc::new(Inner { http: Http::new()?, client, config, kept: Mutex::default() })))
     }
 
     /// A token that lasts another 30 seconds at least, unless the server gives
-    /// shorter ones. 503 if there is none.
+    /// shorter ones. 503 if there is none; whoever waited for the same request
+    /// gets the same error, and so does who asks in the next second.
     pub async fn token(&self) -> Result<AccessToken, AppError> {
+        let unavailable = |why: Arc<str>| AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause(why.to_string());
+        let came_at = Instant::now();
         let mut kept = self.0.kept.lock().await;
-        if let Some((token, until)) = &*kept
+        if let Some((token, until)) = &kept.token
             && *until > Instant::now()
         {
             return Ok(token.clone());
+        }
+        if let Some((failed_at, why)) = &kept.failure
+            && (*failed_at >= came_at || failed_at.elapsed() < FAILURE_TIME)
+        {
+            return Err(unavailable(why.clone()));
         }
         let mut request = self.0.client.exchange_client_credentials();
         for scope in &self.0.config.scopes {
@@ -119,26 +138,31 @@ impl ClientCredentials {
             request = request.add_extra_param("audience", audience.clone());
         }
         let asked_at = Instant::now();
-        let answer = request.request_async(&self.0.http).await.map_err(|error| {
+        let answer = request.request_async(&self.0.http).await.map_err(|error| -> Arc<str> {
             // Not `error` itself, which has what the server sent.
-            let unavailable = AppError::new(StatusCode::SERVICE_UNAVAILABLE);
             match error {
-                RequestTokenError::Request(error) => unavailable.with_cause(error),
-                RequestTokenError::ServerResponse(_) => {
-                    unavailable.with_cause("the authorization server refused the client credentials")
-                }
-                _ => unavailable.with_cause("the authorization server sent no valid token"),
+                RequestTokenError::Request(error) => error.to_string().into(),
+                RequestTokenError::ServerResponse(_) => "the authorization server refused the client credentials".into(),
+                _ => "the authorization server sent no valid token".into(),
             }
-        })?;
+        });
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(why) => {
+                kept.failure = Some((Instant::now(), why.clone()));
+                return Err(unavailable(why));
+            }
+        };
+        kept.failure = None;
         let token = AccessToken(answer.access_token().secret().as_str().into());
         // One without an end is not kept, since nothing says how long it lasts.
         let lasts = answer.expires_in().unwrap_or_default().saturating_sub(Duration::from_secs(30));
-        *kept = Some((token.clone(), asked_at + lasts.min(Duration::from_secs(24 * 3600))));
+        kept.token = Some((token.clone(), asked_at + lasts.min(Duration::from_secs(24 * 3600))));
         Ok(token)
     }
 
     /// Forgets the token, after a service has refused it.
     pub async fn forget(&self) {
-        *self.0.kept.lock().await = None;
+        self.0.kept.lock().await.token = None;
     }
 }

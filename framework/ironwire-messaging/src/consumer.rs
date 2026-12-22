@@ -2,6 +2,7 @@
 
 use crate::background::Stop;
 use crate::event::Event;
+use crate::outbox::is_too_long;
 use crate::{Messaging, PAUSE};
 use async_nats::jetstream::consumer::{AckPolicy, PullConsumer, pull};
 use async_nats::jetstream::message::PublishMessage;
@@ -20,6 +21,9 @@ const WAIT: Duration = Duration::from_secs(5);
 
 /// How often to delete what is old from the inbox.
 const CLEANING: Duration = Duration::from_secs(3600);
+
+/// When to look again at an event that cannot be put aside.
+const MUCH_LATER: Duration = Duration::from_secs(3600);
 
 /// What to do about an event.
 pub trait Handler: Send + Sync + 'static {
@@ -197,7 +201,21 @@ impl<H: Handler> Consumer<H> {
         let place = message.subject.as_str().strip_prefix(config.stream.as_str()).unwrap_or_default();
         self.messaging.dead().await?;
         let copy = PublishMessage::build().payload(message.payload.clone()).headers(headers);
-        self.messaging.nats.send_publish(format!("{dead}.{}{place}", self.name), copy).await?.await?;
+        let subject = format!("{dead}.{}{place}", self.name);
+        let result = match self.messaging.nats.send_publish(subject, copy).await {
+            Ok(answer) => answer.await.map(drop),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = result {
+            if !is_too_long(&error) {
+                return Err(error.into());
+            }
+            // The copy has longer headers. The event itself is still in its
+            // stream, and must not hold up the others.
+            let what = "an event failed, and is too long for the stream of those that were given up";
+            tracing::error!(consumer = self.name, id, reason, stream = dead, "{what}");
+            return message.ack_with(AckKind::Nak(Some(MUCH_LATER))).await;
+        }
         tracing::error!(consumer = self.name, id, reason, stream = dead, "an event was given up");
         message.ack_with(AckKind::Term).await
     }

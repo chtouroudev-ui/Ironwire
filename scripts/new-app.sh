@@ -41,17 +41,23 @@ sed -i "s|\"\\.\\./core-lib\", relative = true|\"$framework/core-lib\"|" .cargo/
 sed -i "s|\"\\.\\./\"|\"$framework\"|g" compose.yaml
 sed -i "s/starter/$name/g" Cargo.toml Dockerfile README.md compose.yaml
 sed -i "s/starter/${name//-/_}/g" src/main.rs tests/api.rs
+# PostgreSQL reads it as a user of its own.
+chmod 644 roles.sh
 
-password=$(head -c 24 /dev/urandom | base64 | tr '+/' '-_')
+password() { head -c 24 /dev/urandom | base64 | tr '+/' '-_'; }
+app=$(password)
+tests=$(password)
 (
   umask 077
   cat > .env << EOF
 # For this machine only. git ignores it.
-POSTGRES_PASSWORD=$password
+POSTGRES_PASSWORD=$(password)
+APP_PASSWORD=$app
+TESTS_PASSWORD=$tests
 DB_PORT=5433
 APP_PORT=8080
-DATABASE_URL=postgres://app:$password@127.0.0.1:5433/$name
-TEST_DATABASE_URL=postgres://app:$password@127.0.0.1:5433/$name
+DATABASE_URL=postgres://app:$app@127.0.0.1:5433/$name
+TEST_DATABASE_URL=postgres://tests:$tests@127.0.0.1:5433/postgres
 EOF
 )
 echo "$directory is ready: see its README.md"
