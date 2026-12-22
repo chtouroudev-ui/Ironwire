@@ -266,8 +266,47 @@ impl OidcConfig {
 pub struct Oidc {
     providers: Vec<Provider>,
     sessions: Sessions,
-    /// One request of this instance at a time for the new tokens of a session.
-    renewing: Arc<Shares<String>>,
+    renewals: Renewals,
+}
+
+/// Who gets new tokens for which session.
+#[derive(Clone, Default)]
+struct Renewals {
+    /// One request of this instance at a time for each session.
+    turns: Arc<Shares<String>>,
+    failures: Arc<Mutex<Failures>>,
+}
+
+/// When it last failed for a session, and why, so that not each request that waits
+/// has to find out by itself.
+#[derive(Default)]
+struct Failures {
+    all: HashMap<String, (Instant, String)>,
+    cleaned_at: Option<Instant>,
+}
+
+/// How long a failure is that of all requests of a session.
+const FAILURE_TIME: Duration = Duration::from_secs(1);
+
+impl Renewals {
+    fn note(&self, session: &str, why: &str) {
+        let mut failures = self.failures.lock().unwrap_or_else(|it| it.into_inner());
+        let now = Instant::now();
+        // Now and then, since it looks at all of them. One is good for as long as a
+        // request can have waited for it.
+        if failures.cleaned_at.is_none_or(|it| now - it > FAILURE_TIME) {
+            failures.all.retain(|_, it| now - it.0 < PATIENCE);
+            failures.cleaned_at = Some(now);
+        }
+        failures.all.insert(session.to_string(), (now, why.to_string()));
+    }
+
+    /// Why it failed, for a request that came at this time.
+    fn failure(&self, session: &str, came_at: Instant) -> Option<String> {
+        let failures = self.failures.lock().unwrap_or_else(|it| it.into_inner());
+        let (failed_at, why) = failures.all.get(session)?;
+        (*failed_at >= came_at || failed_at.elapsed() < FAILURE_TIME).then(|| why.clone())
+    }
 }
 
 #[derive(Clone)]
@@ -302,7 +341,7 @@ const ID_TOKEN: &[u8] = b"id-token";
 const MOST_TRIES: u8 = 5;
 /// How many of the last sign-ins to count the tries of.
 const MOST_COUNTED: usize = 10_000;
-/// How long to wait for another instance that renews the same tokens.
+/// How long to wait for another request that renews the same tokens.
 const PATIENCE: Duration = Duration::from_secs(15);
 /// How long an access token is good if the provider does not say.
 const UNKNOWN_END: Duration = Duration::from_secs(300);
@@ -479,7 +518,7 @@ impl Oidc {
                 name => io::Error::new(it.kind(), format!("the provider {name}: {it}")),
             })?);
         }
-        Ok(Oidc { providers, sessions, renewing: Arc::default() })
+        Ok(Oidc { providers, sessions, renewals: Renewals::default() })
     }
 
     /// The sessions that sign-ins start, for `Auth::with_sessions`.
@@ -512,7 +551,8 @@ impl Oidc {
     /// the session goes on.
     pub async fn access_token(&self, method: &Method, headers: &HeaderMap) -> Result<AccessToken, AppError> {
         let session = Sessions::key_of(headers).ok_or_else(|| sign_in_again("there is no session"))?;
-        let start = Instant::now();
+        let came_at = Instant::now();
+        let unavailable = |why: String| AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause(why);
         let mut turn = None;
         loop {
             let record = self.sessions.record_of(&session).await?;
@@ -528,8 +568,20 @@ impl Oidc {
             if tokens.refresh.is_none() {
                 return Err(sign_in_again("the access token has ended, and there is no refresh token"));
             }
+            if let Some(why) = self.renewals.failure(&session, came_at) {
+                return if tokens.is_good() { Ok(AccessToken(tokens.access.into())) } else { Err(unavailable(why)) };
+            }
             if turn.is_none() {
-                turn = Some(self.renewing.enter(session.clone(), 1).await);
+                turn = if tokens.is_good() {
+                    match self.renewals.turns.try_enter(session.clone(), 1) {
+                        // Somebody is at it, and this one is good until then.
+                        None => return Ok(AccessToken(tokens.access.into())),
+                        it => it,
+                    }
+                } else {
+                    let turn = tokio::time::timeout(PATIENCE, self.renewals.turns.enter(session.clone(), 1)).await;
+                    Some(turn.map_err(|_| unavailable("the tokens are being renewed".to_string()))?)
+                };
                 // Whoever was first may have done it.
                 continue;
             }
@@ -537,18 +589,21 @@ impl Oidc {
                 // In a task of its own: once the provider has given out new tokens,
                 // the old ones may be worth nothing, so they have to be kept even
                 // if the client hangs up.
-                let (provider, session) = (provider.clone(), session.clone());
+                let (provider, session, renewals) = (provider.clone(), session.clone(), self.renewals.clone());
                 let renewal = async move {
                     let _turn = turn;
-                    let renewed = provider.renew(&session, &mut record, tokens).await;
+                    let renewed = provider.renew(&session, &mut record, tokens, &renewals).await;
                     provider.0.sessions.end_renewal(&session).await;
                     renewed
                 };
                 return tokio::spawn(renewal.in_current_span()).await.map_err(AppError::internal)?;
             }
             // Another instance is at it.
-            if start.elapsed() > PATIENCE {
-                return Err(AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause("the tokens are being renewed"));
+            if tokens.is_good() {
+                return Ok(AccessToken(tokens.access.into()));
+            }
+            if came_at.elapsed() > PATIENCE {
+                return Err(unavailable("the tokens are being renewed".to_string()));
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
@@ -695,15 +750,18 @@ impl Provider {
         let (Some((_, token)), None) = (tokens.next(), tokens.next()) else { return Err(bad("there is not one token")) };
         let issuer = self.0.issuer.as_str();
         let read = logout::read(&self.0.keys, issuer, &self.0.config.client_id, &token).await;
-        let who = read.map_err(|error| match error {
+        let SignedOut { session, subject, token, left } = read.map_err(|error| match error {
             JwtError::NoKeys(_) => AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause(error),
             error => bad("the provider would not send this").with_cause(error),
         })?;
         let sessions = &self.0.sessions;
-        let count = match who {
-            SignedOut::Session(id) => sessions.end_provider_session(issuer, &id).await?,
-            SignedOut::User { subject, token, left } => sessions.end_all_once(issuer, &subject, &token, left).await?,
-        };
+        let mut count = 0;
+        if let Some(id) = &session {
+            count += sessions.end_provider_session(issuer, id).await?;
+        }
+        if let Some(subject) = subject {
+            count += sessions.end_user_once(issuer, &subject, session.is_some(), &token, left).await?;
+        }
         tracing::info!(sessions = count, "signed out by the provider");
         Ok(())
     }
@@ -807,7 +865,13 @@ impl Provider {
     }
 
     /// Gets new tokens for a session, and what the provider now says about its user.
-    async fn renew(&self, session: &str, record: &mut Record, old: UserTokens) -> Result<AccessToken, AppError> {
+    async fn renew(
+        &self,
+        session: &str,
+        record: &mut Record,
+        old: UserTokens,
+        renewals: &Renewals,
+    ) -> Result<AccessToken, AppError> {
         let sessions = &self.0.sessions;
         // Since it was read, another instance may have renewed them and be done.
         let Some(newer) = sessions.record_of(session).await? else {
@@ -833,6 +897,7 @@ impl Provider {
                     _ => "it sent no valid tokens".to_string(),
                 };
                 tracing::warn!(cause = why, "the tokens of a user could not be renewed");
+                renewals.note(session, &why);
                 if old.is_good() {
                     return Ok(AccessToken(old.access.into()));
                 }

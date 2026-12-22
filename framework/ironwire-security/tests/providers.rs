@@ -191,28 +191,47 @@ async fn signs_out_at_the_provider_too() {
 async fn the_provider_ends_a_session() {
     let provider = Provider::start().await;
     let app = application(config(&provider)).await;
-    let [mut one, mut other, mut nameless] = [Browser::new(&app), Browser::new(&app), Browser::new(&app)];
+    let [mut one, mut other, mut nameless, mut stranger] = [(); 4].map(|_| Browser::new(&app));
+    provider.change(|it| it.change_claims = Some(Box::new(|claims| drop(claims.insert("sub".into(), "user-2".into())))));
+    stranger.sign_in().await;
+    provider.change(|it| it.change_claims = None);
     nameless.sign_in().await;
     session_id(&provider, "one");
     one.sign_in().await;
     session_id(&provider, "other");
     other.sign_in().await;
 
+    // Which user it was is not said, so nothing is known of those without a session
+    // of the provider.
+    let mut claims = logout_claims(&provider);
+    claims["sid"] = json!("none");
+    claims.as_object_mut().unwrap().remove("sub");
+    let token = provider.key().token("RS256", &claims);
+    assert_eq!(send(&app, "/backchannel-logout", &token).await.status(), 200);
+    assert!(is_signed_in(&mut one).await && is_signed_in(&mut nameless).await);
+
     let token = provider.key().token("RS256", &logout_claims(&provider));
     let response = send(&app, "/backchannel-logout", &token).await;
     assert_eq!((response.status().as_u16(), response.text()), (200, ""));
     assert_eq!(response.header("cache-control"), "no-store");
     assert!(!is_signed_in(&mut one).await);
-    assert!(is_signed_in(&mut other).await && is_signed_in(&mut nameless).await);
-    // It may come twice.
+    // It could be the one of which the provider did not say to which it belongs.
+    assert!(!is_signed_in(&mut nameless).await);
+    assert!(is_signed_in(&mut other).await && is_signed_in(&mut stranger).await);
+    // It may come twice, and ends nothing that began since.
+    provider.change(|it| it.change_claims = None);
+    nameless.sign_in().await;
     assert_eq!(send(&app, "/backchannel-logout", &token).await.status(), 200);
+    assert!(is_signed_in(&mut nameless).await && is_signed_in(&mut other).await);
 
     // Without a session, all of the user, but only once.
     let mut claims = logout_claims(&provider);
     claims.as_object_mut().unwrap().remove("sid");
+    claims["jti"] = json!("another");
     let token = provider.key().token("RS256", &claims);
     assert_eq!(send(&app, "/backchannel-logout", &token).await.status(), 200);
     assert!(!is_signed_in(&mut other).await && !is_signed_in(&mut nameless).await);
+    assert!(is_signed_in(&mut stranger).await);
     nameless.sign_in().await;
     assert_eq!(send(&app, "/backchannel-logout", &token).await.status(), 200);
     assert!(is_signed_in(&mut nameless).await);

@@ -246,9 +246,11 @@ let app = Router::new()
   `/backchannel-logout`, which it has to reach itself, not through the browser. It
   sends a signed token, which has to be for this client, not over, and nothing else
   than such a token. It names a session (`sid`), or the user, all of whose sessions
-  then end.
+  then end. If it names both, that session ends, and those of the user whose ID token
+  did not say to which session of the provider they belong.
   - A sign-in that is on its way ends too if the token names its session. If it only
-    names the user, one that finishes a moment later stays.
+    names the user, or the ID token names no session, one that finishes a moment
+    later stays.
   - If the store is away, the answer is 503. It is up to the provider to try again.
 - **To call other services for a user**, set `OIDC_KEEP_TOKENS=true`. The session then
   keeps the access token and the refresh token, encrypted with `SESSION_KEYS`, and the
@@ -261,15 +263,20 @@ let app = Router::new()
 
   - It is renewed shortly before its end (a third of its time, 30 seconds at most),
     by one request at a time in all instances, since many providers take each refresh
-    token only once. If the client hangs up meanwhile, the new ones are kept.
+    token only once. If the client hangs up meanwhile, the new ones are kept. While
+    the old one is still good, the other requests get that and do not wait.
   - If the provider refuses to renew it, the session ends: 401. If the provider is
-    away, that is a 503 once the token has ended, and the session goes on.
+    away, that is a 503 once the token has ended, and the session goes on. All
+    requests of a session in an instance get the same failure for a second.
   - If an ID token comes with it, the claims and the roles of the user are renewed
     too. Nothing is renewed unless a handler asks for a token.
   - Many providers give a refresh token only for the scope `offline_access`. Without
     one, there is a 401 when the token has ended, and the user signs in again.
-  - If an instance is killed in the second in which the provider has given out new
-    tokens, they are lost, and that user has to sign in again.
+  - **New tokens can be lost, and then that user has to sign in again**, at a provider
+    that takes each refresh token once: if an instance is killed right after the
+    provider has given them out, if the answer of the provider does not arrive or takes
+    longer than 10 seconds, or if the store cannot keep them. It tries that five times
+    in 4 seconds, and for 10 seconds at most.
   - It has to be in every `SESSION_KEYS` for as long as sessions last: after the key is
     gone, `access_token` is a 401 until the user signs in again.
 - **Several providers:** `Oidc::discover_all(OidcConfig::several_from_env()?, store)`.

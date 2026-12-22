@@ -3,7 +3,7 @@
 
 use crate::fetch::{FetchError, Http, check_url};
 use crate::jwt::JwtError;
-use crate::turns::{Shares, Turns, per_address};
+use crate::turns::{PATIENCE, Shares, Turns, per_address};
 use crate::user::{AuthUser, is_bound, roles_in, scopes_in};
 use ironwire_web::PeerAddr;
 use ironwire_web::settings::{invalid, list, optional, required};
@@ -212,15 +212,21 @@ impl Introspector {
             return verdict;
         }
         // Whoever comes with the same token waits for the same answer.
-        let _asking = match self.0.config.keep_for.is_zero() {
-            true => None,
-            false => Some(self.0.asking.enter(key, 1).await),
+        let wait = async {
+            let asking = match self.0.config.keep_for.is_zero() {
+                true => None,
+                false => Some(self.0.asking.enter(key, 1).await),
+            };
+            match self.kept(&key) {
+                Some(verdict) => Err(verdict),
+                None => Ok((asking, self.0.turns.wait(peer).await)),
+            }
         };
-        if let Some(verdict) = self.kept(&key) {
-            return verdict;
-        }
-        let Some(_turn) = self.0.turns.wait(peer).await else {
-            return Err(JwtError::NoAnswer("too many tokens to ask about at once"));
+        // One limit for both, or many could wait one after the other.
+        let _turns = match tokio::time::timeout(PATIENCE, wait).await {
+            Ok(Err(verdict)) => return verdict,
+            Ok(Ok((asking, Some(turn)))) => (asking, turn),
+            _ => return Err(JwtError::NoAnswer("too many tokens to ask about at once")),
         };
         let (verdict, keep_for) = self.ask(token).await;
         let until = Instant::now() + keep_for;

@@ -8,6 +8,7 @@ use browser::{Browser, ORIGIN, application, application_with, application_within
 use common::Provider;
 use ironwire_security::{MemoryStore, NewSession, OidcConfig, SessionKey, SessionStore, Stored};
 use ironwire_web::StatusCode;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -36,6 +37,10 @@ struct Shared {
     keys: Arc<Mutex<Vec<String>>>,
     /// How long the right to renew was given for.
     rights: Arc<Mutex<Vec<Duration>>>,
+    /// Whether it takes for ever to keep other tokens.
+    is_stuck: bool,
+    /// How often to fail to do so.
+    failures: Arc<AtomicUsize>,
     /// How long the database takes to say who may renew.
     wait: Duration,
 }
@@ -49,6 +54,13 @@ impl SessionStore for Shared {
         self.store.load(key, idle)
     }
     fn replace<'a>(&'a self, key: &'a str, value: String) -> Stored<'a, bool> {
+        if self.is_stuck {
+            return Box::pin(std::future::pending());
+        }
+        let fail = |it: usize| it.checked_sub(1);
+        if self.failures.try_update(Ordering::SeqCst, Ordering::SeqCst, fail).is_ok() {
+            return Box::pin(async { Err("away".into()) });
+        }
         self.store.replace(key, value)
     }
     fn remove<'a>(&'a self, key: &'a str) -> Stored<'a, ()> {
@@ -197,9 +209,111 @@ async fn a_provider_that_is_away_ends_nothing() {
     assert_eq!(browser.get("/token").await.status(), 503);
     assert_eq!(browser.get("/me").await.status(), 200);
     provider.change(|it| it.token_status = None);
+    // A failure is that of all requests for a second.
+    wait(1100).await;
     let second = browser.get("/token").await;
     assert_eq!(second.status(), 200);
     assert_ne!(second.text(), first);
+}
+
+/// They all come at once: the provider hears of it once, and nobody waits for the
+/// others one after the other.
+#[tokio::test]
+async fn one_failure_for_all() {
+    // To renew after 8 of them, or up to one before that.
+    let provider = provider(12).await;
+    let app = application(keeping(&provider)).await;
+    let mut browser = Browser::new(&app);
+    browser.sign_in().await;
+    let first = browser.get("/token").await.text().to_string();
+    provider.change(|it| {
+        it.token_status = Some(StatusCode::BAD_GATEWAY);
+        it.token_delay = Duration::from_secs(1);
+    });
+    let all = async || {
+        let start = Instant::now();
+        let ask = [(); 8].map(|_| {
+            let mut copy = browser.clone();
+            tokio::spawn(async move {
+                let response = copy.get("/token").await;
+                (response.status().as_u16(), response.text().to_string(), start.elapsed().as_millis())
+            })
+        });
+        let mut answers = Vec::new();
+        for one in ask {
+            answers.push(one.await.unwrap());
+        }
+        answers
+    };
+    // To be renewed, and still good: one asks for a new one, the others go on.
+    wait(8100).await;
+    let answers = all().await;
+    assert!(answers.iter().all(|it| it.0 == 200 && it.1 == first), "{answers:?}");
+    assert_eq!(answers.iter().filter(|it| it.2 < 500).count(), 7, "{answers:?}");
+    assert_eq!(provider.token_calls(), 2);
+    // Nor does one that comes right after that ask again.
+    let answers = all().await;
+    assert!(answers.iter().all(|it| it.0 == 200 && it.2 < 500), "{answers:?}");
+    assert_eq!(provider.token_calls(), 2);
+
+    // It has ended: there is one question, and one answer.
+    wait(3100).await;
+    let answers = all().await;
+    assert!(answers.iter().all(|it| it.0 == 503 && it.2 < 1600), "{answers:?}");
+    assert_eq!(provider.token_calls(), 3);
+    // Later, it asks again.
+    provider.change(|it| (it.token_status, it.token_delay) = (None, Duration::ZERO));
+    wait(1100).await;
+    assert_eq!(browser.clone().get("/token").await.status(), 200);
+}
+
+/// Another instance is at it, and the old token is still good.
+#[tokio::test]
+async fn nobody_waits_for_another_instance_without_need() {
+    let provider = provider(8).await;
+    let store = Shared::default();
+    let app = application_with(keeping(&provider), store.clone()).await;
+    let mut browser = Browser::new(&app);
+    browser.sign_in().await;
+    let first = browser.get("/token").await.text().to_string();
+    wait(6100).await;
+    let session = store.keys.lock().unwrap()[0].clone();
+    assert!(store.use_once(format!("renewal:{session}"), Duration::from_secs(5)).await.unwrap());
+    let start = Instant::now();
+    assert_eq!(browser.get("/token").await.text(), first);
+    assert!(start.elapsed().as_millis() < 300, "{:?}", start.elapsed());
+    assert_eq!(provider.token_calls(), 1);
+}
+
+/// The provider has taken the old refresh token for the last time.
+#[tokio::test]
+async fn new_tokens_are_kept_if_the_store_fails_for_a_moment() {
+    let provider = provider(1).await;
+    let store = Shared::default();
+    let app = application_with(keeping(&provider), store.clone()).await;
+    let mut browser = Browser::new(&app);
+    browser.sign_in().await;
+    for failures in [1, 3] {
+        wait(1100).await;
+        store.failures.store(failures, Ordering::SeqCst);
+        assert_eq!(browser.get("/token").await.status(), 200, "{failures}");
+    }
+    assert_eq!(provider.token_calls(), 3);
+    // It does not try for ever.
+    wait(1100).await;
+    store.failures.store(1000, Ordering::SeqCst);
+    let start = Instant::now();
+    assert_eq!(browser.get("/token").await.status(), 503);
+    assert!((3000..9000).contains(&start.elapsed().as_millis()), "{:?}", start.elapsed());
+
+    // And a request does not wait for ever: another one gets its turn.
+    let app = application_with(keeping(&provider), Shared { is_stuck: true, ..Shared::default() }).await;
+    let mut browser = Browser::new(&app);
+    browser.sign_in().await;
+    wait(1100).await;
+    let start = Instant::now();
+    assert_eq!(browser.get("/token").await.status(), 503);
+    assert!((9000..12000).contains(&start.elapsed().as_millis()), "{:?}", start.elapsed());
 }
 
 #[tokio::test]
