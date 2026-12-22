@@ -443,9 +443,17 @@ copied into this repository.
      results turned off (`--define checked=off`).
    - Gate: the hashes are equal and every proof passes. Only then is it an
      option in `docs/setup.md`, next to the bootstrap.
-4. **HTTP/2, a study first.** Frames, HPACK and streams are a large piece of
+4. **HTTP/2, a study first** (studied: not now). Frames, HPACK and streams are a large piece of
    work, and a reverse proxy can already speak HTTP/2 to browsers.
    - Gate: a written spec and an estimate, then a decision to build or drop.
+   - Result: [docs/study-http2.md](docs/study-http2.md). What would be
+     worth proving (frame header, HPACK with Huffman and the dynamic table,
+     the field rules, a stream machine that bounds resets and CONTINUATION
+     frames, flow control) and how it would fit the crates; about 9 to 12
+     crates' worth of work, as much as phases 1 to 9. Decision: not now,
+     since the proxy already gives browsers HTTP/2 and the local hop gains
+     next to nothing. Reopen for gRPC, a deployment with no proxy, or a
+     measured bottleneck on the hop.
 
 Not planned: TLS, QUIC and cryptography in Rattle. They need an outside
 security review, and the reverse proxy already terminates HTTPS.
