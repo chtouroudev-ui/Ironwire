@@ -147,7 +147,18 @@ fn reads_chunk_sizes() {
     check(matches!(chunk_size(b"1f\r"), Size::Partial));
     check(matches!(chunk_size(b"\r\n"), Size::Invalid));
     check(matches!(chunk_size(b"g\r\n"), Size::Invalid));
-    check(matches!(chunk_size(b"5;ext=1\r\n"), Size::Invalid));
+    // Extensions are ignored (RFC 9112, section 7.1.1).
+    check(size(b"5;ext=1\r\n", 5, 9));
+    check(size(b"a;name\r\n", 10, 8));
+    check(size(b"1; a = \"q;\\\"x\"\r\n", 1, 16));
+    check(size(b"5;\r\n", 5, 4));
+    check(matches!(chunk_size(b"5;x=y"), Size::Partial));
+    check(matches!(chunk_size(b";x\r\n"), Size::Invalid));
+    check(matches!(chunk_size(b"5;x\ny\r\n"), Size::Invalid));
+    check(matches!(chunk_size(b"5;x\ry\r\n"), Size::Invalid));
+    check(matches!(chunk_size(b"5;x\x00\r\n"), Size::Invalid));
+    check(matches!(chunk_size(b"5;x\x80\r\n"), Size::Invalid));
+    check(matches!(chunk_size(b"5 ;x\r\n"), Size::Invalid));
     check(matches!(chunk_size(b"5 \r\n"), Size::Invalid));
     check(matches!(chunk_size(b" 5\r\n"), Size::Invalid));
     check(matches!(chunk_size(b"5\n"), Size::Invalid));
@@ -177,6 +188,7 @@ fn reads_chunked_bodies() {
     check(body(b"0\r\n\r\n", 0, 5));
     check(body(b"5\r\nhello\r\n0\r\n\r\n", 5, 15));
     check(body(b"5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n", 11, 26));
+    check(body(b"5;a=b\r\nhello\r\n0;last\r\n\r\n", 5, 24));
     check(body(b"3\r\n\r\n\r\r\n0\r\n\r\n", 3, 13));
     check(body(b"0\r\nExpires: never\r\n\r\n", 0, 21));
     check(body(b"2\r\nhi\r\n0\r\n\r\nGET / HTTP/1.1\r\n", 2, 12));
@@ -201,8 +213,8 @@ fn rejects_bad_chunked_bodies() {
     check(body_invalid(b"5\r\nhelloX\r\n0\r\n\r\n"));
     check(body_invalid(b"5\r\nhello\n0\r\n\r\n"));
     check(body_invalid(b"5\r\nhell\r\n0\r\n\r\n"));
-    check(body_invalid(b"5;a=b\r\nhello\r\n0\r\n\r\n"));
-    check(body_invalid(b"0;a=b\r\n\r\n"));
+    check(body_invalid(b"5;a=b\nhello\r\n0\r\n\r\n"));
+    check(body_invalid(b"0;a\rb\r\n\r\n"));
     check(body_invalid(b"0\r\nBad Trailer: x\r\n\r\n"));
     check(body_invalid(b"0\r\n\n"));
     check(body_invalid(b"x\r\n"));

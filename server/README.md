@@ -14,14 +14,14 @@ is not.
 | Which route? 404 or 405? | `router::dispatch_indexed`, with the index `router::compile` builds once per connection or worker | yes |
 | Path parameter, number | `router::param`, `router::parse_number` | yes |
 | Query value, percent-encoding | `router::query_value`, `router::check_value` | yes |
-| Chunked data | `body::chunk_size` | yes |
+| Chunked data, extensions skipped | `body::chunk_size` | yes: no bare CR or LF in an extension, at most 4 KiB per size line |
 | Keep the connection open? (`Connection: close`, `keep-alive`, HTTP/1.0) | `connection::persistent` | yes |
 | What to do next: answer, read, 400, 413, stop writing, close | `lifecycle::action`, `next`, `served`, the same machine in both modes | yes: an answer only for a complete request while open, nothing after the last answer, at most 1,000 requests per connection |
 | Status line, header fields, `Content-Length`, numbers in bodies | `response::push_status`, `push_field`, `push_content_length`, `push_decimal` | yes: no CR or LF can get into a field, and lengths read back as written |
 | Settings file | `config::check`, `config::get` | yes: the format; turning values into an address or a number is not |
 | Access log fields | `accesslog::push_escaped` | yes: no LF, CR or quote can get into a line |
 | May this path name a static file? | `paths::safe` | yes: no `.` or `..` segment, no hidden file |
-| `Host` count, absolute-form targets, `HEAD`, CORS, `/metrics`, `/ready` | `server/src/main.rt` | no |
+| `Host` count, absolute-form targets, `HEAD`, an empty line before a request, 501 and 505, CORS, `/metrics`, `/ready` | `server/src/main.rt` | no |
 | The handlers, and which response they choose | `server/src/app.rt`, written against `crates/ironwire` | no |
 
 ## Configuration
@@ -121,7 +121,8 @@ begun, so that a load balancer can take the server out first
   and the connection closes. The head limits are the proven ones (8 KiB
   line, 100 fields, 16 KiB of fields).
 - An invalid request (including every ambiguous framing) gets 400, or 414
-  when the request line is over 8 KiB, and the connection closes, after the server stops writing and drains what the
+  when the request line is over 8 KiB, or 505 for another major version of
+  HTTP, and the connection closes, after the server stops writing and drains what the
   client still sends, so that the client can read the 400.
 - Persistence follows RFC 9112, section 9.3, by `connection::persistent`:
   a `close` option in a `Connection` field closes the connection after the
@@ -135,7 +136,14 @@ begun, so that a load balancer can take the server out first
   (RFC 9112, section 3.2.2).
 - `HEAD` is answered as `GET` without the body: same status and fields,
   `Content-Length` included (RFC 9110, section 9.3.2).
-- `scripts/conform.sh` checks 38 cases from RFC 9112 and RFC 9110 in both
+- One empty line (CRLF) before a request is skipped (RFC 9112, section
+  2.2); a second one makes the request invalid.
+- A method that no route has gets 501 (RFC 9110, section 9.1); a method
+  that some route has, but not this path's, gets 405. A request line with
+  another major version of HTTP, such as `HTTP/2.0`, gets 505.
+- Chunk extensions are skipped as RFC 9112 (section 7.1.1) asks, strictly:
+  see `docs/spec-body.md`.
+- `scripts/conform.sh` checks 42 cases from RFC 9112 and RFC 9110 in both
   modes; `docs/benchmarks.md` lists what is not met and why.
 
 ## Writing an application
@@ -183,10 +191,6 @@ container behind HTTPS.
   for up to 10 s each, with no cap. The `epoll` mode caps connections and
   costs no thread per connection, but a slow client still holds a 64 KiB
   buffer until it is idle for 10 s.
-- Chunk extensions (`5;name=value`) are refused with 400, although RFC
-  9112 (section 7.1.1) says to ignore them: `crates/body` was written
-  stricter on purpose (milestone 3), and changing it means changing its
-  spec and proofs.
 - No `Date` field: RFC 9110 (section 6.6.1) asks an origin server with a
   clock to send one. The reverse proxy of `deploy/` (Caddy) adds it.
 - No TLS, no `Expect: 100-continue`,

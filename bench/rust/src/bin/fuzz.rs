@@ -17,7 +17,7 @@
 //! - the server still answers `GET /health` after every 1000 cases.
 //!
 //! It also compares the first request's head with httparse: a head that the
-//! server accepted (any status but 400, 413 and 414) and that httparse refuses is
+//! server accepted (any status but 400, 413, 414 and 505) and that httparse refuses is
 //! printed, since Ironwire is meant to be the stricter of the two. Exits with
 //! status 1 if a check failed.
 
@@ -48,7 +48,7 @@ const PIECES: &[&[u8]] = &[
 ];
 
 /// The statuses the server can give.
-const STATUSES: &[u16] = &[200, 400, 404, 405, 413, 414, 500, 503];
+const STATUSES: &[u16] = &[200, 400, 404, 405, 413, 414, 500, 501, 503, 505];
 
 fn next(seed: &mut u64) -> u64 {
     *seed ^= *seed << 13;
@@ -229,7 +229,7 @@ fn main() {
                             let mut c = counts.lock().unwrap();
                             match st.first() {
                                 None => c[2] += 1,
-                                Some(400) | Some(413) | Some(414) => c[1] += 1,
+                                Some(400) | Some(413) | Some(414) | Some(505) => c[1] += 1,
                                 Some(_) => c[0] += 1,
                             }
                             if st.len() > 1 {
@@ -240,7 +240,7 @@ fn main() {
                             let mut req = httparse::Request::new(&mut fields);
                             let theirs = req.parse(&input);
                             match (st.first(), theirs) {
-                                (Some(s), Err(e)) if *s != 400 && *s != 413 && *s != 414 => {
+                                (Some(s), Err(e)) if *s != 400 && *s != 413 && *s != 414 && *s != 505 => {
                                     looser.lock().unwrap().push(format!("status {s}, httparse {e:?}: {}", shown(&input)))
                                 }
                                 (Some(400), Ok(httparse::Status::Complete(_))) => {
@@ -265,7 +265,7 @@ fn main() {
     let failures = failures.lock().unwrap();
     let looser = looser.lock().unwrap();
     println!(
-        "fuzz: {cases} cases on {threads} threads in {:.1} s: {} accepted, {} refused (400, 413, 414), {} closed without an answer, {} with pipelined answers",
+        "fuzz: {cases} cases on {threads} threads in {:.1} s: {} accepted, {} refused (400, 413, 414, 505), {} closed without an answer, {} with pipelined answers",
         start.elapsed().as_secs_f64(), c[0], c[1], c[2], c[3]
     );
     println!(

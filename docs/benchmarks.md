@@ -461,3 +461,35 @@ After the change, the load test (0 wrong, about 950k to 990k req/s in
 threads mode and 717k to 759k in epoll mode) and 300,000 fuzz cases per mode
 (0 failures) pass as before.
 
+### Follow-up: every MUST met
+
+A second change closed the remaining gaps that could be closed cleanly:
+
+- **Chunk extensions** (RFC 9112, section 7.1.1, MUST) are now skipped by
+  the proven `body::chunk_size`, strictly: `;` right after the digits, then
+  only VCHAR, SP or HTAB up to CRLF, at most 4,096 bytes in the line. A
+  bare CR or LF in an extension is still `Invalid`, since that is how
+  extensions are used to smuggle requests. The spec and its proofs changed
+  with the code, with no admitted proof; `proofs/NoSmuggling.antt` did not
+  need to change. Two planted bugs were rejected by the checker: letting LF
+  into an extension, and dropping the 4,096-byte limit.
+- **An empty line before a request** (section 2.2, SHOULD) is skipped by
+  the server, one per request.
+- **501** for a method that no route has (RFC 9110, section 9.1, SHOULD),
+  looked up only when no route matched, so found routes pay nothing; **505**
+  for `HTTP/2.0` and other major versions (section 15.6.6, MAY).
+
+Four cases were added (an empty line between pipelined requests, two empty
+lines, a bare LF in an extension, a 5,000-byte extension). In both modes
+40 of 42 cases are met now, and every MUST:
+
+| Level | Section | Case | Why not |
+|---|---|---|---|
+| SHOULD | 9110 2.5 | HTTP/1.2 is answered as HTTP/1.1 | the proven request-line parser knows only 1.0 and 1.1; changing that is a change of its spec |
+| MAY | 9110 8.6 | a list of the same `Content-Length` is accepted | refused, like every other repeated length, on purpose (`proofs/NoSmuggling.antt` counts fields) |
+
+The load generator's abusive clients now send a bare LF in a chunk
+extension instead of a valid extension. The Rust tests of `framework/`
+pass with the new library (one assertion changed: `5;x=y` is now a size
+line of 5).
+

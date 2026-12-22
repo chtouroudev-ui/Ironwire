@@ -182,12 +182,25 @@ pub enum Size {
     Complete(usize, usize),
     /// More bytes are needed.
     Partial,
-    /// Not hex digits then CRLF, a chunk extension, or a size of 2^64 or
-    /// more.
+    /// Not hex digits, then an optional extension, then CRLF; an
+    /// extension with a byte other than VCHAR, SP or HTAB, or a line over
+    /// `MAX_SIZE_LINE`; or a size of 2^64 or more.
     Invalid,
 }
 
-/// Reads a chunk-size line at the start of `buf`.
+/// The longest chunk-size line, extensions included, before its CRLF.
+pub const MAX_SIZE_LINE: usize = 4096;
+
+/// Whether a chunk extension may hold `b`: VCHAR, SP or HTAB.
+#[total]
+pub fn ext_byte(b: u8) -> bool
+    ensures { result ≡ specs.ext_byte b }
+{
+    (b >= 32 && b <= 126) || b == 9
+}
+
+/// Reads a chunk-size line at the start of `buf`; an extension after the
+/// size is checked, then ignored (RFC 9112, section 7.1.1).
 #[total]
 pub fn chunk_size(buf: &[u8]) -> Size
     ensures { result ≡ specs.chunk_size buf.now }
@@ -196,6 +209,7 @@ pub fn chunk_size(buf: &[u8]) -> Size
     let mut i = 0;
     let mut acc = 0;
     let mut cr = false;
+    let mut ext = false;
     for &b in buf {
         if cr {
             if b == b'\n' {
@@ -203,10 +217,18 @@ pub fn chunk_size(buf: &[u8]) -> Size
             }
             return Size::Invalid;
         }
-        if is_hex(b) && acc <= 0x0FFF_FFFF_FFFF_FFFF {
+        if ext {
+            if b == b'\r' {
+                cr = true;
+            } else if !(ext_byte(b) && i < MAX_SIZE_LINE) {
+                return Size::Invalid;
+            }
+        } else if is_hex(b) && acc <= 0x0FFF_FFFF_FFFF_FFFF {
             acc = acc * 16 + hex_value(b) as usize;
         } else if b == b'\r' && i > 0 {
             cr = true;
+        } else if b == b';' && i > 0 {
+            ext = true;
         } else {
             return Size::Invalid;
         }

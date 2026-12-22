@@ -166,7 +166,8 @@ fn abuse(address: &str, connections: usize, rounds: usize) {
                             (0..n).map(|_| next(&mut seed) as u8).collect()
                         }
                         1 => b"POST /echo HTTP/1.1\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n".to_vec(),
-                        2 => b"POST /echo HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n5;x=y\r\nhello\r\n0\r\n\r\n".to_vec(),
+                        // A bare LF in a chunk extension, a known way to smuggle.
+                        2 => b"POST /echo HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n5;x\nhello\r\n0\r\n\r\n".to_vec(),
                         3 => {
                             let mut v = b"GET / HTTP/1.1\r\nX-Big: ".to_vec();
                             v.extend(std::iter::repeat(b'a').take(70000));

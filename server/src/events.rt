@@ -4,7 +4,7 @@
 //! accepts what it can, and serves its connections without blocking. The
 //! proven crates are called exactly as in the thread-per-connection mode.
 
-use super::{answer_one, closing_if, refusal, respond, see, step, Logger, Shared, CAPACITY};
+use super::{answer_one, closing_if, refusal, respond, see, skip_empty_line, step, Logger, Shared, CAPACITY};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use lifecycle::{Action, Phase};
@@ -76,6 +76,8 @@ struct Connection {
     phase: Phase,
     /// Requests answered.
     served: usize,
+    /// No byte of the next request has been looked at yet.
+    fresh: bool,
     /// Writing has stopped; waiting for the client to hang up.
     draining: bool,
     /// EPOLLOUT is on the list.
@@ -114,10 +116,16 @@ fn flush(c: &mut Connection) -> bool {
 fn answer(c: &mut Connection, index: &[usize], shared: &Shared) {
     let stopping = shared.stopping();
     while c.phase == Phase::Open {
+        if c.fresh {
+            let before = c.filled;
+            c.filled = skip_empty_line(&mut c.buf, c.filled);
+            c.fresh = before < 2;
+        }
         let (seen, keep) = see(&c.buf, c.filled);
         match step(&mut c.phase, &mut c.served, closing_if(seen, stopping)) {
             Action::Answer(close) => {
                 c.filled = answer_one(&mut c.out, index, &mut c.buf, c.filled, close, keep, &mut c.log, shared);
+                c.fresh = true;
             }
             Action::TooLarge => {
                 let start = c.out.len();
@@ -295,6 +303,7 @@ fn worker(listener: TcpListener, logging: bool, number: usize, shared: &Shared) 
                                 sent: 0,
                                 phase: Phase::Open,
                                 served: 0,
+                                fresh: true,
                                 draining: false,
                                 waiting_out: false,
                                 last: Instant::now(),
