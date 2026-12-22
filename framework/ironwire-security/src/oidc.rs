@@ -1,0 +1,450 @@
+//! Sign-in at an OpenID Connect provider: authorization code with PKCE,
+//! `state` and `nonce`, through the crate `openidconnect`.
+
+use crate::fetch::{FetchError, Http, check_url};
+use crate::jwks::{KeyCache, KeySet, Keys};
+use crate::jwt::Algorithm;
+use crate::session::{Login, SessionStore, Sessions};
+use crate::settings::{invalid, list, optional, required};
+use crate::user::{AuthUser, roles_in};
+use http::{HeaderMap, HeaderValue, StatusCode, header};
+use ironwire_web::{AppError, Method, Query, Response, Router, get, post};
+use openidconnect::core::{
+    CoreAuthDisplay, CoreAuthPrompt, CoreAuthenticationFlow, CoreErrorResponseType, CoreGenderClaim, CoreJsonWebKey,
+    CoreJsonWebKeySet, CoreJweContentEncryptionAlgorithm, CoreJwsSigningAlgorithm, CoreProviderMetadata,
+    CoreRevocableToken, CoreRevocationErrorResponse, CoreTokenIntrospectionResponse, CoreTokenType,
+};
+use openidconnect::{
+    AccessTokenHash, AdditionalClaims, AuthorizationCode, ClaimsVerificationError, Client, ClientId, ClientSecret,
+    CsrfToken, DiscoveryError, EmptyExtraTokenFields, EndpointMaybeSet, EndpointNotSet, EndpointSet, IdTokenClaims,
+    IdTokenFields, IdTokenVerifier, IssuerUrl, Nonce, OAuth2TokenResponse, PkceCodeChallenge, PkceCodeVerifier,
+    RedirectUrl, RequestTokenError, Scope, SignatureVerificationError, StandardErrorResponse, StandardTokenResponse,
+    TokenResponse,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use std::fmt;
+use std::io;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// The claims that OpenID Connect does not define, such as the roles.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct OtherClaims(Map<String, Value>);
+
+impl AdditionalClaims for OtherClaims {}
+
+type Tokens = StandardTokenResponse<
+    IdTokenFields<
+        OtherClaims,
+        EmptyExtraTokenFields,
+        CoreGenderClaim,
+        CoreJweContentEncryptionAlgorithm,
+        CoreJwsSigningAlgorithm,
+    >,
+    CoreTokenType,
+>;
+
+type Provider = Client<
+    OtherClaims,
+    CoreAuthDisplay,
+    CoreGenderClaim,
+    CoreJweContentEncryptionAlgorithm,
+    CoreJsonWebKey,
+    CoreAuthPrompt,
+    StandardErrorResponse<CoreErrorResponseType>,
+    Tokens,
+    CoreTokenIntrospectionResponse,
+    CoreRevocableToken,
+    CoreRevocationErrorResponse,
+    EndpointSet,
+    EndpointNotSet,
+    EndpointNotSet,
+    EndpointNotSet,
+    EndpointMaybeSet,
+    EndpointMaybeSet,
+>;
+
+/// Which provider to sign in at.
+#[derive(Clone)]
+pub struct OidcConfig {
+    /// `OIDC_ISSUER`: the provider. Its settings are read from
+    /// `/.well-known/openid-configuration` under it.
+    pub issuer: String,
+    /// `OIDC_CLIENT_ID`: what the provider calls this application.
+    pub client_id: String,
+    /// `OIDC_CLIENT_SECRET`. `None` for a public client, which has PKCE only.
+    pub client_secret: Option<String>,
+    /// `OIDC_REDIRECT_URL`: where the provider sends the browser back to, such
+    /// as `https://example.com/callback`. Its host is the application's own.
+    pub redirect_url: String,
+    /// `OIDC_SCOPES`: what to ask for besides `openid`. `profile`, `email`.
+    pub scopes: Vec<String>,
+    /// `OIDC_ALGORITHMS`: how ID tokens may be signed. RS256.
+    pub algorithms: Vec<Algorithm>,
+    /// `OIDC_ROLES_CLAIM`: the claim of the ID token with the roles. `roles`.
+    pub roles_claim: String,
+    /// `SESSION_SECONDS`: how long a session lasts. 8 hours. A role that the
+    /// provider takes away still counts until then.
+    pub session_lifetime: Duration,
+    /// How long the keys are kept.
+    pub keys: KeyCache,
+}
+
+/// Without the secret.
+impl fmt::Debug for OidcConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut out = f.debug_struct("OidcConfig");
+        out.field("issuer", &self.issuer).field("client_id", &self.client_id).field("redirect_url", &self.redirect_url);
+        out.finish_non_exhaustive()
+    }
+}
+
+impl OidcConfig {
+    pub fn new(
+        issuer: impl Into<String>,
+        client_id: impl Into<String>,
+        client_secret: Option<String>,
+        redirect_url: impl Into<String>,
+    ) -> OidcConfig {
+        OidcConfig {
+            issuer: issuer.into(),
+            client_id: client_id.into(),
+            client_secret,
+            redirect_url: redirect_url.into(),
+            scopes: vec!["profile".to_string(), "email".to_string()],
+            algorithms: vec![Algorithm::RS256],
+            roles_claim: "roles".to_string(),
+            session_lifetime: Duration::from_secs(8 * 3600),
+            keys: KeyCache::default(),
+        }
+    }
+
+    /// The settings from environment variables; lists have commas.
+    pub fn from_env() -> io::Result<OidcConfig> {
+        OidcConfig::from_variables(|name| std::env::var(name).ok())
+    }
+
+    /// As `from_env`, with the variables from somewhere else.
+    pub fn from_variables(variable: impl Fn(&str) -> Option<String>) -> io::Result<OidcConfig> {
+        let new = OidcConfig::new(
+            required(&variable, "OIDC_ISSUER")?,
+            required(&variable, "OIDC_CLIENT_ID")?,
+            optional(&variable, "OIDC_CLIENT_SECRET")?,
+            required(&variable, "OIDC_REDIRECT_URL")?,
+        );
+        Ok(OidcConfig {
+            scopes: list(&variable, "OIDC_SCOPES")?.unwrap_or(new.scopes),
+            algorithms: list(&variable, "OIDC_ALGORITHMS")?.unwrap_or(new.algorithms),
+            roles_claim: optional(&variable, "OIDC_ROLES_CLAIM")?.unwrap_or(new.roles_claim),
+            session_lifetime: optional(&variable, "SESSION_SECONDS")?.map_or(new.session_lifetime, Duration::from_secs),
+            ..new
+        })
+    }
+}
+
+/// Signs users in at a provider.
+///
+/// ```no_run
+/// use ironwire_security::{Auth, AuthUser, MemoryStore, Oidc, OidcConfig};
+/// use ironwire_web::{Router, get};
+///
+/// # async fn start() -> std::io::Result<()> {
+/// let oidc = Oidc::discover(OidcConfig::from_env()?, MemoryStore::default()).await?;
+/// let auth = Auth::new().with_sessions(oidc.sessions());
+/// let app = Router::new()
+///     .route("/me", get(async |user: AuthUser| user.subject().to_string()))
+///     .merge(oidc.routes())
+///     .with_state(auth);
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Clone)]
+pub struct Oidc(Arc<Inner>);
+
+struct Inner {
+    config: OidcConfig,
+    http: Http,
+    provider: Provider,
+    issuer: IssuerUrl,
+    keys: Keys,
+    sessions: Sessions,
+    /// The path of `redirect_url`.
+    callback: String,
+}
+
+/// What the provider adds to the redirect URL.
+#[derive(Deserialize)]
+struct Callback {
+    code: Option<String>,
+    state: Option<String>,
+    error: Option<String>,
+    /// RFC 9207.
+    iss: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct LoginQuery {
+    return_to: Option<String>,
+}
+
+/// Why a sign-in failed, for the log. Nothing in it comes from a token.
+#[derive(Debug)]
+struct Failed(&'static str);
+
+impl fmt::Display for Failed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for Failed {}
+
+fn failed(status: StatusCode, detail: &'static str, cause: &'static str) -> AppError {
+    AppError::new(status).with_detail(detail).with_cause(Failed(cause))
+}
+
+fn start_again(cause: &'static str) -> AppError {
+    failed(StatusCode::BAD_REQUEST, "This sign-in has expired or was already used. Start again.", cause)
+}
+
+fn not_trusted(cause: &'static str) -> AppError {
+    failed(StatusCode::UNAUTHORIZED, "The sign-in failed.", cause)
+}
+
+/// Where to go after the sign-in: a path of this application and nothing else,
+/// or a link to here could lead to a copy of it elsewhere.
+fn local_path(path: Option<String>) -> String {
+    let is_local = |it: &String| {
+        it.starts_with('/')
+            // `//host` and, to a browser, `/\host` are other sites.
+            && !it[1..].starts_with(['/', '\\'])
+            && it.bytes().all(|byte| byte.is_ascii_graphic() && byte != b'\\')
+    };
+    path.filter(is_local).unwrap_or_else(|| "/".to_string())
+}
+
+/// 303, never kept by a cache, and without telling the next page the URL.
+fn redirect(to: &str, cookies: impl IntoIterator<Item = HeaderValue>) -> Result<Response, AppError> {
+    let mut response = Response::default();
+    *response.status_mut() = StatusCode::SEE_OTHER;
+    let headers = response.headers_mut();
+    headers.insert(header::LOCATION, HeaderValue::try_from(to)?);
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    for cookie in cookies {
+        headers.append(header::SET_COOKIE, cookie);
+    }
+    Ok(response)
+}
+
+impl Oidc {
+    /// Reads the settings of the provider, so it has to answer now.
+    pub async fn discover(config: OidcConfig, store: impl SessionStore) -> io::Result<Oidc> {
+        if config.client_id.is_empty() || config.algorithms.is_empty() {
+            return Err(invalid("a sign-in needs a client ID and an algorithm"));
+        }
+        let named = |name: &'static str| move |error: FetchError| invalid(format!("{name}: {error}"));
+        check_url(&config.issuer).map_err(named("the issuer"))?;
+        let redirect_url = check_url(&config.redirect_url).map_err(named("the redirect URL"))?;
+        let callback = redirect_url.path().to_string();
+        if ["/", "/login", "/logout"].contains(&&*callback) {
+            return Err(invalid("the redirect URL needs a path of its own, such as /callback"));
+        }
+        let sessions = Sessions::new(store, config.session_lifetime, &redirect_url)?;
+
+        let http = Http::new()?;
+        let issuer = IssuerUrl::new(config.issuer.clone()).map_err(io::Error::other)?;
+        // This also checks that it is about this very issuer.
+        let metadata = CoreProviderMetadata::discover_async(issuer.clone(), &http);
+        let metadata = metadata.await.map_err(|error| {
+            let why = match error {
+                DiscoveryError::Request(error) => error.to_string(),
+                DiscoveryError::Validation(_) => "they are for another issuer than this one".to_string(),
+                _ => "the answer is not valid".to_string(),
+            };
+            io::Error::other(format!("cannot read the settings of the provider: {why}"))
+        })?;
+        check_url(metadata.authorization_endpoint().as_str()).map_err(named("the authorization endpoint"))?;
+        if metadata.token_endpoint().is_none() {
+            return Err(io::Error::other("the provider has no token endpoint"));
+        }
+        let jwks = check_url(metadata.jwks_uri().as_str()).map_err(named("the JWKS URL"))?;
+        let keys = Keys::new(http.clone(), jwks, config.algorithms.clone(), config.keys);
+
+        let secret = config.client_secret.clone().map(ClientSecret::new);
+        let redirect = RedirectUrl::new(config.redirect_url.clone()).map_err(io::Error::other)?;
+        let provider = Client::from_provider_metadata(metadata, ClientId::new(config.client_id.clone()), secret)
+            .set_redirect_uri(redirect);
+        Ok(Oidc(Arc::new(Inner { config, http, provider, issuer, keys, sessions, callback })))
+    }
+
+    /// The sessions that sign-ins start, for `Auth::with_sessions`.
+    pub fn sessions(&self) -> Sessions {
+        self.0.sessions.clone()
+    }
+
+    /// `GET /login`, with an optional `return_to`, a path to go to afterwards;
+    /// the path of the redirect URL; and `POST /logout`, which ends the session
+    /// here, not the one at the provider.
+    pub fn routes<S: Clone + Send + Sync + 'static>(&self) -> Router<S> {
+        let (login, callback, logout) = (self.clone(), self.clone(), self.clone());
+        let login = move |Query(query): Query<LoginQuery>| {
+            let oidc = login.clone();
+            async move { oidc.login(query).await }
+        };
+        let finish = move |headers: HeaderMap, query: Result<Query<Callback>, AppError>| {
+            let oidc = callback.clone();
+            async move {
+                let answer = match query {
+                    Ok(Query(query)) => oidc.callback(query, &headers).await,
+                    Err(error) => Err(error),
+                };
+                // Whatever happened, this sign-in is over.
+                answer.map_err(|it| it.with_header(header::SET_COOKIE, Sessions::forget_login()))
+            }
+        };
+        let logout = move |method: Method, headers: HeaderMap| {
+            let oidc = logout.clone();
+            async move { redirect("/", [oidc.0.sessions.end(&method, &headers).await?]) }
+        };
+        Router::new()
+            .route("/login", get(login))
+            .route(&self.0.callback, get(finish))
+            .route("/logout", post(logout))
+    }
+
+    async fn login(&self, query: LoginQuery) -> Result<Response, AppError> {
+        let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
+        let request = self.0.provider.authorize_url(
+            CoreAuthenticationFlow::AuthorizationCode,
+            || CsrfToken::new_random_len(32),
+            || Nonce::new_random_len(32),
+        );
+        let scopes = self.0.config.scopes.iter().cloned().map(Scope::new);
+        let (url, state, nonce) = request.add_scopes(scopes).set_pkce_challenge(challenge).url();
+        let login = Login {
+            state: state.into_secret(),
+            nonce: nonce.secret().clone(),
+            pkce_verifier: verifier.into_secret(),
+            return_to: local_path(query.return_to),
+        };
+        redirect(url.as_str(), [self.0.sessions.start_login(login).await?])
+    }
+
+    async fn callback(&self, query: Callback, headers: &HeaderMap) -> Result<Response, AppError> {
+        // Taken first, so that nothing below can happen twice for one sign-in.
+        let login = self.0.sessions.take_login(headers).await?;
+        let login = login.ok_or_else(|| start_again("the browser has no sign-in to finish"))?;
+        // `CsrfToken` compares in constant time.
+        if query.state.map(CsrfToken::new) != Some(CsrfToken::new(login.state)) {
+            return Err(start_again("the state is missing or is another one"));
+        }
+        if query.iss.is_some_and(|it| it != self.0.issuer.as_str()) {
+            return Err(not_trusted("the answer is from another issuer"));
+        }
+        if let Some(error) = query.error {
+            let is_denied = error == "access_denied";
+            let cause = if is_denied { "access was denied at the provider" } else { "the provider sent an error" };
+            return Err(not_trusted(cause));
+        }
+        let code = query.code.ok_or_else(|| not_trusted("the provider sent no code"))?;
+
+        let request = self.0.provider.exchange_code(AuthorizationCode::new(code))?;
+        let request = request.set_pkce_verifier(PkceCodeVerifier::new(login.pkce_verifier));
+        let tokens = request.request_async(&self.0.http).await.map_err(|error| match error {
+            RequestTokenError::ServerResponse(_) => not_trusted("the provider refused the code"),
+            RequestTokenError::Request(error) => AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause(error),
+            _ => not_trusted("the provider sent no valid tokens"),
+        })?;
+        let user = self.user(&tokens, Nonce::new(login.nonce)).await?;
+        let session = self.0.sessions.start(&user, headers).await?;
+        tracing::info!(subject = user.subject(), "signed in");
+        redirect(&login.return_to, [session, Sessions::forget_login()])
+    }
+
+    async fn user(&self, tokens: &Tokens, nonce: Nonce) -> Result<AuthUser, AppError> {
+        let no_keys = |error| AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause(error);
+        let set = self.0.keys.current().await.map_err(no_keys)?;
+        let claims = match self.claims(tokens, &nonce, &set) {
+            // Perhaps the provider has new keys.
+            Err(ClaimsVerificationError::SignatureVerification(SignatureVerificationError::NoMatchingKey)) => {
+                match self.0.keys.newer_than(&set).await {
+                    Some(set) => self.claims(tokens, &nonce, &set),
+                    None => return Err(not_trusted("the ID token names an unknown key")),
+                }
+            }
+            it => it,
+        };
+        let claims = claims.map_err(|error| {
+            not_trusted(match error {
+                ClaimsVerificationError::Expired(_) => "the ID token has expired, or is from the future",
+                ClaimsVerificationError::InvalidAudience(_) => "the ID token is for another client",
+                ClaimsVerificationError::InvalidIssuer(_) => "the ID token has another issuer",
+                ClaimsVerificationError::InvalidNonce(_) => "the nonce of the ID token is missing or is another one",
+                ClaimsVerificationError::SignatureVerification(_) => "the signature of the ID token is not valid",
+                _ => "the ID token is not valid",
+            })
+        })?;
+        let subject = claims.subject().to_string();
+        if subject.is_empty() {
+            return Err(not_trusted("the ID token has no subject"));
+        }
+        let Value::Object(claims) = serde_json::to_value(&claims)? else {
+            return Err(AppError::internal("the claims are no object"));
+        };
+        let roles = roles_in(&claims, &self.0.config.roles_claim);
+        Ok(AuthUser::new(self.0.issuer.to_string(), subject, roles).with_claims(claims))
+    }
+
+    fn claims(
+        &self,
+        tokens: &Tokens,
+        nonce: &Nonce,
+        set: &KeySet,
+    ) -> Result<IdTokenClaims<OtherClaims, CoreGenderClaim>, ClaimsVerificationError> {
+        let other = |what: &str| ClaimsVerificationError::Other(what.to_string());
+        let token = tokens.id_token().ok_or_else(|| other("no ID token"))?;
+        let keys: CoreJsonWebKeySet = serde_json::from_slice(&set.text).map_err(|_| other("no keys"))?;
+        let config = &self.0.config;
+        // As a public client even with a secret: this way, nothing is ever
+        // checked with the secret as an HMAC key.
+        let verifier =
+            IdTokenVerifier::new_public_client(ClientId::new(config.client_id.clone()), self.0.issuer.clone(), keys)
+                .set_allowed_algs(config.algorithms.iter().map(|it| it.for_sign_in()))
+                .set_issue_time_verifier_fn(|time| {
+                    let limit = std::time::SystemTime::now() + Duration::from_secs(60);
+                    if std::time::SystemTime::from(time) > limit { Err("in the future".to_string()) } else { Ok(()) }
+                });
+        let claims = token.claims(&verifier, nonce)?;
+        // The access token has to be the one that the ID token was made with.
+        if let Some(expected) = claims.access_token_hash() {
+            let signature = ClaimsVerificationError::SignatureVerification;
+            let algorithm = token.signing_alg().map_err(signature)?;
+            let key = token.signing_key(&verifier).map_err(signature)?;
+            let actual = AccessTokenHash::from_token(tokens.access_token(), algorithm, key);
+            if actual.map_err(|_| other("no hash"))? != *expected {
+                return Err(other("another access token"));
+            }
+        }
+        Ok(claims.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_local_paths() {
+        let to = |it: &str| local_path(Some(it.to_string()));
+        for good in ["/", "/items", "/items?page=2&q=a//b", "/a/b#c"] {
+            assert_eq!(to(good), good);
+        }
+        let elsewhere = ["//evil.example", "/\\evil.example", "https://evil.example"];
+        for bad in elsewhere.into_iter().chain(["", "items", "/a\r\nb", "/a b", "/é"]) {
+            assert_eq!(to(bad), "/", "{bad:?}");
+        }
+        assert_eq!(local_path(None), "/");
+    }
+}

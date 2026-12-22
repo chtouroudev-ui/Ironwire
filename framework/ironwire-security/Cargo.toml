@@ -1,0 +1,33 @@
+[package]
+name = "ironwire-security"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Sign-in for ironwire-web applications: JWT, roles, OpenID Connect, CORS"
+license = "Apache-2.0"
+
+[dependencies]
+cookie = "0.18"
+http = "1"
+ironwire-web = { path = "../ironwire-web" }
+# Its cryptography is aws-lc-rs, which rustls uses too.
+jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
+# Without its own HTTP client: `fetch.rs` is the one of this crate.
+openidconnect = { version = "4.1", default-features = false, features = ["timing-resistant-secret-traits"] }
+oauth2 = { version = "5", default-features = false }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+tower-http = { version = "0.7", features = ["cors"] }
+tower-layer = "0.3"
+tower-service = "0.3"
+tracing = "0.1"
+
+[dev-dependencies]
+aws-lc-rs = "1"
+base64 = "0.23"
+ironwire-test = { path = "../ironwire-test" }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

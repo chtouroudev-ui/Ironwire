@@ -61,6 +61,7 @@ ironwire/
 │   ├── examples/            # a sample application, and the service of bench/crud
 │   ├── ironwire-core/       # the safe wrapper, its tests and load test
 │   ├── ironwire-data/       # PostgreSQL: pool, repositories, transactions, migrations
+│   ├── ironwire-security/   # sign-in: access tokens, OpenID Connect, roles, CORS
 │   ├── ironwire-web/        # the web framework: server, router, arguments, errors
 │   └── ironwire-test/       # a client that tests an application without a network
 ├── bench/

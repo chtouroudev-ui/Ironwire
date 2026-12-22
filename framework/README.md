@@ -8,6 +8,7 @@ Rust code that uses Ironwire's proven crates through the shared library of
   generator that only serve to test them (`examples/`).
 - `ironwire-web`: the web framework.
 - `ironwire-data`: PostgreSQL for its applications.
+- `ironwire-security`: who sends a request, and what they may do.
 - `ironwire-test`: a client for the tests of an application, without a network.
 - `examples/crud`: a sample application, to start from. `examples/bench-crud`:
   the service of `bench/crud/SPEC.md`, to compare with other stacks.
@@ -107,6 +108,61 @@ async fn move_stock(State(db): State<Database>, ...) -> Result<StatusCode, AppEr
 
 What it does not do: other databases, read replicas, or a retry of a transaction
 that PostgreSQL gave up on (a 503, which the client may retry).
+
+## Sign-in
+
+`ironwire-security` says who sends a request, and what they may do. **It has
+had no outside security review.** The cryptography is that of maintained crates
+(`jsonwebtoken` on `aws-lc-rs`, `openidconnect`), and none is written here.
+
+```rust
+let auth = Auth::new().with_jwt(JwtVerifier::new(JwtConfig::from_env()?)?);
+let admin = Router::new().route("/items", delete(clear)).route_layer(auth.require_role("ADMIN"));
+let app = Router::new()
+    .route("/me", get(async |user: AuthUser| user.subject().to_string()))
+    .nest("/admin", admin)
+    .layer(Cors::from_env()?.layer())
+    .with_state(auth);      // or a state of which `Auth` is a part, by `FromRef`
+```
+
+- **`AuthUser`** as an argument is a 401 if nobody is signed in.
+  `auth.require_user()` and `auth.require_role("ADMIN")` are middleware for
+  routes: 401, and 403 without the role. `user.require_role(...)?` is for a rule
+  inside of a handler.
+- **Access tokens** (`JWT_ISSUER`, `JWT_AUDIENCE`, `JWT_JWKS_URL`): signed JWTs
+  with this exact issuer, one of these audiences, a subject and an end.
+  `JWT_ALGORITHMS` (RS256) is the list of what is allowed; a token has no say in
+  it, and neither `none` nor HMAC can be on it. `JWT_ROLES_CLAIM` says where the
+  roles are (`roles`; for Keycloak, `realm_access.roles`), `JWT_LEEWAY_SECONDS`
+  (30) how far apart clocks may be.
+- **Keys** are read from the JWKS URL, over HTTPS (HTTP only to localhost), kept
+  10 minutes, and read again when a token names an unknown one, at most every 30
+  seconds. If the issuer is away, they are used for up to an hour; then the
+  answer is 503.
+- **Browsers** sign in with OpenID Connect: authorization code, PKCE, `state` and
+  `nonce`, each used once. `Oidc::discover(OidcConfig::from_env()?,
+  MemoryStore::default())` has `routes()` (`/login`, the path of
+  `OIDC_REDIRECT_URL`, and `POST /logout`) and the `sessions()` for
+  `Auth::with_sessions`. Its settings: `OIDC_ISSUER`, `OIDC_CLIENT_ID`,
+  `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL`, `OIDC_SCOPES`, `OIDC_ALGORITHMS`,
+  `OIDC_ROLES_CLAIM`, `SESSION_SECONDS` (8 hours).
+- **Sessions** are kept by the application, and the cookie only has a random ID:
+  `__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`. A request that changes
+  something is a 403 if a page of another site sent it. `MemoryStore` is for one
+  instance, and forgets everybody when it stops; for several, implement
+  `SessionStore` on a database.
+- **`ClientCredentials`** (`CLIENT_TOKEN_URL`, `CLIENT_ID`, `CLIENT_SECRET`,
+  `CLIENT_SCOPES`, `CLIENT_AUDIENCE`) gets tokens for the application itself, and
+  keeps each until shortly before its end.
+- **CORS** is closed: no page of another site can read an answer, unless
+  `CORS_ORIGINS` names its origin. Such pages send an access token; the session
+  cookie is not for them.
+- The log says why a token or a sign-in was refused, and never has the token.
+
+What it does not do: passwords (that is the provider's work), refresh tokens,
+a sign-out at the provider, encrypted tokens, or tokens that only the issuer can
+check (introspection). An access token is good until its end, even if the
+issuer takes it back, and a session keeps its roles until its own.
 
 ## Build
 
