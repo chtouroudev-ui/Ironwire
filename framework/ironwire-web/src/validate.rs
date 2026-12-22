@@ -1,6 +1,6 @@
 //! Checks on what a client sent.
 
-use crate::extract::{FromRequest, Json, Path, Query};
+use crate::extract::{Form, FromRequest, Json, Path, Query};
 use crate::{AppError, InvalidField, Request};
 use http::StatusCode;
 
@@ -76,6 +76,12 @@ impl<S: Sync, E: FromRequest<S, Rejection = AppError> + Validate> FromRequest<S>
 }
 
 impl<T: Validate> Validate for Json<T> {
+    fn validate(&self, invalid: &mut Invalid) {
+        self.0.validate(invalid);
+    }
+}
+
+impl<T: Validate> Validate for Form<T> {
     fn validate(&self, invalid: &mut Invalid) {
         self.0.validate(invalid);
     }

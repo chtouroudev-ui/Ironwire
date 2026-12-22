@@ -1,0 +1,7 @@
+{# Every place in which something of a user can stand. #}
+<title>{{ title }}</title>
+<p title="{{ title }}" class='{{ title }}'>{{ title }}</p>
+<a href="/people?name={{ title|urlencode }}">again</a>
+{% for name in names %}<li>{{ name }}</li>
+{% else %}<p>Nobody.</p>
+{% endfor %}

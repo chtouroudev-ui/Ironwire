@@ -1,0 +1,17 @@
+[package]
+name = "ironwire-html"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "HTML pages from templates for ironwire-web applications"
+license = "Apache-2.0"
+
+[dependencies]
+# Without its file of settings, nobody can turn off there what it escapes.
+askama = { version = "0.16.1", default-features = false, features = ["derive", "std", "urlencode"] }
+ironwire-web = { path = "../ironwire-web" }
+
+[dev-dependencies]
+ironwire-test = { path = "../ironwire-test" }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

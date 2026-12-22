@@ -59,9 +59,10 @@ async fn real_servers() {
             .html("<b>Grüße</b>")
             .attach("ü\r\n\".pdf", "application/pdf", (0..=255).collect::<Vec<u8>>());
         mailer.send(&mail).await.unwrap();
-        let all: Value = serde_json::from_str(&api(http, "GET", "/api/v1/messages", "").await).unwrap();
-        assert_eq!(all["total"], 1);
-        let id = all["messages"][0]["ID"].as_str().unwrap();
+        // The other test sends some too.
+        let all = find(http, subject).await;
+        assert_eq!(all.len(), 1);
+        let id = all[0]["ID"].as_str().unwrap();
         let got: Value = serde_json::from_str(&api(http, "GET", &format!("/api/v1/message/{id}"), "").await).unwrap();
         assert_eq!(got["From"], json!({"Name": "Shop", "Address": "shop@example.org"}));
         assert_eq!(got["To"][0], json!({"Name": "Ada Löwe, \"x\"", "Address": "ada@example.org"}));

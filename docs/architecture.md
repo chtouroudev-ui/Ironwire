@@ -66,6 +66,7 @@ ironwire/
 │   ├── ironwire-core/       # the safe wrapper, its tests and load test
 │   ├── ironwire-data/       # PostgreSQL and SQLite: pool, repositories, transactions, migrations
 │   ├── ironwire-graphql/    # GraphQL, with limits on what a query can cost
+│   ├── ironwire-html/       # pages from templates
 │   ├── ironwire-jobs/       # work at certain times, on one instance at a time
 │   ├── ironwire-mail/       # e-mail over SMTP
 │   ├── ironwire-websocket/  # talks with a client that go on after HTTP
