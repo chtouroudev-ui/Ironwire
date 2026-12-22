@@ -1,6 +1,6 @@
 """Ironwire: formally verified building blocks for backends, written in Rattle."""
 
-module(name = "ironwire")
+module(name = "ironwire", version = "0.13.0")
 
 # Rattle is not in any registry, and its rules need a checkout with a built
 # compiler at `rattle/build/rattle`. Point Bazel at that checkout's `rattle/`
