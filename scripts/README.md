@@ -32,6 +32,10 @@
 - `bench-web.sh [ROUNDS] [REQUESTS]`: compares that demo with the
   experimental server, which has the same routes: speed, latency, processor
   time and memory.
+- `postgres.sh start|stop|remove`: a PostgreSQL in a container of its own, on
+  127.0.0.1 only, for the tests of `framework/`.
+- `test-data.sh [CLIENTS] [ROUNDS]`: runs the tests that need it, and loads the
+  sample application, checking every answer and the final state.
 
 Planned: `check-all.sh` (build, proofs, tests). Until then:
 `bazel build //crates/... && bazel test //crates/...`.

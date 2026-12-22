@@ -27,3 +27,7 @@ perf.data*
 .env
 .env.*
 /MODULE.bazel.lock
+
+# The address and password of scripts/postgres.sh
+/framework/.postgres.env*
+/dist/

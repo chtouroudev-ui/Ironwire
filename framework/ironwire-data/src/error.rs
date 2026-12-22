@@ -1,0 +1,93 @@
+//! Errors of the database as responses.
+
+use ironwire_web::{AppError, HeaderValue, IntoResponse, Response, StatusCode, header};
+use sea_orm::{DbErr, RuntimeErr, SqlErr};
+use std::fmt;
+use std::sync::Arc;
+
+/// An error of the database.
+///
+/// With `?`, a handler that returns `AppError` answers:
+///
+/// - 409 if the change breaks a unique or foreign key,
+/// - 404 if there is no row to update,
+/// - 503 with `Retry-After` if the database cannot be reached, is too slow, or
+///   gave up on a transaction because of another,
+/// - 500 otherwise.
+///
+/// What the database said only goes to the log. (This type is itself no
+/// `std::error::Error`, or `?` would make each a 500; `cause` is one.)
+#[derive(Debug)]
+pub struct DataError(DbErr);
+
+impl DataError {
+    /// Whether a unique key has this value already.
+    pub fn is_unique_violation(&self) -> bool {
+        matches!(self.0.sql_err(), Some(SqlErr::UniqueConstraintViolation(_)))
+    }
+
+    /// Whether to try again later can help.
+    pub fn is_temporary(&self) -> bool {
+        let error = match &self.0 {
+            // There was no connection to use.
+            DbErr::ConnectionAcquire(_) | DbErr::Conn(_) => return true,
+            DbErr::Exec(RuntimeErr::SqlxError(error))
+            | DbErr::Query(RuntimeErr::SqlxError(error)) => error,
+            _ => return false,
+        };
+        match &**error {
+            sqlx::Error::Io(_) | sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed => true,
+            // Appendix A of the manual: a lost connection, too many of them, a
+            // deadlock or a conflict of transactions, a statement or a session
+            // that was stopped, a database that starts or stops.
+            sqlx::Error::Database(error) => error.code().is_some_and(|code| {
+                ["08", "53", "57"].iter().any(|class| code.starts_with(class)) || code == "40001" || code == "40P01"
+            }),
+            _ => false,
+        }
+    }
+
+    pub fn cause(&self) -> &DbErr {
+        &self.0
+    }
+}
+
+impl fmt::Display for DataError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl From<DbErr> for DataError {
+    fn from(error: DbErr) -> DataError {
+        DataError(error)
+    }
+}
+
+impl From<sqlx::Error> for DataError {
+    fn from(error: sqlx::Error) -> DataError {
+        DataError(DbErr::Query(RuntimeErr::SqlxError(Arc::new(error))))
+    }
+}
+
+impl From<DataError> for AppError {
+    fn from(error: DataError) -> AppError {
+        let response = match error.0.sql_err() {
+            Some(SqlErr::UniqueConstraintViolation(_)) => AppError::conflict("Another one has the same value."),
+            Some(SqlErr::ForeignKeyConstraintViolation(_)) => {
+                AppError::conflict("It is linked to one that does not exist, or that still needs it.")
+            }
+            _ if error.is_temporary() => AppError::new(StatusCode::SERVICE_UNAVAILABLE)
+                .with_header(header::RETRY_AFTER, HeaderValue::from_static("1")),
+            _ if matches!(error.0, DbErr::RecordNotFound(_) | DbErr::RecordNotUpdated) => AppError::not_found(),
+            _ => AppError::new(StatusCode::INTERNAL_SERVER_ERROR),
+        };
+        response.with_cause(error.0)
+    }
+}
+
+impl IntoResponse for DataError {
+    fn into_response(self) -> Response {
+        AppError::from(self).into_response()
+    }
+}
