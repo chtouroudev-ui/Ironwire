@@ -88,7 +88,7 @@ fn problem(error: &AppError) -> (StatusCode, Json<Problem>) {
 
 async fn show(State(db): State<Database>, Valid(Path(Id(id))): Valid<Path<Id>>) -> Result<Json<Item>, AppError> {
     let sql = "SELECT id, name, description, price_cents, quantity FROM items WHERE id = $1";
-    let item = sqlx::query_as(sql).bind(id).fetch_optional(db.pool()).await.map_err(DataError::from)?;
+    let item = sqlx::query_as(sql).bind(id).fetch_optional(&db).await.map_err(DataError::from)?;
     item.map(Json).ok_or_else(AppError::not_found)
 }
 
@@ -97,7 +97,7 @@ async fn list(
     Valid(Query(page)): Valid<Query<Page>>,
 ) -> Result<Json<Vec<Item>>, AppError> {
     let sql = "SELECT id, name, description, price_cents, quantity FROM items WHERE id > $1 ORDER BY id LIMIT $2";
-    let items = sqlx::query_as(sql).bind(page.after).bind(page.limit).fetch_all(db.pool()).await;
+    let items = sqlx::query_as(sql).bind(page.after).bind(page.limit).fetch_all(&db).await;
     Ok(Json(items.map_err(DataError::from)?))
 }
 
@@ -108,7 +108,7 @@ async fn create(
     let sql = "INSERT INTO items (name, description, price_cents, quantity) VALUES ($1, $2, $3, $4) \
                RETURNING id, name, description, price_cents, quantity";
     let query = sqlx::query_as(sql).bind(body.name).bind(body.description).bind(body.price_cents).bind(body.quantity);
-    let item = query.fetch_one(db.pool()).await.map_err(DataError::from)?;
+    let item = query.fetch_one(&db).await.map_err(DataError::from)?;
     Ok((StatusCode::CREATED, Json(item)))
 }
 
@@ -121,13 +121,13 @@ async fn replace(
                RETURNING id, name, description, price_cents, quantity";
     let query = sqlx::query_as(sql).bind(id).bind(body.name).bind(body.description);
     let query = query.bind(body.price_cents).bind(body.quantity);
-    let item = query.fetch_optional(db.pool()).await.map_err(DataError::from)?;
+    let item = query.fetch_optional(&db).await.map_err(DataError::from)?;
     item.map(Json).ok_or_else(AppError::not_found)
 }
 
 async fn delete(State(db): State<Database>, Valid(Path(Id(id))): Valid<Path<Id>>) -> Result<StatusCode, AppError> {
     let query = sqlx::query("DELETE FROM items WHERE id = $1").bind(id);
-    let done = query.execute(db.pool()).await.map_err(DataError::from)?;
+    let done = query.execute(&db).await.map_err(DataError::from)?;
     if done.rows_affected() == 0 {
         return Err(AppError::not_found());
     }

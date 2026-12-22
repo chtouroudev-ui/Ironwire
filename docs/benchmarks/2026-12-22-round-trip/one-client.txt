@@ -1,0 +1,26 @@
+200/s, a core each, cores may sleep
+   before p50 [994, 886, 889, 894] p90 [1097, 1092, 1099, 1013] rps 200 deep sleeps/request [7.29, 8.6, 10.02, 6.74]
+   after p50 [989, 877, 986, 883] p90 [1083, 1003, 1102, 1016] rps 200 deep sleeps/request [7.51, 8.6, 8.68, 8.5]
+150/s
+   before p50 [1007, 1256, 1007] p90 [1120, 1360, 1128] rps 150 deep sleeps/request [7.91, 8.65, 10.55]
+   after p50 [1003, 1013, 1006] p90 [1125, 1123, 1117] rps 150 deep sleeps/request [14.71, 11.0, 11.66]
+20/s
+   before p50 [1519, 1538] p90 [3404, 3282] rps 20 deep sleeps/request [41.96, 46.0]
+   after p50 [1578, 1542] p90 [3187, 3118] rps 20 deep sleeps/request [56.34, 42.29]
+200/s, a core each, cores kept awake by their other thread
+   before p50 [115, 115, 115, 116] p90 [131, 128, 128, 132] rps 200 deep sleeps/request [7.56, 7.24, 6.59, 7.95]
+   after p50 [113, 118, 112, 117] p90 [130, 146, 133, 134] rps 200 deep sleeps/request [8.55, 10.82, 9.08, 11.17]
+through docker, cores kept awake only for 0 2 4 6: wrk, app there, one client
+   before 13013/s (26026 requests in 2 s) p50 76 us p90 90 us
+   after 15051/s (30102 requests in 2 s) p50 65 us p90 72 us
+   before 13220/s (26439 requests in 2 s) p50 75 us p90 88 us
+   after 14556/s (29111 requests in 2 s) p50 68 us p90 76 us
+   before 13374/s (26747 requests in 2 s) p50 74 us p90 86 us
+   after 14586/s (29171 requests in 2 s) p50 68 us p90 76 us
+through docker, cores may sleep
+   before 11528/s (23055 requests in 2 s) p50 70 us p90 147 us
+   after 12118/s (24235 requests in 2 s) p50 66 us p90 184 us
+   before 11290/s (22580 requests in 2 s) p50 73 us p90 146 us
+   after 6358/s (12715 requests in 2 s) p50 161 us p90 266 us
+   before 12411/s (24822 requests in 2 s) p50 72 us p90 132 us
+   after 6752/s (13505 requests in 2 s) p50 137 us p90 260 us

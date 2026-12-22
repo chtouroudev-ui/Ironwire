@@ -578,6 +578,50 @@ which is then all that one measures. About half of the requests write, and
 the sales wait for each other, so these numbers say nothing about other
 frameworks; the table below is there for that.
 
+## 2026-12-22, `ironwire-data`: one round trip per statement
+
+SQLx 0.9 sends a `Sync` and waits for the answer whenever its pool gets a
+connection back. `&Database` hands a connection whose statement has ended
+well straight to the next statement instead (`framework/ironwire-data/src/lease.rs`).
+This compares `framework/examples/bench-crud` before (`031334e`, on
+`db.pool()`) and after (on `&db`), with `scripts/bench-data.py`: one core
+for the application, two for PostgreSQL 16, one for `wrk`, 64 connections, a
+pool of 10, 4 rounds in turn, medians, on an i5-12400F. Raw output, and the
+scripts of the other measurements, in
+[`benchmarks/2026-12-22-round-trip/`](benchmarks/2026-12-22-round-trip/).
+Those scripts expect the two builds in `dist/before` and `dist/after`, and
+`idle.py` in `dist/tools`.
+
+| Scenario | Before, requests/s (min to max) | After | Change | p50 ms | p99 ms | CPU µs/request | Errors |
+|---|---|---|---|---|---|---|---|
+| health | 172,894 (172,617 to 173,451) | 172,238 (170,585 to 173,551) | -0% | 0.37 → 0.37 | 0.42 → 0.42 | 5.8 → 5.8 | 0 |
+| get | 50,235 (49,361 to 50,450) | 67,257 (66,970 to 67,517) | +34% | 1.27 → 0.96 | 1.39 → 1.06 | 19.9 → 14.8 | 0 |
+| list | 27,801 (27,596 to 27,986) | 33,806 (33,637 to 34,191) | +22% | 2.29 → 1.90 | 2.45 → 2.08 | 35.9 → 29.5 | 0 |
+| update | 46,531 (45,772 to 46,607) | 61,932 (61,463 to 62,166) | +33% | 1.37 → 1.04 | 1.49 → 1.15 | 21.5 → 16.1 | 0 |
+| create | 47,023 (39,419 to 47,448) | 62,717 (62,105 to 62,866) | +33% | 1.35 → 1.02 | 1.48 → 1.13 | 21.1 → 15.9 | 0 |
+
+No request failed. In `strace`, 200 requests on a pool of one connection
+took 400 sends to PostgreSQL before, and 203 to 211 after: one prepared
+statement each, and a `Sync` alone when a connection goes back to SQLx,
+which it does at least every 10 ms.
+
+- **All cores** (12 threads, everything shares them, medians of 3 rounds): 49%
+  more reads, 31% more lists, 40% more updates, 33% more creates; p99 is lower too.
+- **One client at a time can be slower.** Through Docker's network, with
+  cores that may sleep, one client that asks again at once got 12,118, 6,358 and
+  6,752 reads per second, instead of 11,528, 11,290 and 12,411. With the cores
+  kept awake, the same got 14,556 to 15,051 instead of 13,013 to 13,374. Our
+  explanation, which fits both but which we did not prove: the second round trip
+  also kept the processor from its deep sleep, which takes 220 µs to leave on
+  this one. With PostgreSQL next to the application, at 20 to 200 requests per
+  second, we saw no clear difference.
+- **SeaORM and `db.pool()` do not gain.** When they and `&db` share a pool
+  that is too small, everyone waits in the queue of SQLx, as before: ten rounds
+  each with 40 clients on 4 connections gave the same rates, within the noise
+  of 25% between rounds.
+- These numbers come from another machine than those of the five stacks
+  below, and cannot be compared with them.
+
 ## The same CRUD service in Ironwire, Go, Node, Spring and Python
 
 One small service over PostgreSQL ([`bench/crud/SPEC.md`](../bench/crud/SPEC.md):

@@ -1,0 +1,10 @@
+before: 200 x GET /items/1: statements (Bind, Execute, Close, Sync in one send) 200, Sync alone 200, any other send but to wake a thread 0
+before: 200 x GET /items: statements (Bind, Execute, Close, Sync in one send) 200, Sync alone 200, any other send but to wake a thread 0
+before: 200 x POST /items: statements (Bind, Execute, Close, Sync in one send) 200, Sync alone 200, any other send but to wake a thread 0
+before: 200 x PUT /items/2: statements (Bind, Execute, Close, Sync in one send) 200, Sync alone 200, any other send but to wake a thread 0
+before: 200 x DELETE /items/3: statements (Bind, Execute, Close, Sync in one send) 200, Sync alone 200, any other send but to wake a thread 0
+after: 200 x GET /items/1: statements (Bind, Execute, Close, Sync in one send) 200, Sync alone 11, any other send but to wake a thread 0
+after: 200 x GET /items: statements (Bind, Execute, Close, Sync in one send) 200, Sync alone 9, any other send but to wake a thread 0
+after: 200 x POST /items: statements (Bind, Execute, Close, Sync in one send) 200, Sync alone 3, any other send but to wake a thread 0
+after: 200 x PUT /items/2: statements (Bind, Execute, Close, Sync in one send) 200, Sync alone 5, any other send but to wake a thread 0
+after: 200 x DELETE /items/3: statements (Bind, Execute, Close, Sync in one send) 200, Sync alone 8, any other send but to wake a thread 0

@@ -13,13 +13,18 @@ testing = []
 tls = ["sqlx/tls-rustls"]
 
 [dependencies]
+async-stream = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 ironwire-web = { path = "../ironwire-web" }
 sea-orm = { version = "2.0", default-features = false, features = ["macros", "runtime-tokio", "sqlx-postgres"] }
 sea-orm-migration = { version = "2.0", default-features = false, features = ["runtime-tokio", "sqlx-postgres"] }
-sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio"] }
+# With `macros`, `Executor` has a method more, which `Database` has to have too:
+# without it here, an application that uses `sqlx::query!` would not compile.
+sqlx = { version = "0.9", default-features = false, features = ["macros", "postgres", "runtime-tokio"] }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 
 [dev-dependencies]
 sqlx = { version = "0.9", default-features = false }
 ironwire-data = { path = ".", features = ["testing"] }
 ironwire-test = { path = "../ironwire-test" }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
