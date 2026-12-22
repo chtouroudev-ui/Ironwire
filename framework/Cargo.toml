@@ -1,5 +1,5 @@
 [workspace]
-members = ["examples/bench-crud", "examples/crud", "examples/shop", "ironwire-client", "ironwire-core", "ironwire-data", "ironwire-messaging", "ironwire-mongo", "ironwire-security", "ironwire-telemetry", "ironwire-test", "ironwire-web"]
+members = ["examples/bench-crud", "examples/crud", "examples/shop", "ironwire-cache", "ironwire-client", "ironwire-core", "ironwire-data", "ironwire-jobs", "ironwire-messaging", "ironwire-mongo", "ironwire-openapi", "ironwire-security", "ironwire-telemetry", "ironwire-test", "ironwire-web"]
 resolver = "3"
 
 [profile.release]

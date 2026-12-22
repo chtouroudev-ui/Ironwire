@@ -1,10 +1,12 @@
 //! The tables, as SeaORM entities.
 
 pub mod item {
+    use schemars::JsonSchema;
     use sea_orm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel, serde::Serialize)]
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel, serde::Serialize, JsonSchema)]
     #[sea_orm(table_name = "items")]
+    #[schemars(rename = "Item")]
     pub struct Model {
         #[sea_orm(primary_key)]
         pub id: i64,
@@ -23,10 +25,12 @@ pub mod item {
 }
 
 pub mod movement {
+    use schemars::JsonSchema;
     use sea_orm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel, serde::Serialize)]
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel, serde::Serialize, JsonSchema)]
     #[sea_orm(table_name = "movements")]
+    #[schemars(rename = "Movement")]
     pub struct Model {
         #[sea_orm(primary_key)]
         pub id: i64,

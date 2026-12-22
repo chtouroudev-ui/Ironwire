@@ -405,9 +405,9 @@ does; `framework/README.md` says what it does not do. None of it is proven.
 | `flyway`, `liquibase` | `ironwire-data`: `Database::migrate` | done |
 | `opentelemetry` | `ironwire-telemetry`: traces and metrics of requests | done |
 | `mongodb`, `data-mongodb`, `data-mongodb-reactive` | `ironwire-mongo` | done |
-| `restdocs` | OpenAPI documents from the routes and types | planned (2) |
-| `quartz` | jobs at set times, by one instance | planned (3) |
-| `cache` | a cache in memory, with limits | planned (4) |
+| `restdocs` | `ironwire-openapi`: documents from the routes and types, and a page to read them | done |
+| `quartz` | `ironwire-jobs`: jobs at set times, each on one instance at a time | done, not those that are made at run time |
+| `cache` | `ironwire-cache`: in memory, with limits, each value loaded once | done; shared with Redis: planned (7) |
 | `actuator`, `micrometer-metrics` | health in detail, settings and metrics on a port of their own | planned (5); `/health` and `/ready` are done |
 | `data-redis`, `data-redis-reactive`, `session-data-redis` | Redis, also for the cache and sessions | planned (7) |
 | `mail` | mail over SMTP | planned (8) |

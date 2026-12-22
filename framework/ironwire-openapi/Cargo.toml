@@ -1,0 +1,27 @@
+[package]
+name = "ironwire-openapi"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "OpenAPI documents from the routes and types of an ironwire-web application"
+license = "Apache-2.0"
+
+[features]
+# `AuthUser` of `ironwire-security` as an argument.
+security = ["dep:ironwire-security"]
+# `Caller` of `ironwire-client` as an argument.
+client = ["dep:ironwire-client"]
+
+[dependencies]
+ironwire-client = { path = "../ironwire-client", optional = true }
+ironwire-security = { path = "../ironwire-security", optional = true }
+ironwire-web = { path = "../ironwire-web" }
+schemars = "1.2"
+serde_json = "1"
+tracing = "0.1"
+
+[dev-dependencies]
+ironwire-test = { path = "../ironwire-test" }
+jsonschema = { version = "0.67", default-features = false }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

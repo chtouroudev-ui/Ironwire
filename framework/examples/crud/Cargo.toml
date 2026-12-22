@@ -8,7 +8,9 @@ license = "Apache-2.0"
 
 [dependencies]
 ironwire-data = { path = "../../ironwire-data" }
+ironwire-openapi = { path = "../../ironwire-openapi" }
 ironwire-web = { path = "../../ironwire-web" }
+schemars = "1.2"
 sea-orm = { version = "2.0", default-features = false, features = ["macros"] }
 sea-orm-migration = { version = "2.0", default-features = false }
 serde = { version = "1", features = ["derive"] }

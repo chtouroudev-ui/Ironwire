@@ -1,0 +1,14 @@
+[package]
+name = "ironwire-cache"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "A cache in memory for ironwire-web applications, which loads each value once"
+license = "Apache-2.0"
+
+[dependencies]
+ironwire-web = { path = "../ironwire-web" }
+moka = { version = "0.12", features = ["future"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }

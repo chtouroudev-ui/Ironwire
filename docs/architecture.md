@@ -59,10 +59,14 @@ ironwire/
 ├── ffi/                     # the crates as a shared library, UNPROVEN glue
 ├── framework/               # Rust that calls that library, UNPROVEN
 │   ├── examples/            # sample applications, and the service of bench/crud
+│   ├── ironwire-cache/      # values in memory, each loaded once
 │   ├── ironwire-client/     # HTTP calls to other services: retries, circuit breaker
 │   ├── ironwire-core/       # the safe wrapper, its tests and load test
-│   ├── ironwire-data/       # PostgreSQL: pool, repositories, transactions, migrations
+│   ├── ironwire-data/       # PostgreSQL and SQLite: pool, repositories, transactions, migrations
+│   ├── ironwire-jobs/       # work at certain times, on one instance at a time
 │   ├── ironwire-messaging/  # events between services: NATS JetStream, outbox, inbox
+│   ├── ironwire-mongo/      # MongoDB: repositories, filters, transactions
+│   ├── ironwire-openapi/    # OpenAPI documents from routes and types
 │   ├── ironwire-security/   # sign-in: access tokens, OpenID Connect, roles, CORS
 │   ├── ironwire-telemetry/  # traces and metrics with OpenTelemetry
 │   ├── ironwire-web/        # the web framework: server, router, arguments, errors
