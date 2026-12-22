@@ -9,7 +9,7 @@ use http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::convert::Infallible;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
 /// What a handler can take as an argument.
@@ -270,6 +270,17 @@ impl<S: Sync> FromRequest<S> for RequestId {
 /// The address that the connection comes from. Behind a proxy, the proxy's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PeerAddr(pub SocketAddr);
+
+impl PeerAddr {
+    /// What to count one client by: its IPv4 address, or its /64 network of IPv6,
+    /// since somebody who has one address of that has all of them.
+    pub fn network(&self) -> IpAddr {
+        match self.0.ip().to_canonical() {
+            IpAddr::V6(it) => IpAddr::V6((u128::from(it) & (u128::MAX << 64)).into()),
+            it => it,
+        }
+    }
+}
 
 impl<S: Sync> FromRequest<S> for PeerAddr {
     type Rejection = AppError;
