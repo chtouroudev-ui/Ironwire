@@ -91,7 +91,7 @@ and how Ironwire handles each.
 the core decides where a request ends, which route it goes to, whether the
 connection stays open and what may be in the head of a response. **The
 framework itself is unproven**, like every crate that it depends on, and
-nothing of it is released yet.
+it has no release of its own yet.
 
 ```rust
 use ironwire_web::{AppError, Config, Json, Path, Router, Server, State, get};
