@@ -1,7 +1,9 @@
 //! Serves one HTTP/1.1 connection on file descriptors 0 (in) and 1 (out),
 //! then exits: systemd starts one per connection with `Accept=yes`, as
 //! inetd does. Proven never to panic, and to make no system call but
-//! reads of 0 and writes to 1 (`specs.Allowed`). Each request is read by
+//! reads of 0, writes to 1, waits for 0 to have bytes and readings of the
+//! monotonic clock (`specs.Allowed`); the waits end a connection that is
+//! quiet for 10 s, or whose request takes over 30 s. Each request is read by
 //! `parse_request`, routed by `router::dispatch`, and what the connection
 //! does next is decided by the proven state machine of `lifecycle`.
 
@@ -18,6 +20,15 @@ use router::{dispatch, param, parse_number, Digits, Dispatch, Param};
 
 const INPUT: u32 = 0;
 const OUTPUT: u32 = 1;
+/// `poll`'s flag for "has bytes to read".
+const POLLIN: u8 = 1;
+/// Linux's `CLOCK_MONOTONIC`.
+const MONOTONIC: u32 = 1;
+/// How long to wait, in milliseconds, for the first byte of a request.
+const IDLE_MS: u32 = 10000;
+/// How long a request may take, in milliseconds, from its first byte to its
+/// last, however slowly its bytes come.
+const REQUEST_MS: u32 = 30000;
 
 /// The routes, one per line, in the format of `router::dispatch`.
 const ROUTES: &[u8] = b"GET /\nGET /health\nGET /users/:id";
@@ -49,6 +60,8 @@ const NOT_ALLOWED: &[u8] = b"HTTP/1.1 405 Method Not Allowed\r\nContent-Type: te
 const NOT_ALLOWED_LAST: &[u8] = b"HTTP/1.1 405 Method Not Allowed\r\nContent-Type: text/plain\r\nContent-Length: 19\r\nConnection: close\r\n\r\nmethod not allowed\n";
 /// The answer to bytes that are no request.
 const BAD: &[u8] = b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+/// The answer to a request not complete within `REQUEST_MS`.
+const TIMED_OUT: &[u8] = b"HTTP/1.1 408 Request Timeout\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 /// The answer to a request larger than the buffer.
 const TOO_LARGE: &[u8] = b"HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 
@@ -89,6 +102,44 @@ fn read_in(buffer: &mut [u8]) -> Option<usize>
         return None;
     }
     Some(count)
+}
+
+/// Waits until standard input has bytes, its end or an error to give, or
+/// until `millis` milliseconds pass. `Some(false)` is the time passing;
+/// `None`, a failed call.
+fn wait_in(millis: u32) -> Option<bool>
+    spec { λ run. limited_to (λ _ _. call_named "poll") this-clauses run }
+    requires io { specs.Allowed io.old }
+    always io { specs.Own specs.Allowed io.log }
+    ensures io { specs.Allowed io.new }
+{
+    let mut entry = [0, 0, 0, 0, POLLIN, 0, 0, 0];
+    let answer = linux::poll(&mut entry, 1, millis);
+    if answer < 0 {
+        return None;
+    }
+    Some(answer > 0)
+}
+
+/// The monotonic clock, in milliseconds. `None` if the call fails, or if
+/// its seconds do not fit in 32 bits (136 years after the machine started).
+fn now_ms() -> Option<u64>
+    ensures small { (t : ℕ) → result ≡ Some t → t < 4398046511104 }
+    spec { λ run. limited_to (λ _. call_named "clock_gettime") this-clauses run }
+    requires io { specs.Allowed io.old }
+    always io { specs.Own specs.Allowed io.log }
+    ensures io { specs.Allowed io.new }
+{
+    let mut time = [0u8; 16];
+    if linux::clock_gettime(MONOTONIC, &mut time) < 0 {
+        return None;
+    }
+    if time[4] != 0 || time[5] != 0 || time[6] != 0 || time[7] != 0 {
+        return None;
+    }
+    let seconds = time[0] as u64 + 256 * (time[1] as u64 + 256 * (time[2] as u64 + 256 * time[3] as u64));
+    let nanos = time[8] as u64 + 256 * (time[9] as u64 + 256 * (time[10] as u64 + 256 * time[11] as u64));
+    Some(seconds * 1000 + nanos / 1000000)
 }
 
 /// Moves `buf[from..to]` to the start of `buf`.
@@ -225,7 +276,7 @@ fn see(buf: &[u8], filled: usize) -> (Event, usize)
 /// Answers each request, in order, as `lifecycle` says, until the
 /// connection ends.
 fn serve() -> Result<(), ()>
-    spec { λ run. limited_to (λ _. call_named "read" ∪ call_on "write" 1) this-clauses run }
+    spec { λ run. limited_to (λ _. call_named "read" ∪ call_named "poll" ∪ call_named "clock_gettime" ∪ call_on "write" 1) this-clauses run }
     requires io { specs.Allowed io.old }
     always io { specs.Own specs.Allowed io.log }
     ensures io { specs.Allowed io.new }
@@ -234,6 +285,8 @@ fn serve() -> Result<(), ()>
     let mut filled = 0;
     let mut phase = Phase::Open;
     let mut n = 0;
+    // When the request in `buf` must be complete; 0 before its first byte.
+    let mut deadline: u64 = 0;
     loop {
         let (event, end) = see(&buf, filled);
         let todo = action(phase, n, event);
@@ -250,12 +303,40 @@ fn serve() -> Result<(), ()>
                 }
                 shift(&mut buf, end, filled);
                 filled -= end;
+                deadline = 0;
                 continue;
             }
             Action::Read => {
                 if filled == buf.len() {
                     write_all(TOO_LARGE)?;
                     return Ok(());
+                }
+                let wait = if filled == 0 {
+                    IDLE_MS
+                } else {
+                    let now = match now_ms() {
+                        Some(t) => t,
+                        None => return Err(()),
+                    };
+                    if deadline == 0 {
+                        deadline = now + REQUEST_MS as u64;
+                    }
+                    if now >= deadline {
+                        write_all(TIMED_OUT)?;
+                        return Ok(());
+                    }
+                    let left = deadline - now;
+                    if left < REQUEST_MS as u64 { left as u32 } else { REQUEST_MS }
+                };
+                match wait_in(wait) {
+                    Some(true) => {}
+                    Some(false) => {
+                        if filled > 0 {
+                            write_all(TIMED_OUT)?;
+                        }
+                        return Ok(());
+                    }
+                    None => return Err(()),
                 }
                 let count = match read_in(buf.split_at_mut(filled).1) {
                     Some(k) => k,
@@ -284,7 +365,7 @@ fn serve() -> Result<(), ()>
 
 fn main() -> u8
     always io { specs.Own specs.Allowed io.log }
-    spec { λ run. limited_to (λ _. call_named "read" ∪ call_on "write" 1) this-clauses run }
+    spec { λ run. limited_to (λ _. call_named "read" ∪ call_named "poll" ∪ call_named "clock_gettime" ∪ call_on "write" 1) this-clauses run }
 {
     match serve() {
         Ok(()) => 0,

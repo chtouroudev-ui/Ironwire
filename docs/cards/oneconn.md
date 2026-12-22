@@ -43,6 +43,31 @@ fn read_in(buffer: &mut [u8]) -> Option<usize>
     ensures io { specs.Allowed io.new }
 ```
 
+### `wait_in`
+
+Waits until standard input has bytes, its end or an error to give, or until `millis` milliseconds pass. `Some(false)` is the time passing; `None`, a failed call.
+
+```
+fn wait_in(millis: u32) -> Option<bool>
+    spec { λ run. limited_to (λ _ _. call_named "poll") this-clauses run }
+    requires io { specs.Allowed io.old }
+    always io { specs.Own specs.Allowed io.log }
+    ensures io { specs.Allowed io.new }
+```
+
+### `now_ms`
+
+The monotonic clock, in milliseconds. `None` if the call fails, or if its seconds do not fit in 32 bits (136 years after the machine started).
+
+```
+fn now_ms() -> Option<u64>
+    ensures small { (t : ℕ) → result ≡ Some t → t < 4398046511104 }
+    spec { λ run. limited_to (λ _. call_named "clock_gettime") this-clauses run }
+    requires io { specs.Allowed io.old }
+    always io { specs.Own specs.Allowed io.log }
+    ensures io { specs.Allowed io.new }
+```
+
 ### `shift`
 
 Moves `buf[from..to]` to the start of `buf`.
@@ -107,7 +132,7 @@ Answers each request, in order, as `lifecycle` says, until the connection ends.
 
 ```
 fn serve() -> Result<(), ()>
-    spec { λ run. limited_to (λ _. call_named "read" ∪ call_on "write" 1) this-clauses run }
+    spec { λ run. limited_to (λ _. call_named "read" ∪ call_named "poll" ∪ call_named "clock_gettime" ∪ call_on "write" 1) this-clauses run }
     requires io { specs.Allowed io.old }
     always io { specs.Own specs.Allowed io.log }
     ensures io { specs.Allowed io.new }
@@ -118,5 +143,5 @@ fn serve() -> Result<(), ()>
 ```
 fn main() -> u8
     always io { specs.Own specs.Allowed io.log }
-    spec { λ run. limited_to (λ _. call_named "read" ∪ call_on "write" 1) this-clauses run }
+    spec { λ run. limited_to (λ _. call_named "read" ∪ call_named "poll" ∪ call_named "clock_gettime" ∪ call_on "write" 1) this-clauses run }
 ```

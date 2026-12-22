@@ -1,17 +1,36 @@
--- What `oneconn` claims of its system calls: each is a read of file 0 or a
--- write to file 1.
+-- What `oneconn` claims of its system calls: each is a read of file 0, a
+-- write to file 1, a wait for file 0 to have bytes (`poll` with one entry,
+-- for file 0 and `POLLIN`), or a reading of the monotonic clock.
 
 pub mod Allows
 
 pub from Rattle.std.specs.System.Io use Own, all_calls
 from Rattle.std.specs.System.Io use Exchange, is_transfer
+from RattleGuarantees.Calls use is_named
 from RattleLanguage.Options use all
-from std.Bool use Bool, true, ◌||◌
-from std.List use List
+from native.Bool use eqb
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
 from std.Path use ◌≡◌
 
+-- `poll` on one entry: file 0 (its first four bytes), asking for `POLLIN`.
+abbrev pub is_wait : Exchange → Bool
+is_wait call =
+    is_named "poll" call.request.name
+    && elim call.request.arguments as (λ _. Bool) [ [ count, _ ] ↦ eqb count 1 | _ ↦ false ]
+    && elim call.request.sent as (λ _. Bool) [
+         [ [ a, b, c, d, events, _, _, _ ] ] ↦ eqb a 0 && eqb b 0 && eqb c 0 && eqb d 0 && eqb events 1
+       | _ ↦ false
+       ]
+
+-- `clock_gettime` of clock 1, `CLOCK_MONOTONIC`.
+abbrev pub is_clock : Exchange → Bool
+is_clock call =
+    is_named "clock_gettime" call.request.name
+    && elim call.request.arguments as (λ _. Bool) [ [ clock ] ↦ eqb clock 1 | _ ↦ false ]
+
 abbrev pub is_allowed : Exchange → Bool
-is_allowed call = is_transfer "read" 0 call || is_transfer "write" 1 call
+is_allowed call = (is_transfer "read" 0 call || is_transfer "write" 1 call) || (is_wait call || is_clock call)
 
 abbrev pub Allowed : List Exchange → Type 0
 Allowed calls = all is_allowed calls ≡ true

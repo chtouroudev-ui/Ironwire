@@ -716,6 +716,21 @@ those of the fixed answer. Raw data:
 (A first try of this run hit another service that had taken the port meant
 for `oneconn`; the script now refuses to start when a port is taken.)
 
+**With time limits.** Later that day, `oneconn` gained its own time
+limits: a `poll` on descriptor 0 before each read, and a reading of the
+monotonic clock while a request is partly read. Same script, three rounds,
+load average about 6:
+
+| Clients | `server/` threads | `oneconn` |
+|---|---|---|
+| 64, keep-alive | 617,000 to 769,000 req/s | 610,000 to 759,000 req/s |
+| 64, a connection per request | 18,300 to 19,700 req/s | 14,300 to 14,800 req/s |
+| 1, a connection per request | 28,900 to 29,700 req/s | 1,180 to 3,050 req/s |
+
+The `poll` before each read does not show next to the spread between
+rounds. Raw data:
+[`benchmarks/2026-12-22-oneconn-timeouts/`](benchmarks/2026-12-22-oneconn-timeouts/).
+
 ### Caveats
 
 - In the first run, `oneconn` did not route and its answer was fixed. In
