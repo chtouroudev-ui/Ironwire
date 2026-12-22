@@ -59,11 +59,13 @@ ironwire/
 ├── ffi/                     # the crates as a shared library, UNPROVEN glue
 ├── framework/               # Rust that calls that library, UNPROVEN
 │   ├── examples/            # sample applications, and the service of bench/crud
+│   ├── ironwire-batch/      # long work in small parts, which goes on where it stopped
 │   ├── ironwire-cache/      # values in memory, each loaded once
 │   ├── ironwire-client/     # HTTP calls to other services: retries, circuit breaker
 │   ├── ironwire-config/     # settings from files, with profiles
 │   ├── ironwire-core/       # the safe wrapper, its tests and load test
 │   ├── ironwire-data/       # PostgreSQL and SQLite: pool, repositories, transactions, migrations
+│   ├── ironwire-graphql/    # GraphQL, with limits on what a query can cost
 │   ├── ironwire-jobs/       # work at certain times, on one instance at a time
 │   ├── ironwire-mail/       # e-mail over SMTP
 │   ├── ironwire-websocket/  # talks with a client that go on after HTTP

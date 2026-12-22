@@ -413,8 +413,8 @@ does; `framework/README.md` says what it does not do. None of it is proven.
 | `mail` | `ironwire-mail`: over SMTP, encrypted | done, without DKIM and OAuth2 |
 | `websocket` | `ironwire-websocket` | done, without compression and STOMP |
 | `kafka`, `rabbitmq`, `amqp`, `amqp-rabbitmq` | `ironwire-messaging`, with NATS JetStream, RabbitMQ or Kafka | done |
-| `batch`, `batch-jdbc` | long work that goes on where it stopped | planned (11) |
-| `graphql` | GraphQL with limits | planned (12) |
+| `batch`, `batch-jdbc` | `ironwire-batch`: long work in parts that goes on where it stopped, with PostgreSQL | done, without steps at the same time |
+| `graphql` | `ironwire-graphql`: with limits on depth, cost, length and time | done, without subscriptions |
 | `thymeleaf`, `freemarker`, `mustache`, `groovy-templates` | HTML templates | planned (13) |
 | `elasticsearch`, `data-elasticsearch` | search | planned (14) |
 | `ldap`, `data-ldap` | a directory of users | planned (15) |
