@@ -284,6 +284,42 @@ fn bad_routes_panic_at_the_start() {
     assert_eq!(panics(twice), "two routes for GET /a/:b and /a/:c");
 }
 
+/// What would protect nothing stops the start, and does not wait to be noticed.
+#[test]
+fn middleware_that_sees_nothing_panics_at_the_start() {
+    let nothing = async || ();
+    let cors = tower_http::cors::CorsLayer::new;
+    let message = |make: &(dyn Fn() + std::panic::RefUnwindSafe)| {
+        let panic = std::panic::catch_unwind(make).expect_err("it should not start");
+        let text = panic.downcast_ref::<String>().cloned();
+        text.or_else(|| panic.downcast_ref::<&str>().map(|it| it.to_string())).unwrap()
+    };
+    let too_early = "`route_layer` comes before any route";
+    let text = message(&|| drop(Router::<()>::new().route_layer(cors()).route("/", get(nothing))));
+    assert!(text.contains(too_early), "{text}");
+    let text = message(&|| {
+        let inner = Router::<()>::new().route_layer(cors()).route("/", get(nothing));
+        drop(Router::new().route("/a", get(nothing)).nest("/admin", inner));
+    });
+    assert!(text.contains(too_early), "{text}");
+    for merged in [true, false] {
+        let text = message(&|| {
+            let (outer, inner) = (Router::<()>::new().route("/a", get(nothing)), Router::new().layer(cors()));
+            drop(if merged { outer.merge(inner) } else { outer.nest("/b", inner) });
+        });
+        assert!(text.contains("middleware and no routes"), "{text}");
+    }
+    let inner = || Router::<()>::new().route("/", get(nothing));
+    let text = message(&|| drop(Router::new().nest("/a", inner().on_error(|it| it.status()))));
+    assert!(text.contains("`on_error`"), "{text}");
+    let text = message(&|| drop(Router::new().nest("/a", inner().before_body(async |_, _| Ok(())))));
+    assert!(text.contains("`before_body`"), "{text}");
+    // These do something.
+    drop(Router::<()>::new().layer(cors()).route("/", get(nothing)).with_state(()));
+    drop(Router::new().nest("/a", Router::<()>::new().layer(cors()).route("/", get(nothing))).with_state(()));
+    drop(Router::<()>::new().merge(Router::new().ready_check(async |()| Ok::<_, BoxError>(()))).with_state(()));
+}
+
 #[tokio::test]
 async fn health_and_readiness() {
     let up = Arc::new(Mutex::new(true));

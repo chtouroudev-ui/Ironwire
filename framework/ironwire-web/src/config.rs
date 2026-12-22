@@ -12,9 +12,14 @@ pub struct Config {
     /// `HOST` and `PORT`: where to listen. 127.0.0.1:8080.
     pub address: SocketAddr,
     /// `MAX_BODY_BYTES`: the longest body of a request; a longer one gets 413.
-    /// 2 MiB. The head has the parsers' own limits: 8 KiB for the request
+    /// 256 KiB. The head has the parsers' own limits: 8 KiB for the request
     /// line, 100 fields, 16 KiB for all of them.
     pub max_body: usize,
+    /// `MAX_BODIES_BYTES`: how many bytes the bodies of all requests can have
+    /// together, from when they arrive until their request is answered. One
+    /// that would go over it gets 503. 64 MiB, and never less than `max_body`.
+    /// The buffers can take about twice as much memory, since they grow in steps.
+    pub max_bodies: usize,
     /// `MAX_CONNECTIONS`: how many connections are open at once. Others wait
     /// to be accepted. 10,000.
     pub max_connections: usize,
@@ -46,7 +51,8 @@ impl Default for Config {
         let seconds = Duration::from_secs;
         Config {
             address: (Ipv4Addr::LOCALHOST, 8080).into(),
-            max_body: 2 << 20,
+            max_body: 256 << 10,
+            max_bodies: 64 << 20,
             max_connections: 10_000,
             idle_timeout: seconds(60),
             read_timeout: seconds(30),
@@ -75,6 +81,7 @@ impl Config {
         let config = Config {
             address: (host, port).into(),
             max_body: optional(&variable, "MAX_BODY_BYTES")?.unwrap_or(default.max_body),
+            max_bodies: optional(&variable, "MAX_BODIES_BYTES")?.unwrap_or(default.max_bodies),
             max_connections: optional(&variable, "MAX_CONNECTIONS")?.unwrap_or(default.max_connections),
             idle_timeout: seconds("IDLE_TIMEOUT_SECONDS", default.idle_timeout)?,
             read_timeout: seconds("READ_TIMEOUT_SECONDS", default.read_timeout)?,

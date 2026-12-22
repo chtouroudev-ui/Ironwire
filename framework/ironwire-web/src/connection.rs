@@ -5,7 +5,7 @@
 //! what to do next (`Lifecycle`). This file moves the bytes, keeps the time, and
 //! is not proven.
 
-use crate::server::{Shared, Stage, answer, refuse};
+use crate::server::{Held, Shared, Stage, allow, answer, refuse};
 use crate::{AppError, Request, Response};
 use bytes::{Buf, Bytes, BytesMut};
 use http::{HeaderName, HeaderValue, Method, StatusCode, Uri, header};
@@ -73,6 +73,12 @@ enum Refusal {
     Invalid(AppError),
 }
 
+/// All bodies together are too long. The client may try again.
+fn busy() -> Refusal {
+    let error = AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause("MAX_BODIES_BYTES is reached");
+    Refusal::Invalid(error.with_header(header::RETRY_AFTER, HeaderValue::from_static("1")))
+}
+
 struct Connection<I> {
     io: I,
     peer: Option<SocketAddr>,
@@ -83,6 +89,9 @@ struct Connection<I> {
     clock: Pin<Box<Sleep>>,
     input: BytesMut,
     pending: Option<Pending>,
+    /// Whether `before_body` has to be asked about `pending`.
+    unasked: bool,
+    held: Held,
     /// Whether an empty line can still be skipped before the next request.
     skip: bool,
     /// When the request that is being read has to be complete.
@@ -108,6 +117,8 @@ where
         clock: Box::pin(sleep_until(idle)),
         input: BytesMut::new(),
         pending: None,
+        unasked: false,
+        held: Held::new(shared.clone()),
         skip: true,
         due: None,
         idle,
@@ -123,7 +134,13 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
     async fn serve(mut self) -> io::Result<()> {
         let mut life = Lifecycle::new();
         loop {
-            let seen = self.next_request();
+            let mut seen = self.next_request();
+            if std::mem::take(&mut self.unasked) {
+                seen = match self.ask().await? {
+                    Ok(()) => self.next_request(),
+                    Err(error) => Err(Refusal::Invalid(error)),
+                };
+            }
             let event = match &seen {
                 Ok(Some(ready)) => Event::Complete { close: ready.close || self.is_closing() },
                 Ok(None) => Event::Partial { full: false },
@@ -156,6 +173,10 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                 (Action::TooLarge, _) => AppError::new(StatusCode::PAYLOAD_TOO_LARGE),
                 (action, _) => unreachable!("{action:?} about a request on an open connection"),
             };
+            // Let go of it now: the client can take its time with the rest.
+            self.pending = None;
+            self.input = BytesMut::new();
+            self.held.set(0);
             let response = refuse(error, self.peer, &self.shared);
             self.write(response, Version::Http11, false, true).await?;
             break;
@@ -237,6 +258,14 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
         Ok(())
     }
 
+    /// Asks `before_body` about the request whose body is not read yet.
+    async fn ask(&mut self) -> io::Result<Result<(), AppError>> {
+        // Do not hold back the answers before this one.
+        self.flush().await?;
+        let (Some(pending), Some(rule)) = (&self.pending, &self.shared.app.before_body) else { return Ok(Ok(())) };
+        Ok(allow(pending.request.clone(), rule.clone(), &self.shared).await)
+    }
+
     /// Takes the next request from the input, once it is complete.
     fn next_request(&mut self) -> Result<Option<Ready>, Refusal> {
         let mut pending = match self.pending.take() {
@@ -252,6 +281,11 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                     }
                 }
                 match self.read_head()? {
+                    Some(it) if self.shared.app.before_body.is_some() && !matches!(it.body, Unread::Sized(0)) => {
+                        self.pending = Some(it);
+                        self.unasked = true;
+                        return Ok(None);
+                    }
                     Some(it) => it,
                     None => return Ok(None),
                 }
@@ -260,6 +294,14 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
         let limit = self.shared.config.max_body;
         match read_body(&mut self.input, &mut pending.body, limit)? {
             Some(body) => {
+                if !body.is_empty() && !self.held.set(body.len()) {
+                    return Err(busy());
+                }
+                if body.len() > READ {
+                    // The buffer still has the room of this body, and would keep
+                    // it for as long as the client keeps the connection.
+                    self.input = BytesMut::from(&*self.input);
+                }
                 self.skip = true;
                 self.due = None;
                 if !self.input.is_empty() {
@@ -269,6 +311,13 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                 Ok(Some(Ready { request, version: pending.version, close: pending.close }))
             }
             None => {
+                let done = match &pending.body {
+                    Unread::Sized(_) => 0,
+                    Unread::Chunks(data, _) | Unread::Trailers(data) => data.len(),
+                };
+                if !self.held.set(done + self.input.len()) {
+                    return Err(busy());
+                }
                 if std::mem::take(&mut pending.expects_continue) {
                     push_status(&mut self.output, 100, b"Continue");
                     self.output.extend_from_slice(b"\r\n");
@@ -369,6 +418,8 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                 work.await
             }
         };
+        // The handler has had the body.
+        self.held.set(0);
         self.write(response, version, is_head, close).await
     }
 

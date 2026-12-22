@@ -3,7 +3,7 @@
 use crate::connection;
 use crate::error::Raised;
 use crate::extract::RequestId;
-use crate::router::App;
+use crate::router::{App, BeforeBody};
 use crate::{AppError, Config, IntoResponse, Request, Response};
 use http::{HeaderName, HeaderValue, StatusCode};
 use std::fmt::Write;
@@ -13,7 +13,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::pin;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::task::Poll;
 use std::time::{Duration, Instant};
@@ -37,6 +37,41 @@ pub(crate) struct Shared {
     pub app: App,
     pub config: Config,
     pub stage: watch::Sender<Stage>,
+    /// How many bytes of bodies are held now.
+    pub bodies: AtomicUsize,
+}
+
+/// The bytes of bodies that one connection holds. They count until it says
+/// otherwise, or ends, in whatever way.
+pub(crate) struct Held {
+    shared: Arc<Shared>,
+    bytes: usize,
+}
+
+impl Held {
+    pub fn new(shared: Arc<Shared>) -> Held {
+        Held { shared, bytes: 0 }
+    }
+
+    /// Says how many bytes the connection holds now. False if these are too
+    /// many for the server; then the connection has to let go of them.
+    pub fn set(&mut self, bytes: usize) -> bool {
+        let before = std::mem::replace(&mut self.bytes, bytes);
+        if bytes <= before {
+            self.shared.bodies.fetch_sub(before - bytes, Ordering::Relaxed);
+            return true;
+        }
+        let more = bytes - before;
+        let config = &self.shared.config;
+        let all = self.shared.bodies.fetch_add(more, Ordering::Relaxed).saturating_add(more);
+        all <= config.max_bodies.max(config.max_body)
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.set(0);
+    }
 }
 
 /// What the framework knows about a request.
@@ -63,7 +98,7 @@ pub struct Server(Arc<Shared>);
 
 impl Server {
     pub fn new(app: App, config: Config) -> Server {
-        Server(Arc::new(Shared { app, config, stage: watch::Sender::new(Stage::Running) }))
+        Server(Arc::new(Shared { app, config, stage: watch::Sender::new(Stage::Running), bodies: AtomicUsize::new(0) }))
     }
 
     /// Listens on the address of the settings until the process gets SIGTERM
@@ -244,6 +279,24 @@ pub(crate) async fn answer(mut request: Request, peer: Option<SocketAddr>, share
         tracing::info!(method = method.as_str(), path, status = response.status().as_u16(), milliseconds, "answered");
     }
     response
+}
+
+/// Asks the application's `before_body`, with the time limit of a handler. A
+/// panic is a 500.
+pub(crate) async fn allow(request: Request<()>, rule: BeforeBody, shared: &Shared) -> Result<(), AppError> {
+    let mut asked = None;
+    let mut request = Some(request);
+    let work = poll_fn(move |cx| {
+        let poll = AssertUnwindSafe(|| {
+            let asked = asked.get_or_insert_with(|| rule(request.take().expect("it is taken once")));
+            asked.as_mut().poll(cx)
+        });
+        catch_unwind(poll).unwrap_or_else(|_| Poll::Ready(Err(AppError::internal("`before_body` panicked"))))
+    });
+    match tokio::time::timeout(shared.config.request_timeout, work).await {
+        Ok(it) => it,
+        Err(elapsed) => Err(AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause(elapsed)),
+    }
 }
 
 /// The response to a request that has no handler to run: it cannot be read, or

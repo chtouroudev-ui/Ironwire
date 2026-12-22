@@ -119,6 +119,23 @@ pub(crate) fn check_url(text: &str) -> Result<Url, &'static str> {
     Ok(url)
 }
 
+/// A URL to send a request to, whose path is sent as it is written. `Url` would
+/// quietly make another of some: `/a/..\b` becomes `/b`, and a line break is left
+/// out.
+pub(crate) fn check_target(text: &str) -> Result<Url, &'static str> {
+    if text.contains(['\\', '#']) || text.contains(char::is_control) {
+        return Err("the URL has a backslash, a # or a control character");
+    }
+    let url = check_url(text)?;
+    let after_scheme = text.split_once("://").map_or("", |it| it.1);
+    let path = after_scheme.find(['/', '?']).map_or("", |at| &after_scheme[at..]);
+    let path = path.split('?').next().unwrap_or_default();
+    if url.path() != if path.is_empty() { "/" } else { path } {
+        return Err("the path of the URL has a dot segment or a character that needs encoding; use `segment`");
+    }
+    Ok(url)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
