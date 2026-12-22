@@ -38,6 +38,7 @@ mod response;
 mod router;
 mod server;
 pub mod settings;
+pub mod trace;
 mod validate;
 
 pub use body::Body;
@@ -45,7 +46,7 @@ pub use config::Config;
 pub use error::{AppError, BoxError, InvalidField};
 pub use extract::{FromRef, FromRequest, Json, Path, PeerAddr, Query, RequestId, State};
 pub use handler::Handler;
-pub use logging::init_logging;
+pub use logging::{init_logging, log_layer};
 pub use response::IntoResponse;
 pub use router::{App, Methods, Next, Router, delete, get, on, patch, post, put};
 pub use server::Server;

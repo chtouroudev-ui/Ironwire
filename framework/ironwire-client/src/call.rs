@@ -3,12 +3,15 @@
 use crate::{Caller, Client, ClientError, Failure, origin};
 use bytes::Bytes;
 use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
+use ironwire_web::trace::inject;
 use reqwest::Url;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::fmt;
 use std::time::Duration;
 use tokio::time::Instant;
+use tracing::Instrument;
+use tracing::field::Empty;
 
 /// A request that is not sent yet.
 #[must_use = "it does nothing without `send`"]
@@ -83,7 +86,9 @@ impl Call {
 
     /// Passes on the trace context and the request ID of who caused this, and
     /// their `Authorization` if the service is in
-    /// `ClientConfig::forward_auth_to` and `header` gave no other.
+    /// `ClientConfig::forward_auth_to` and `header` gave no other. With
+    /// `ironwire-telemetry`, the trace context is that of the current span, with
+    /// or without this.
     pub fn caller(self, caller: &Caller) -> Call {
         let client = self.client.clone();
         self.change(|request| {
@@ -139,12 +144,38 @@ impl Call {
                 }
             };
             tries += 1;
-            let request = request.try_clone().expect("its body is not a stream");
+            let mut request = request.try_clone().expect("its body is not a stream");
+            let span = tracing::info_span!(
+                "call",
+                otel.name = request.method().as_str(),
+                otel.kind = "client",
+                otel.status_code = Empty,
+                http.request.method = request.method().as_str(),
+                http.request.resend_count = tries - 1,
+                http.response.status_code = Empty,
+                server.address = service,
+                error.type = Empty,
+            );
+            // Each try is a part of its own of the trace.
+            inject(&span, request.headers_mut());
             let limit = config.try_timeout.min(end.saturating_duration_since(Instant::now()));
-            let result = match tokio::time::timeout(limit, exchange(&self.client, request, &service)).await {
+            let answer = exchange(&self.client, request, &service).instrument(span.clone());
+            let result = match tokio::time::timeout(limit, answer).await {
                 Ok(result) => result,
                 Err(_) => Err(ClientError::new(Failure::Timeout, &service)),
             };
+            match &result {
+                Ok(answer) => {
+                    span.record("http.response.status_code", answer.status.as_u16());
+                }
+                Err(error) => {
+                    span.record("error.type", error.kind());
+                }
+            }
+            if !matches!(&result, Ok(answer) if answer.status.as_u16() < 400) {
+                span.record("otel.status_code", "ERROR");
+            }
+            drop(span);
             let is_outage = match &result {
                 Ok(answer) => matches!(answer.status.as_u16(), 502..=504),
                 Err(error) => error.is_outage(),
