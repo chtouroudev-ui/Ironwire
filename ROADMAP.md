@@ -298,8 +298,9 @@ Steps of the Rust part, each with its own gate:
 - **A proven server for one connection:** done (`oneconn/`). It serves
   descriptors 0 and 1 (systemd `Accept=yes`), and its build proves that it
   never panics and makes no system call but reads and writes to descriptor
-  1. Its answer is fixed; routing, the connection machine and written
-  responses are next. It costs a process per connection, so it suits
+  1. It routes with `router::dispatch` and follows `lifecycle`, all
+  proven; its answers are constants, and answers whose body changes,
+  written by `response` with no heap, are next. It costs a process per connection, so it suits
   keep-alive clients (see docs/benchmarks.md).
 - **In the framework**, these are Rust (`framework/ironwire-web`):
   settings from environment variables, logs with request IDs, time limits,

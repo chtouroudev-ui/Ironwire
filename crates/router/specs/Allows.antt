@@ -1,0 +1,16 @@
+-- Every function of this crate but `compile` (which builds a `Vec`) does no
+-- IO at all: no system call, no allocation, no wait. So a caller limited
+-- to a few system calls, such as oneconn's `main`, may call any of them.
+-- The tests may allocate.
+
+mod Allows {𝓁} where
+from Prim.Native.String use String
+from RattleDescriptions.Mode {𝓁} use Allowance, allocations, no_more, unrestricted
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances : List (String × Allowance)
+allowances = [
+  ("", no_more),
+  ("compile", allocations),
+  ("tests", unrestricted),
+]

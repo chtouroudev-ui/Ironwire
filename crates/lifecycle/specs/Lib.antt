@@ -12,6 +12,8 @@
 -- the buffer is full), a request that cannot be read, the end of the
 -- client's bytes, the queued bytes all sent, or the time limit passed.
 
+pub mod Allows
+
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use Bool, cond, false, leb, true, ℕ, ◌||◌, ◌+◌
 from Rattle.lifecycle.types use Action, Event, Phase

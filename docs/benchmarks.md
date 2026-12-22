@@ -696,10 +696,32 @@ with `strace` of one run: the runtime's start (`sysinfo`, `getrlimit`,
 `rt_sigprocmask`, `rt_sigaction`), the program's `read` and `write`, and
 `exit_group`.
 
+**With routing and the connection machine.** The same day, `oneconn`
+gained `router::dispatch` (three routes, a checked `:id`), the `lifecycle`
+state machine (keep-alive by RFC 9112, at most 1,000 requests, 413 and 400
+refusals) and constant answers for 200, 400, 404 and 405. All of it was
+proven by the build's tactic, with no new proof by hand; a slice one byte
+past the head, planted in `closes`, was rejected. Same script, again three
+rounds, the machine busier (load average 24):
+
+| Clients | `server/` threads | `oneconn` |
+|---|---|---|
+| 64, keep-alive | 461,000 to 647,000 req/s | 509,000 to 830,000 req/s |
+| 64, a connection per request | 19,500 to 19,600 req/s | 13,500 to 15,000 req/s |
+| 1, a connection per request | 29,500 to 31,500 req/s | 1,170 to 1,600 req/s |
+
+Routing and the machine cost nothing that shows: the keep-alive numbers are
+those of the fixed answer. Raw data:
+[`benchmarks/2026-12-22-oneconn-routing/`](benchmarks/2026-12-22-oneconn-routing/).
+(A first try of this run hit another service that had taken the port meant
+for `oneconn`; the script now refuses to start when a port is taken.)
+
 ### Caveats
 
-- `oneconn` does not route yet, and its answer is fixed: this compares the
-  cost of the two ways of running, not two equal servers.
+- In the first run, `oneconn` did not route and its answer was fixed. In
+  the second, its answers are constants, where `server/` writes each one
+  with the proven response writers: the numbers compare the cost of the two
+  ways of running more than two equal servers.
 - `systemd-socket-activate` is a test tool. Under systemd, or behind
   `inetd`, the cost of a connection differs.
 - The spread between rounds is wide because the machine was not idle.

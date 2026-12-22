@@ -7,7 +7,11 @@ rattle_binary(
     name = "oneconn",
     o3 = True,
     deps = [
+        "//crates/connection",
+        "//crates/lifecycle",
         "//crates/request",
+        "//crates/request_line",
+        "//crates/router",
         "@rattle//library/std",
     ],
 )

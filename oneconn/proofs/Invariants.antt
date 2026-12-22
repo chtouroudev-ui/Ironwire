@@ -19,5 +19,5 @@ shift = record {
 -- `buf[..filled]` holds what was read and not answered.
 abbrev pub serve {𝓁} : serve-given {𝓁, _}
 serve = record {
-  loop-buf = λ now. Allowed now.io.now × (now.filled ≤ length now.buf) × (length now.buf ≡ 65536);
+  loop-todo = λ now. Allowed now.io.now × (now.filled ≤ length now.buf) × (length now.buf ≡ 65536);
 }
