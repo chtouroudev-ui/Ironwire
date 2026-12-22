@@ -2,10 +2,10 @@
 //! checked. The answers are read with httparse, not with Ironwire's parser.
 //!
 //! Usage:
-//!   load ADDRESS normal CONNECTIONS REQUESTS  keep-alive clients that send
+//!   load_web ADDRESS normal CONNECTIONS REQUESTS  keep-alive clients that send
 //!                                 groups of 1 to 16 requests, some of them cut
 //!                                 in two writes
-//!   load ADDRESS abuse CONNECTIONS ROUNDS     one connection per round: requests
+//!   load_web ADDRESS abuse CONNECTIONS ROUNDS     one connection per round: requests
 //!                                 that are invalid, ambiguous, too long, cut, or
 //!                                 sent byte by byte, and clients that hang up
 //! It exits with status 1 if any answer was wrong or missing.
@@ -310,7 +310,7 @@ async fn abuse(address: &str, seed: u64, rounds: usize) -> io::Result<usize> {
 #[tokio::main]
 async fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
-    let [address, mode, connections, count] = &words[..] else { panic!("load ADDRESS MODE CONNECTIONS COUNT") };
+    let [address, mode, connections, count] = &words[..] else { panic!("load_web ADDRESS MODE CONNECTIONS COUNT") };
     let (connections, count): (usize, usize) = (connections.parse().unwrap(), count.parse().unwrap());
     let is_abuse = mode == "abuse";
     assert!(is_abuse || mode == "normal", "no such mode: {mode}");

@@ -518,7 +518,7 @@ kernel and Tokio's scheduling.
 ### Caveats
 
 - The clients run on the same machine and take a good part of its processor.
-- The machine runs other services and other people's jobs. We waited until it
+- The machine runs other services and other jobs. We waited until it
   was idle for a minute, but could not reserve it. The load average in the raw
   output is still that of our own load test.
 - The log was off, for both. With it on, a line per request costs more.

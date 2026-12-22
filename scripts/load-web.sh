@@ -40,20 +40,20 @@ memory() {
   memory
   for pass in $(seq "$passes"); do
     echo "pass $pass"
-    "$examples/load" "$address" normal "$connections" "$requests"
+    "$examples/load_web" "$address" normal "$connections" "$requests"
     memory
-    "$examples/load" "$address" abuse "$connections" 1000
+    "$examples/load_web" "$address" abuse "$connections" 1000
     memory
-    "$examples/load" "$address" abuse "$connections" 1000 &
+    "$examples/load_web" "$address" abuse "$connections" 1000 &
     abuse=$!
-    "$examples/load" "$address" normal "$connections" "$requests"
+    "$examples/load_web" "$address" normal "$connections" "$requests"
     wait "$abuse"
     memory
   done
   sleep 2
   memory
   # Stop it while clients wait for their next request.
-  "$examples/load" "$address" normal "$connections" 1000000 > /dev/null 2>&1 &
+  "$examples/load_web" "$address" normal "$connections" 1000000 > /dev/null 2>&1 &
   sleep 1
   start=$(date +%s%N)
   kill -TERM "$pid"
