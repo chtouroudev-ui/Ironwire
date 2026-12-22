@@ -1,0 +1,19 @@
+date: 2026-12-22T01:27:13Z
+cpu: 12th Gen Intel(R) Core(TM) i5-12400F
+kernel: 7.0.0-48-generic
+64 clients: 928000 answers right, 0 clients with a wrong one, 36.3 s, 25539 per second
+sold 32000 of 32000, 0 left; 32001 items without stock
+server: VmHWM:    18168 kB, VmRSS:    17784 kB
+all is right
+64 clients: 928000 answers right, 0 clients with a wrong one, 37.3 s, 24857 per second
+sold 32000 of 32000, 0 left; 32001 items without stock
+server: VmHWM:    17420 kB, VmRSS:    17420 kB
+all is right
+64 clients: 928000 answers right, 0 clients with a wrong one, 37.9 s, 24494 per second
+sold 32000 of 32000, 0 left; 32001 items without stock
+server: VmHWM:    18048 kB, VmRSS:    17800 kB
+all is right
+256 clients: 928000 answers right, 0 clients with a wrong one, 39.4 s, 23559 per second
+sold 32000 of 32000, 0 left; 32001 items without stock
+server: VmHWM:    28516 kB, VmRSS:    27168 kB
+all is right

@@ -555,6 +555,29 @@ kernel and Tokio's scheduling.
   output is still that of our own load test.
 - The log was off, for both. With it on, a line per request costs more.
 
+## 2026-12-22, `ironwire-data`: the sample application under load
+
+`framework/examples/crud` (SeaORM, 10 connections) on PostgreSQL 17.6 in a
+container on the same machine. Each client of `load_crud`
+(`scripts/test-data.sh`) creates items, reads, changes and deletes them, moves
+stock in transactions, and sends duplicates and invalid bodies; all sell from
+one shared item, of which there is half of what they ask for. The generator
+compares every answer with what it must be, and at the end reads the whole
+table. Raw output in [`benchmarks/2026-12-22-data/`](benchmarks/2026-12-22-data/).
+
+| Clients | Requests | Wrong | Requests/s | Memory at most |
+|---|---|---|---|---|
+| 64, three runs | 2,784,000 | 0 | 24,494 to 25,539 | 18 MB |
+| 256 | 928,000 | 0 | 23,559 | 28 MB |
+| 64, each commit on the disk | 46,400 | 0 | 761 | 15 MB |
+
+Exactly the stock was sold in every run. In all but the last,
+PostgreSQL does not wait for the disk at a commit (`synchronous_commit=off`):
+the disk of this machine confirms some 85 writes per second (`pg_test_fsync`),
+which is then all that one measures. About half of the requests write, and
+the sales wait for each other, so these numbers say nothing about other
+frameworks; the table below is there for that.
+
 ## The same CRUD service in Node, Python, Go and Spring
 
 One small service over PostgreSQL ([`bench/crud/SPEC.md`](../bench/crud/SPEC.md):
