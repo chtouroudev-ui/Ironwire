@@ -18,6 +18,7 @@ import argparse
 import contextlib
 import datetime
 import glob
+import hashlib
 import json
 import os
 import platform
@@ -43,6 +44,7 @@ APPS = {
     "python": ["python/.venv/bin/python", "python/app.py"],
     "go": ["go/crud"],
     "spring": ["java", "-Xmx512m", "-jar", "spring/target/crud-1.jar"],
+    "ironwire": ["ironwire/bench-crud"],
 }
 
 # Only these variables reach the applications: this machine's own Java or
@@ -255,10 +257,17 @@ def version(*command):
     return (done.stdout or done.stderr).splitlines()[0]
 
 
-def machine(options):
+def sha256(path):
+    with open(f"{HERE}/{path}", "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def machine(options, apps):
     with open("/proc/cpuinfo") as f:
         cpu = next(line.split(":")[1].strip() for line in f if line.startswith("model name"))
-    return {
+    # Ironwire is built on another machine, so say which files were measured.
+    built = {name: sha256(f"ironwire/{name}") for name in ("bench-crud", "libironwire_core.so")}
+    return ({"ironwire": built} if "ironwire" in apps else {}) | {
         "date": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "commit": version("git", "describe", "--always", "--dirty"),
         "cpu": cpu, "cores": os.cpu_count(), "kernel": platform.release(),
@@ -333,7 +342,7 @@ def main():
             sys.exit("an implementation is wrong; nothing measured")
         if options.mode == "check":
             return
-        info = machine(options)
+        info = machine(options, apps)
         out = options.out or f"{HERE}/../../docs/benchmarks/{info['date'][:10]}-crud"
         os.makedirs(out)
         with open(f"{out}/machine.json", "w") as f:
