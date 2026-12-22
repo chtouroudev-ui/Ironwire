@@ -59,6 +59,7 @@ ironwire/
 ├── ffi/                     # the crates as a shared library, UNPROVEN glue
 ├── framework/               # Rust that calls that library, UNPROVEN
 │   ├── examples/            # a sample application, and the service of bench/crud
+│   ├── ironwire-client/     # HTTP calls to other services: retries, circuit breaker
 │   ├── ironwire-core/       # the safe wrapper, its tests and load test
 │   ├── ironwire-data/       # PostgreSQL: pool, repositories, transactions, migrations
 │   ├── ironwire-security/   # sign-in: access tokens, OpenID Connect, roles, CORS

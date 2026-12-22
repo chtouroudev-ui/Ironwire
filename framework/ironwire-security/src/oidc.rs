@@ -5,9 +5,9 @@ use crate::fetch::{FetchError, Http, check_url};
 use crate::jwks::{KeyCache, KeySet, Keys};
 use crate::jwt::Algorithm;
 use crate::session::{Login, SessionStore, Sessions};
-use crate::settings::{invalid, list, optional, required};
 use crate::user::{AuthUser, roles_in};
 use http::{HeaderMap, HeaderValue, StatusCode, header};
+use ironwire_web::settings::{invalid, list, optional, required};
 use ironwire_web::{AppError, Method, Query, Response, Router, get, post};
 use openidconnect::core::{
     CoreAuthDisplay, CoreAuthPrompt, CoreAuthenticationFlow, CoreErrorResponseType, CoreGenderClaim, CoreJsonWebKey,

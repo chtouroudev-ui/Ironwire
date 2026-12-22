@@ -19,9 +19,9 @@ networking library. Everything before that works on in-memory buffers.
 | 6 | Optimisation and concurrency | Multiple threads, SIMD in the parsers, latency measurements. Public write-up of the three research questions. | Done: `epoll` mode, SIMD in headers and router, route index, `docs/findings.md` |
 | 7 | Responses and the handler API | Proven response encoding, the `Connection` field, an API to write handlers, the server on the route index. | Done: `crates/response`, `crates/connection`, `crates/ironwire`; the demo app is `server/src/app.rt` |
 | 8 | JSON | Proven JSON document validator, with limits. | Done: `valid` proven total and equal to its spec (`crates/json`). A proven reader and writer are paused |
-| 9 | A sturdy server | Proven connection state machine; for the framework, a Tokio server in Rust on the proven core, with config, logs and graceful shutdown. | Rattle server done (`v0.9.0`): load and abuse tests pass with 0 wrong answers. Rust server: framework step 2 |
-| 10 | Database | PostgreSQL from Rust: SQLx and SeaORM, connection pool, repositories, migrations. | A CRUD app passes its tests against a real PostgreSQL, and under load |
-| 11 | Authentication | Password hashing, sessions and signed tokens, from maintained Rust crates; cookies, rate limits. | Sign-up, sign-in and protected routes in the sample app |
+| 9 | A sturdy server | Proven connection state machine; for the framework, a Tokio server in Rust on the proven core, with config, logs and graceful shutdown. | Rattle server done (`v0.9.0`): load and abuse tests pass with 0 wrong answers. Rust server: done (framework step 2) |
+| 10 | Database | PostgreSQL from Rust: SQLx and SeaORM, connection pool, repositories, migrations. | Done (framework step 3): a CRUD app passes its tests against a real PostgreSQL, and under load |
+| 11 | Authentication | Signed tokens, sign-in at an OpenID Connect provider, sessions and roles, from maintained Rust crates. | Done (framework step 4): tests against a fake provider. No outside security review |
 | 12 | Deployment and the rest | HTTPS through a reverse proxy, CORS, static files, metrics, packaging; what a microservice needs. | The sample app runs behind HTTPS from one documented setup |
 
 ## Milestone 1: HTTP request-line parser (done, `v0.1.0`)
@@ -235,7 +235,15 @@ Steps of the Rust part, each with its own gate:
    Gate: a load test with abusive clients and 0 wrong answers.
 3. `framework/ironwire-data`: PostgreSQL. Gate: a CRUD app passes its tests
    against a real database, and under load.
-4. After that: sign-in (phase 11) and microservices (phase 12).
+4. `framework/ironwire-security`: sign-in (phase 11). Gate: every forged,
+   expired or replayed token is refused, and none is in the log. Done, with
+   no outside security review.
+5. Microservices (phase 12). `framework/ironwire-client`, HTTP calls to other
+   services: done. Then traces, metrics and messages, with a sample of two
+   services. Gate: to kill a service or the message server in the middle of
+   work loses no accepted event and applies none twice.
+6. A starter template, a getting-started guide and a container image. Gate:
+   the guide, followed as written, gives a running and tested service.
 
 `server/`, the experimental server in Rattle, stays as the comparison.
 
@@ -309,11 +317,14 @@ which Rattle does not have.
 In Rust, with maintained and reviewed crates; writing cryptography in Rattle,
 the earlier plan, is dropped.
 
-- **Passwords** stored as salted, slow hashes only (Argon2id); comparisons in
-  constant time.
-- **Sessions** in the database, sent as cookies (`HttpOnly`, `Secure`,
-  `SameSite`); **signed tokens** for APIs; CSRF protection for forms; rate
-  limits on sign-in.
+- **Signed tokens** for APIs: done (`framework/ironwire-security`): JWT with a
+  fixed list of algorithms, and the keys of the issuer, which can rotate.
+- **Sign-in in a browser:** done, at an OpenID Connect provider, with sessions
+  on the server, cookies (`HttpOnly`, `Secure`, `SameSite`) and a check of the
+  origin of requests that change something. Sessions are in memory, or in a
+  store of the application.
+- **Passwords**, and rate limits on sign-in: left to the provider, which has to
+  do both anyway. Not planned here.
 
 ### Phase 12: deployment and the rest
 
@@ -325,9 +336,10 @@ the earlier plan, is dropped.
   proxy (Caddy or nginx) in front, which terminates TLS and forwards to
   the server on loopback. Writing TLS in Rattle is out of scope.
 - **Microservices:** what a service needs to work with others: an HTTP
-  client with time limits and retries, request IDs passed on from call to
-  call, health and readiness for an orchestrator, and settings from the
-  environment.
+  client with time limits, retries and a circuit breaker, and request IDs
+  passed on from call to call (done, `framework/ironwire-client`), health and
+  readiness for an orchestrator, and settings from the environment (done,
+  `framework/ironwire-web`). Traces, metrics and messages come next.
 - **Static files:** done (`crates/paths`, `static_dir`): paths proven to
   hold no `.` or `..` segment, no hidden file, plain bytes only.
 - **CORS:** done (`cors_origin`): one allowed origin or `*`, preflight

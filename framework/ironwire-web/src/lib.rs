@@ -37,6 +37,7 @@ mod params;
 mod response;
 mod router;
 mod server;
+pub mod settings;
 mod validate;
 
 pub use body::Body;

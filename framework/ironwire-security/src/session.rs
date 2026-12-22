@@ -1,10 +1,10 @@
 //! Sessions of signed-in users. The browser only has a random ID, in a cookie;
 //! the rest stays here, so a sign-out really ends it.
 
-use crate::settings::invalid;
 use crate::user::AuthUser;
 use cookie::{Cookie, SameSite};
 use http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use ironwire_web::settings::invalid;
 use ironwire_web::{AppError, BoxError};
 use openidconnect::CsrfToken;
 use reqwest::Url;

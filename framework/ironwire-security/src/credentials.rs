@@ -2,9 +2,9 @@
 //! client credentials grant of OAuth 2.0.
 
 use crate::fetch::{Http, check_url};
-use crate::settings::{invalid, list, optional, required};
 use http::{HeaderValue, StatusCode};
 use ironwire_web::AppError;
+use ironwire_web::settings::{invalid, list, optional, required};
 use oauth2::basic::BasicClient;
 use oauth2::{ClientId, ClientSecret, EndpointNotSet, EndpointSet, RequestTokenError, Scope, TokenResponse, TokenUrl};
 use std::fmt;

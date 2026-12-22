@@ -33,7 +33,6 @@ mod jwks;
 mod jwt;
 mod oidc;
 mod session;
-mod settings;
 mod user;
 
 pub use cors::Cors;

@@ -1,7 +1,7 @@
 //! Which pages of other sites may read the answers.
 
-use crate::settings::{invalid, list};
 use http::{HeaderName, HeaderValue, Method, header};
+use ironwire_web::settings::{invalid, list};
 use reqwest::Url;
 use std::io;
 use std::time::Duration;
