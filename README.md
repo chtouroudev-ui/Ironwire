@@ -51,8 +51,10 @@ end.
 headers, and is proven to accept a length or `chunked` only when the request
 has exactly one framing field: requests that could be read two ways, the
 basis of request smuggling, are always rejected. Chunked bodies are read by
-proven code too, and `parse_request` reads a whole request, head and body,
-and says where the next one starts.
+proven code too, chunk extensions included: they are skipped as RFC 9112
+asks, but only as visible bytes up to CRLF, so a bare CR or LF hidden in
+one (a known smuggling trick) is refused. `parse_request` reads a whole
+request, head and body, and says where the next one starts.
 
 This table is the heart of the project. It is updated with every module,
 and a row only says "proven" once `bazel build` has checked the proof.
@@ -148,7 +150,8 @@ behind a real socket. Its I/O loop is not proven and is kept apart; what
 it does to the bytes (parsing, framing, routing, parameter checks) is.
 Under local load it answers with no wrong answer and keeps answering after
 abusive clients; a mutation fuzzer and 42 conformance cases from RFC 9112
-check it too (see [docs/benchmarks.md](docs/benchmarks.md)).
+and RFC 9110 check it too. It meets every MUST of those cases; two lesser
+points are left, and documented (see [docs/benchmarks.md](docs/benchmarks.md)).
 Phase 6 (`v0.7.0`) made it fast: an `epoll` mode, SIMD in the header
 parser and the router, and a proven route index (65 ns per request); the
 three research questions are written up in [docs/findings.md](docs/findings.md).
