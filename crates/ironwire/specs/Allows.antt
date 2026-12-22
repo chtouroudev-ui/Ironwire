@@ -1,0 +1,20 @@
+-- What the functions of `ironwire` may do besides computing, proven by the
+-- build. Reading a request does no IO; building and writing a response
+-- allocates, to hold the bytes, and dropping a response frees them; none
+-- makes a system call. The tests may do anything.
+
+mod Allows {𝓁} where
+from Prim.Native.String use String
+from RattleDescriptions.Mode {𝓁} use Allowance, allocations, no_more, unrestricted
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances : List (String × Allowance)
+allowances = [
+  ("", no_more),
+  ("impl-Response", allocations),
+  ("Response::impl-Drop", allocations),
+  ("copy", allocations),
+  ("finish", allocations),
+  ("write", allocations),
+  ("tests", unrestricted),
+]

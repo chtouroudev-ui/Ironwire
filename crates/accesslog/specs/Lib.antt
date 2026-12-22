@@ -5,6 +5,8 @@
 -- no control byte, no quote that would end the field (no log injection),
 -- and it reads back to the bytes that were sent.
 
+pub mod Allows
+
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, leb, ltb, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌++◌, ◌+◌, ◌/◌, ◌%◌
 

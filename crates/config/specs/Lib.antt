@@ -13,6 +13,8 @@
 -- The machine also keeps where the key and the value start, and their
 -- lengths.
 
+pub mod Allows
+
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use Bool, List, [], cond, drop, eqb, false, leb, length, take, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌+◌
 from Rattle.config.types use Line, Setting, Step
