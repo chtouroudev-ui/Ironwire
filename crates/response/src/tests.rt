@@ -105,3 +105,61 @@ fn content_length_reads_back() {
         }
     }
 }
+
+/// What `put_*` wrote, up to `k`.
+fn written(out: &[u8], k: Option<usize>) -> &[u8] {
+    match k {
+        Some(k) => {
+            if k <= out.len() { &out[..k] } else { b"" }
+        }
+        None => b"",
+    }
+}
+
+/// `bytes` after its first three.
+fn after3(bytes: &[u8]) -> &[u8] {
+    if bytes.len() >= 3 { &bytes[3..] } else { b"" }
+}
+
+#[test]
+fn writes_into_a_fixed_buffer_what_push_appends() {
+    let mut pushed: Vec<u8> = Vec::new();
+    check(push_status(&mut pushed, 404, b"Not Found"));
+    check(push_field(&mut pushed, b"Content-Type", b"text/plain"));
+    push_content_length(&mut pushed, 1234567);
+
+    let mut out = [0u8; 128];
+    let a = put_status(&mut out, 0, 404, b"Not Found");
+    check(a.is_some());
+    let b = put_field(&mut out, a.unwrap_or(0), b"Content-Type", b"text/plain");
+    check(b.is_some());
+    let c = put_content_length(&mut out, b.unwrap_or(0), 1234567);
+    check(same(written(&out, c), &pushed));
+}
+
+#[test]
+fn writes_numbers_into_a_fixed_buffer() {
+    let numbers = [0usize, 7, 10, 99, 100, 65535, 999_999_999_999_999_999, usize::MAX];
+    for &n in &numbers {
+        let mut pushed: Vec<u8> = Vec::new();
+        push_decimal(&mut pushed, n);
+        let mut out = [0u8; 32];
+        let k = put_decimal(&mut out, 3, n);
+        check(k.is_some());
+        check(same(after3(written(&out, k)), &pushed));
+    }
+}
+
+#[test]
+fn refuses_what_does_not_fit_or_would_not_read_back() {
+    let mut out = [0u8; 16];
+    check(put_all(&mut out, 10, b"1234567").is_none());
+    check(put_all(&mut out, 9, b"1234567") == Some(16));
+    check(put_decimal(&mut out, 14, 123).is_none());
+    check(put_status(&mut out, 0, 200, b"OK").is_none());
+    let mut big = [0u8; 64];
+    check(put_status(&mut big, 0, 99, b"Low").is_none());
+    check(put_status(&mut big, 0, 200, b"O\r\nK").is_none());
+    check(put_field(&mut big, 0, b"X", b"a\r\nSet-Cookie: evil=1").is_none());
+    check(put_field(&mut big, 0, b"Bad Name", b"x").is_none());
+}

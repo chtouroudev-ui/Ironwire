@@ -1,0 +1,53 @@
+-- How writing a buffer byte by byte adds up to the bytes of the spec.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, [], cond, drop, false, length, ltb, take, true, ℕ, ◌++◌, ◌∷◌, ◌≡◌, ◌<◌, ◌≤◌, ◌+◌, ◌/◌, ◌%◌, refl
+from Rattle.response.specs use decimal_go
+from std.Path use ◌∙◌
+from native.List use get_elem?, set
+from std.Option use none, some
+
+pub app-assoc : (a b c : List ℕ) → (a ++ b) ++ c ≡ a ++ (b ++ c)
+app-assoc [] b c = refl
+app-assoc (x ∷ xs) b c = rw (app-assoc xs b c) refl
+
+-- Writing byte `j` makes the first `j + 1` bytes those before it, then it.
+pub take-set-next : (l : List ℕ) (j v : ℕ) → j < length l → take (suc j) (set l j v) ≡ take j l ++ (v ∷ [])
+take-set-next [] j v h = absurd (omega only (h))
+take-set-next (x ∷ xs) zero v h = refl
+take-set-next (x ∷ xs) (suc j) v h = rw (take-set-next xs j v (omega only (h))) refl
+
+-- One more byte read from the front.
+pub take-next : (l : List ℕ) (i v : ℕ) → get_elem? l i ≡ some v → take (suc i) l ≡ take i l ++ (v ∷ [])
+take-next [] i v h = absurd (cc h)
+take-next (x ∷ xs) zero v h = let e : x ≡ v = cc h in rw e refl
+take-next (x ∷ xs) (suc i) v h = rw (take-next xs i v h) refl
+
+pub take-all : (l : List ℕ) → take (length l) l ≡ l
+take-all [] = refl
+take-all (x ∷ xs) = rw (take-all xs) refl
+
+-- Writing byte `j` puts it in front of the bytes after it.
+pub drop-set-prev : (l : List ℕ) (j v : ℕ) → j < length l → drop j (set l j v) ≡ v ∷ drop (suc j) l
+drop-set-prev [] j v h = absurd (omega only (h))
+drop-set-prev (x ∷ xs) zero v h = refl
+drop-set-prev (x ∷ xs) (suc j) v h = drop-set-prev xs j v (omega only (h))
+
+-- The last digit of a number under 10, written in front of the others.
+pub step-small : (f m : ℕ) (l target : List ℕ) → m < 10 → f < length l
+  → decimal_go (suc f) m (drop (suc f) l) ≡ target → drop f (set l f (48 + m)) ≡ target
+step-small f m l target small fits e =
+  let lt : ltb m 10 ≡ true = grind small in
+  rw (drop-set-prev l f (48 + m) fits) (rw lt at e)
+
+-- One digit of a larger number, written in front of the others.
+pub step-big : (f m : ℕ) (l target : List ℕ) → 10 ≤ m → f < length l
+  → decimal_go (suc f) m (drop (suc f) l) ≡ target
+  → decimal_go f (m / 10) (drop f (set l f (48 + m % 10))) ≡ target
+step-big f m l target big fits e =
+  let nlt : ltb m 10 ≡ false = grind big in
+  rw (drop-set-prev l f (48 + m % 10) fits) (rw nlt at e)
+
+-- Four writes in a row.
+pub four-parts : (o h d r e : List ℕ) → (((o ++ h) ++ d) ++ r) ++ e ≡ o ++ (h ++ (d ++ (r ++ e)))
+four-parts o h d r e = app-assoc ((o ++ h) ++ d) r e ∙ app-assoc (o ++ h) d (r ++ e) ∙ app-assoc o h (d ++ (r ++ e))

@@ -31,7 +31,8 @@ no axiom of ours:
 `proofs/Guarantee.antt` states the verdict's claim word for word, so the
 build fails if `main` ever loses its mark, its IO clause or its limit.
 Planted bugs are rejected by the build: a write to descriptor 2 in
-`write_all`, and a slice one byte past the head in `closes`.
+`write_all`, a slice one byte past the head in `closes`, and a digit off by
+one in `response::put_decimal`.
 
 ## What it does
 
@@ -49,7 +50,7 @@ Requests are routed by `router::dispatch` on this table:
 |---|---|
 | `GET /` | `200`, a line of text |
 | `GET /health` | `200`, `ok` |
-| `GET /users/:id` | `200` if `:id` is a number (`router::param`, `parse_number`), else `400` |
+| `GET /users/:id` | `200` and `{"id":N}` if `:id` is a number (`router::param`, `parse_number`), else `400` |
 | another path | `404` |
 | a known path, another method | `405` |
 | bytes that can be no request | `400`, then it closes |
@@ -57,11 +58,19 @@ Requests are routed by `router::dispatch` on this table:
 | the end of the input | it exits, status 0 |
 | a failed read or write | it exits, status 1 |
 
-The answers are written in the source as constants, two of each (one with
-`Connection: close`), because it allocates nothing: an answer with a body
-that changes, written by the proven `response` crate, needs either the heap
-(whose system calls the limit would then have to allow) or a writer into a
-fixed buffer. That is the next step.
+It allocates nothing. Most answers are constants in the source, two of each
+(one with `Connection: close`). The answer to `GET /users/:id` changes with
+the id: its body, the status line, the fields and the `Content-Length` are
+written into buffers on the stack (64 and 256 bytes) by the fixed-buffer
+writers of the `response` crate (`put_all`, `put_decimal`, `put_status`,
+`put_field`, `put_content_length`). Each is proven to write exactly the
+bytes of the same spec as its `Vec` twin (`take k out ≡ take at out ++
+specs.encode_status code reason`, and so on), and to give `None`, not a
+panic, when the bytes do not fit. A `usize` id has at most 20 digits, so the
+answer always fits; if it did not, the program would send a fixed `500` and
+close. `put_decimal` was the one proof that needed new lemmas
+(`crates/response/proofs/Fixed.antt`): what writing one byte with `set` does
+to `take` and `drop` of the buffer.
 
 ## What is not covered
 
@@ -76,10 +85,10 @@ fixed buffer. That is the next step.
 - **How many copies run.** One process per connection; systemd's
   `MaxConnections=` on the socket bounds them.
 - **The called crates' own limit.** To be called from `main`, `request`,
-  `request_line`, `headers`, `body`, `connection`, `router` and `lifecycle`
-  each state in `specs/Allows.antt` that their functions do no IO at all
-  (`no_more`; only `router::compile` may allocate, and `oneconn` does not
-  call it), and the build proves it.
+  `request_line`, `headers`, `body`, `connection`, `router`, `lifecycle` and
+  `response` each state in `specs/Allows.antt` that their functions do no IO at all
+  (`no_more`; only `router::compile` and `response`'s `push_` functions may
+  allocate, and `oneconn` calls neither), and the build proves it.
 - **The `Host` field.** Unlike `server/`, it does not check that an
   HTTP/1.1 request has exactly one `Host` field.
 

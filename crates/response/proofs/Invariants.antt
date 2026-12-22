@@ -1,9 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.response.crate.given use all_tchar-given, all_value-given, ends_vchar-given, push_all-given, push_decimal-given
+from Rattle.response.crate.given use all_tchar-given, all_value-given, ends_vchar-given, push_all-given, push_decimal-given, put_all-given, put_decimal-given
 use Rattle.response.specs as specs
-from RattleGenerated.Prelude use cond, true, ℕ, ◌++◌, ◌≡◌
+from RattleGenerated.Prelude use cond, drop, length, take, true, ℕ, ◌++◌, ◌≡◌, ◌+◌, ◌-◌, ◌≤◌
 
 -- Every byte read so far was a tchar.
 abbrev pub all_tchar {𝓁} : all_tchar-given {𝓁, _}
@@ -33,4 +33,27 @@ push_all = record {
 abbrev pub push_decimal {𝓁} : push_decimal-given {𝓁, _}
 push_decimal = record {
   loop-more = λ now. cond now.more (specs.decimal_go now.fuel now.m now.digits) now.digits ≡ specs.decimal now.n;
+}
+
+-- The first `i` bytes are written after `at`, and all of them fit.
+abbrev pub put_all {𝓁} : put_all-given {𝓁, _}
+put_all = record {
+  loop-i = λ now.
+    (take (now.at + now.i) now.out.old ≡ take now.at now.args.out.old ++ take now.i now.bytes.now)
+    × (now.i ≤ length now.bytes.now)
+    × (now.at + length now.bytes.now ≤ length now.out.old);
+  loop-i-measure = λ now. length now.bytes - now.i;
+}
+
+-- The digits still to come, put in front of those written (`digits[fuel..]`),
+-- give the whole number.
+abbrev pub put_decimal {𝓁} : put_decimal-given {𝓁, _}
+put_decimal = record {
+  loop-more =
+    λ now.
+      (cond now.more (specs.decimal_go now.fuel now.m (drop now.fuel now.digits)) (drop now.fuel now.digits)
+        ≡ specs.decimal now.n)
+      × (length now.digits ≡ 20)
+      × (now.fuel ≤ 20);
+  loop-more-measure = λ now. now.fuel;
 }

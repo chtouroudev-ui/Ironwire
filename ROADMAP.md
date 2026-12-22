@@ -385,7 +385,8 @@ packages with an HTTPS server written in Rattle. Only ideas are taken: its
 code is under the PolyForm Small Business licence, so none of it may be
 copied into this repository.
 
-1. **A server program with a proof of its own** (in progress). `server/` is built with
+1. **A server program with a proof of its own** (done for one connection,
+   except time limits). `server/` is built with
    `proved = False`. Try a separate program that serves one connection on
    file descriptors 0 and 1 (a systemd socket with `Accept=yes`) and exits:
    no `accept`, no threads. It would use the raw calls of `std::os::linux`,
@@ -398,6 +399,22 @@ copied into this repository.
      with one connection per request.
    - Stop if the first step cannot be proven, and write down why.
      `server/` stays as it is either way.
+   - Result: [`oneconn/`](oneconn/README.md). Reads and writes with a fixed
+     answer (PR 85); then `parse_request`, `lifecycle` and `dispatch`
+     (PR 86); then answers with a body that changes, written with no heap by
+     `response`'s fixed-buffer writers, proven to give the same bytes as the
+     `Vec` ones. Every step is checked by `bazel build` with no admit and no
+     added axiom. Speed: as fast as the threads mode with keep-alive, much
+     slower with one connection per request (one process each); see
+     `docs/benchmarks.md`.
+   - Learned: Rattle's limit can name the descriptor of a write but not of a
+     read, so "reads only of descriptor 0" rests on an IO clause, checked of
+     the code only; `std::io::read` has no limit, so `oneconn` calls
+     `std::os::linux::read`; each called crate needs a `specs/Allows.antt`
+     saying its functions do no IO; and Rattle's list library had no lemma
+     about `set` and `take`, so the writers into a buffer came with their own.
+   - Left: time limits (it makes no timer call; systemd's `RuntimeMaxSec=`
+     stands in), and a limit that names the descriptor of a read.
 2. **A guarantee card for each crate:** what is proven, the axioms, the
    system calls and the toolchain, on one short page.
    - Gate: the cards are generated from the build's verdicts, not written by

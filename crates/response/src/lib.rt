@@ -144,3 +144,135 @@ pub fn push_content_length(out: &mut Vec<u8>, n: usize)
     out.push(b'\r');
     out.push(b'\n');
 }
+
+// Writing into a fixed buffer, for a program that allocates nothing. Each
+// function writes at `at` and gives the position after what it wrote, or
+// `None` if it does not fit. What it wrote, the bytes from the start of
+// the buffer up to that position, is what the matching `push_` function
+// would have appended, so the theorems about those bytes hold for both.
+
+/// Writes `bytes` into `out` at `at`, if they fit.
+#[total]
+pub fn put_all(out: &mut [u8], at: usize, bytes: &[u8]) -> Option<usize>
+    requires { at ≤ length out.old }
+    ensures written {
+        (k : ℕ) → result ≡ Some k
+        → (k ≡ at + length bytes.now) × (k ≤ length out.old) × (take k out.new ≡ take at out.old ++ bytes.now)
+    }
+{
+    if bytes.len() > out.len() - at {
+        return None;
+    }
+    let mut i = 0;
+    while i < bytes.len() {
+        out[at + i] = bytes[i];
+        i += 1;
+    }
+    Some(at + bytes.len())
+}
+
+/// Writes `n` in decimal into `out` at `at`, if it fits.
+#[total]
+pub fn put_decimal(out: &mut [u8], at: usize, n: usize) -> Option<usize>
+    requires { at ≤ length out.old }
+    ensures written {
+        (k : ℕ) → result ≡ Some k
+        → (k ≤ length out.old) × (take k out.new ≡ take at out.old ++ specs.decimal n)
+    }
+{
+    // The digits go in from the end: `digits[fuel..]` are those written.
+    let mut digits = [0u8; 20];
+    let mut m = n;
+    let mut fuel: usize = 20;
+    let mut more = true;
+    while more && fuel > 0 {
+        if m < 10 {
+            digits[fuel - 1] = b'0' + m as u8;
+            more = false;
+        } else {
+            digits[fuel - 1] = b'0' + (m % 10) as u8;
+            m = m / 10;
+        }
+        fuel -= 1;
+    }
+    put_all(out, at, digits.split_at(fuel).1)
+}
+
+/// Writes the field line `Content-Length: <n>` and its CRLF into `out` at
+/// `at`, if it fits.
+#[total]
+pub fn put_content_length(out: &mut [u8], at: usize, n: usize) -> Option<usize>
+    requires { at ≤ length out.old }
+    ensures written {
+        (k : ℕ) → result ≡ Some k → (k ≤ length out.old) × (take k out.new ≡ take at out.old ++ specs.encode_length n)
+    }
+{
+    let a = match put_all(out, at, b"Content-Length: ") {
+        Some(a) => a,
+        None => return None,
+    };
+    let b = match put_decimal(out, a, n) {
+        Some(b) => b,
+        None => return None,
+    };
+    put_all(out, b, b"\r\n")
+}
+
+/// Writes the field line `name: value` and its CRLF into `out` at `at`,
+/// if `field_ok` allows it and it fits.
+#[total]
+pub fn put_field(out: &mut [u8], at: usize, name: &[u8], value: &[u8]) -> Option<usize>
+    requires { at ≤ length out.old }
+    ensures written {
+        (k : ℕ) → result ≡ Some k
+        → (specs.field_ok name.now value.now ≡ true) × (k ≤ length out.old)
+          × (take k out.new ≡ take at out.old ++ specs.encode_field name.now value.now)
+    }
+{
+    if !field_ok(name, value) {
+        return None;
+    }
+    let a = match put_all(out, at, name) {
+        Some(a) => a,
+        None => return None,
+    };
+    let b = match put_all(out, a, b": ") {
+        Some(b) => b,
+        None => return None,
+    };
+    let c = match put_all(out, b, value) {
+        Some(c) => c,
+        None => return None,
+    };
+    put_all(out, c, b"\r\n")
+}
+
+/// Writes the status line `HTTP/1.1 <code> <reason>` and its CRLF into
+/// `out` at `at`, if `push_status` would write it and it fits.
+#[total]
+pub fn put_status(out: &mut [u8], at: usize, code: u16, reason: &[u8]) -> Option<usize>
+    requires { at ≤ length out.old }
+    ensures written {
+        (k : ℕ) → result ≡ Some k
+        → (specs.status_ok code reason.now ≡ true) × (k ≤ length out.old)
+          × (take k out.new ≡ take at out.old ++ specs.encode_status code reason.now)
+    }
+{
+    if !(code >= 100 && code <= 599 && all_value(reason)) {
+        return None;
+    }
+    let a = match put_all(out, at, b"HTTP/1.1 ") {
+        Some(a) => a,
+        None => return None,
+    };
+    let digits = [b'0' + (code / 100) as u8, b'0' + (code / 10 % 10) as u8, b'0' + (code % 10) as u8, b' '];
+    let b = match put_all(out, a, &digits) {
+        Some(b) => b,
+        None => return None,
+    };
+    let c = match put_all(out, b, reason) {
+        Some(c) => c,
+        None => return None,
+    };
+    put_all(out, c, b"\r\n")
+}
