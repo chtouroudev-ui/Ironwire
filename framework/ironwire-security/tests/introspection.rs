@@ -211,6 +211,33 @@ async fn made_up_tokens_leave_places_for_others() {
     flood.iter().for_each(|it| it.abort());
 }
 
+/// Behind a proxy nobody has an address, and those who wait for the same answer wait
+/// no longer than anybody else.
+#[tokio::test]
+async fn nobody_waits_for_long() {
+    let provider = Provider::start().await;
+    know(&provider, "good", good(&provider));
+    let client = Arc::new(client(IntrospectionConfig { per_address: 0, ..config(&provider) }));
+    provider.change(|it| it.token_delay = Duration::from_secs(8));
+    let flood: Vec<_> = (0..64)
+        .map(|number| {
+            let client = client.clone();
+            tokio::spawn(async move { send(&client, "/me", &format!("made-up-{number}")).await.status() })
+        })
+        .collect();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let start = std::time::Instant::now();
+    let good = [(); 4].map(|_| {
+        let client = client.clone();
+        tokio::spawn(async move { send(&client, "/me", "good").await.status() })
+    });
+    for one in good {
+        assert_eq!(one.await.unwrap(), 503);
+    }
+    assert!((4900..6000).contains(&start.elapsed().as_millis()), "{:?}", start.elapsed());
+    flood.iter().for_each(|it| it.abort());
+}
+
 #[tokio::test]
 async fn no_answer_is_no_verdict() {
     let provider = Provider::start().await;

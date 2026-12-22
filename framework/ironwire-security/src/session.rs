@@ -78,7 +78,7 @@ pub struct NewSession {
     pub key: String,
     /// A hash of the issuer and the subject, the same for all sessions of a user.
     pub user: String,
-    /// A hash of the issuer and of its session, if it said which.
+    /// A hash of the issuer and of its session; of the user, if it did not say which.
     pub provider_session: Option<String>,
     /// The user: what `AuthUser` has, and the tokens of the provider, encrypted, if
     /// they are kept. As JSON.
@@ -279,6 +279,14 @@ impl UserTokens {
 /// than a request to the provider can take, and no longer, since an instance that
 /// is killed does not give it back.
 const RENEWING: Duration = Duration::from_secs(30);
+/// How long to wait before each new try to keep new tokens, and for all of them.
+const KEEPING: [Duration; 4] = [
+    Duration::from_millis(100),
+    Duration::from_millis(400),
+    Duration::from_millis(1000),
+    Duration::from_millis(2000),
+];
+const KEEPING_TIME: Duration = Duration::from_secs(10);
 
 
 /// The sessions of an application. `Oidc::sessions` has them.
@@ -423,7 +431,10 @@ impl Sessions {
         let session = NewSession {
             key: key_of_it.clone(),
             user: user_key(user.issuer(), user.subject()),
-            provider_session: provider_session.map(|it| pair_key("provider", user.issuer(), it)),
+            provider_session: Some(match provider_session {
+                Some(it) => pair_key("provider", user.issuer(), it),
+                None => pair_key("nameless", user.issuer(), user.subject()),
+            }),
             value: serde_json::to_string(record)?,
             lifetime: self.0.lifetime,
             idle: self.0.idle,
@@ -471,11 +482,13 @@ impl Sessions {
     }
 
     /// As `end_all`, but once for each token that says so: it could come again
-    /// after the user has signed in again.
-    pub(crate) async fn end_all_once(
+    /// after the user has signed in again. If only one session of the provider ends,
+    /// this ends those of which it did not say to which of its own they belong.
+    pub(crate) async fn end_user_once(
         &self,
         issuer: &str,
         subject: &str,
+        only_nameless: bool,
         token: &str,
         left: Duration,
     ) -> Result<u64, AppError> {
@@ -483,7 +496,8 @@ impl Sessions {
         if !self.0.store.use_once(note.clone(), left).await.map_err(failed)? {
             return Ok(0);
         }
-        let ended = self.end_all(issuer, subject).await;
+        let kind = if only_nameless { "nameless" } else { "user" };
+        let ended = self.0.store.remove_all(&pair_key(kind, issuer, subject)).await.map_err(failed);
         if ended.is_err() {
             // The provider can try again.
             let _ = self.0.store.remove(&note).await;
@@ -532,7 +546,8 @@ impl Sessions {
         }
     }
 
-    /// Keeps the new tokens. False if the session has ended meanwhile.
+    /// Keeps the new tokens. False if the session has ended meanwhile. If the store
+    /// fails, it tries again for a moment: the old ones may be worth nothing.
     pub(crate) async fn renew(
         &self,
         session: &str,
@@ -540,7 +555,19 @@ impl Sessions {
         tokens: &UserTokens,
     ) -> Result<bool, AppError> {
         record.tokens = Some(self.seal_tokens(session, tokens)?);
-        self.0.store.replace(session, serde_json::to_string(record)?).await.map_err(failed)
+        let value = serde_json::to_string(record)?;
+        let keep = async {
+            for pause in KEEPING {
+                match self.0.store.replace(session, value.clone()).await {
+                    Ok(is_there) => return Ok(is_there),
+                    Err(error) => tracing::warn!(error = %error, "the new tokens of a session are not kept yet"),
+                }
+                tokio::time::sleep(pause).await;
+            }
+            self.0.store.replace(session, value.clone()).await.map_err(failed)
+        };
+        let late = |_| failed("the store took too long to keep the new tokens of a session".into());
+        tokio::time::timeout(KEEPING_TIME, keep).await.map_err(late)?
     }
 
     pub(crate) async fn end_session(&self, session: &str) -> Result<(), AppError> {

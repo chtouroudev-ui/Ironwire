@@ -12,11 +12,14 @@ const LEEWAY: Duration = Duration::from_secs(60);
 
 /// Who has signed out.
 #[derive(Debug, PartialEq)]
-pub(crate) enum SignedOut {
-    /// One session at the provider (`sid`).
-    Session(String),
-    /// Everywhere (`sub`). The token has this ID, and is good for this long.
-    User { subject: String, token: String, left: Duration },
+pub(crate) struct SignedOut {
+    /// From this session at the provider (`sid`); everywhere if there is none.
+    pub session: Option<String>,
+    /// Who (`sub`). At least one of the two is there.
+    pub subject: Option<String>,
+    /// The ID of the token, which is good for this long.
+    pub token: String,
+    pub left: Duration,
 }
 
 /// Checks a logout token, and says whom it is about.
@@ -50,11 +53,11 @@ fn who(claims: &Map<String, Value>, now: u64) -> Result<SignedOut, JwtError> {
     };
     let token = text("jti")?.ok_or(JwtError::Claim("jti"))?;
     let (session, subject) = (text("sid")?, text("sub")?);
-    if let Some(session) = session {
-        return Ok(SignedOut::Session(session));
+    if session.is_none() && subject.is_none() {
+        return Err(JwtError::Claim("sub"));
     }
     let left = time("exp").unwrap_or(now).saturating_sub(now).saturating_add(LEEWAY.as_secs());
     // Not longer than any clock can count.
     let left = Duration::from_secs(left.min(10 * 365 * 24 * 3600));
-    Ok(SignedOut::User { subject: subject.ok_or(JwtError::Claim("sub"))?, token, left })
+    Ok(SignedOut { session, subject, token, left })
 }

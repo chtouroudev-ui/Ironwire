@@ -12,7 +12,7 @@ use std::time::Duration;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// How long one waits for its turn.
-const PATIENCE: Duration = Duration::from_secs(5);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(5);
 
 /// The setting of how many places one address has, 0 for no limit. Behind a
 /// proxy, where `MAX_CONNECTIONS_PER_ADDRESS` is 0, no client has an address of
@@ -45,16 +45,25 @@ impl<K> Default for Shares<K> {
 impl<K: Hash + Eq + Clone> Shares<K> {
     /// Waits for one of the `limit` places of a key.
     pub async fn enter(self: &Arc<Shares<K>>, key: K, limit: usize) -> Share<K> {
-        let places = {
-            let mut all = self.0.lock().unwrap_or_else(|it| it.into_inner());
-            let (places, count) = all.entry(key.clone()).or_insert_with(|| (Arc::new(Semaphore::new(limit)), 0));
-            *count += 1;
-            places.clone()
-        };
         // Before it waits, so that one who gives up is no longer counted.
-        let mut share = Share { shares: self.clone(), key, place: None };
+        let (mut share, places) = self.count(key, limit);
         share.place = places.acquire_owned().await.ok();
         share
+    }
+
+    /// One of them, if nobody has to wait for it.
+    pub fn try_enter(self: &Arc<Shares<K>>, key: K, limit: usize) -> Option<Share<K>> {
+        let (mut share, places) = self.count(key, limit);
+        share.place = Some(places.try_acquire_owned().ok()?);
+        Some(share)
+    }
+
+    /// Without a place yet, but with the places to take one of.
+    fn count(self: &Arc<Shares<K>>, key: K, limit: usize) -> (Share<K>, Arc<Semaphore>) {
+        let mut all = self.0.lock().unwrap_or_else(|it| it.into_inner());
+        let (places, count) = all.entry(key.clone()).or_insert_with(|| (Arc::new(Semaphore::new(limit)), 0));
+        *count += 1;
+        (Share { shares: self.clone(), key, place: None }, places.clone())
     }
 }
 
@@ -118,6 +127,8 @@ mod tests {
         }
         assert_eq!(shares.0.lock().unwrap()[&1].1, 2);
         drop(shares.enter(2, 2).await);
+        assert!(shares.try_enter(1, 2).is_none() && shares.try_enter(2, 2).is_some());
+        assert_eq!(shares.0.lock().unwrap().len(), 1);
         let [first, second] = all;
         drop(first);
         let third = tokio::time::timeout(soon, shares.enter(1, 2)).await.unwrap();
