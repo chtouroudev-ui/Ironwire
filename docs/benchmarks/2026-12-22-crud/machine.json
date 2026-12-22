@@ -1,0 +1,51 @@
+{
+  "ironwire": {
+    "bench-crud": "b25d12c9b1b18ec6b60bced9bb014da03d0cb71010cbe7a802413954380059ab",
+    "libironwire_core.so": "addfc05c8b3fbed588d30dcb8ef9f1f8b1bbfd7c8bd697e537189c9af36abef1"
+  },
+  "date": "2026-12-22T02:01:29+00:00",
+  "commit": "c1e9dca",
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "cores": 4,
+  "kernel": "6.18.44-fc-v3140",
+  "node": "v22.24.0",
+  "python": "Python 3.13.18",
+  "go": "go version go1.27.5 linux/amd64",
+  "java": "openjdk version \"21.0.13.1\" 2026-11-17",
+  "postgres": "psql (PostgreSQL) 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)",
+  "oha": "oha 1.17.0",
+  "wrk": "wrk debian/4.1.0-4build2 [epoll] Copyright (C) 2012 Will Glozer",
+  "connections": 64,
+  "fixed_rate": 1000,
+  "rounds": 3,
+  "window_seconds": 10,
+  "max_warm_seconds": 300,
+  "measure_seconds": 15,
+  "starts": 10,
+  "resumed": {
+    "ironwire": {
+      "bench-crud": "b25d12c9b1b18ec6b60bced9bb014da03d0cb71010cbe7a802413954380059ab",
+      "libironwire_core.so": "addfc05c8b3fbed588d30dcb8ef9f1f8b1bbfd7c8bd697e537189c9af36abef1"
+    },
+    "date": "2026-12-22T03:31:51+00:00",
+    "commit": "7ef7324",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "cores": 4,
+    "kernel": "6.18.44-fc-v4990",
+    "node": "v22.24.0",
+    "python": "Python 3.13.18",
+    "go": "go version go1.27.5 linux/amd64",
+    "java": "openjdk version \"21.0.13.1\" 2026-11-17",
+    "postgres": "psql (PostgreSQL) 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)",
+    "oha": "oha 1.17.0",
+    "wrk": "wrk debian/4.1.0-4build2 [epoll] Copyright (C) 2012 Will Glozer",
+    "connections": 64,
+    "fixed_rate": 1000,
+    "rounds": 3,
+    "window_seconds": 10,
+    "max_warm_seconds": 300,
+    "measure_seconds": 15,
+    "starts": 10,
+    "first_round": 2
+  }
+}
