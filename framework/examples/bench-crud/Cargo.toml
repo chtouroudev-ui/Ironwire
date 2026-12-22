@@ -1,0 +1,20 @@
+[package]
+name = "bench-crud"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "The service of bench/crud/SPEC.md on ironwire-web, to compare it with other stacks"
+license = "Apache-2.0"
+
+[dependencies]
+ironwire-data = { path = "../../ironwire-data" }
+ironwire-web = { path = "../../ironwire-web" }
+serde = { version = "1", features = ["derive"] }
+sqlx = { version = "0.9", default-features = false, features = ["derive", "postgres"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[dev-dependencies]
+ironwire-data = { path = "../../ironwire-data", features = ["testing"] }
+ironwire-test = { path = "../../ironwire-test" }
+serde_json = "1"
+tokio = { version = "1", features = ["process", "time"] }

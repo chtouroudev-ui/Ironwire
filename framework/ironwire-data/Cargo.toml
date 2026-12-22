@@ -1,0 +1,25 @@
+[package]
+name = "ironwire-data"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "PostgreSQL for ironwire-web applications: a pool, repositories, transactions, migrations"
+license = "Apache-2.0"
+
+[features]
+# `testing::TestDatabase`, for the tests of an application.
+testing = []
+# TLS to the database, for `sslmode=require` and stricter.
+tls = ["sqlx/tls-rustls"]
+
+[dependencies]
+ironwire-web = { path = "../ironwire-web" }
+sea-orm = { version = "2.0", default-features = false, features = ["macros", "runtime-tokio", "sqlx-postgres"] }
+sea-orm-migration = { version = "2.0", default-features = false, features = ["runtime-tokio", "sqlx-postgres"] }
+sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio"] }
+
+[dev-dependencies]
+sqlx = { version = "0.9", default-features = false }
+ironwire-data = { path = ".", features = ["testing"] }
+ironwire-test = { path = "../ironwire-test" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
