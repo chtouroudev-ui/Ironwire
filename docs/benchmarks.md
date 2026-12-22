@@ -662,7 +662,7 @@ One small service over PostgreSQL ([`bench/crud/SPEC.md`](../bench/crud/SPEC.md)
 read, list, create, update, delete, with validation), written the ordinary
 way in five stacks. The Ironwire one is
 [`framework/examples/bench-crud`](../framework/examples/bench-crud) at commit
-`4138487`: the proven HTTP core called from unproven Rust (Tokio, SQLx,
+`74eee49`: the proven HTTP core called from unproven Rust (Tokio, SQLx,
 `serde_json`).
 
 Method: `bench/crud/run.py bench`. Each application is one process alone on
@@ -672,57 +672,64 @@ application first passes the 6,557 checks of `check.py`. Each scenario is
 loaded until its rate stops growing, then measured for 15 s; the numbers are
 medians of 3 rounds, each on a freshly started application and a table of
 10,000 rows. Raw output, with the lowest and highest rounds:
-[`benchmarks/2026-12-22-crud/`](benchmarks/2026-12-22-crud/). An earlier run
-without Ironwire, [`benchmarks/2026-12-21-crud/`](benchmarks/2026-12-21-crud/),
-gives the same order for `GET /health` and Python, and the same first place
-to Go.
+[`benchmarks/2026-12-22-crud-2/`](benchmarks/2026-12-22-crud-2/).
 
 Requests per second on one core, once warm:
 
 | Scenario | Ironwire | Go | Node (Fastify) | Spring Boot | Python (FastAPI) |
 |---|---|---|---|---|---|
-| `GET /health`, no database | 78,831 | 45,381 | 41,648 | 35,591 | 9,040 |
-| read one item | 18,085 | 22,842 | 17,584 | 13,942 | 3,905 |
-| list 20 items | 12,734 | 15,245 | 11,807 | 11,779 | 3,054 |
-| update | 18,395 | 21,711 | 16,019 | 11,905 | 3,157 |
-| create | 18,037 | 21,779 | 15,682 | 13,952 | 3,612 |
+| `GET /health`, no database | 77,846 | 39,757 | 33,447 | 30,113 | 8,562 |
+| read one item | 19,498 | 19,458 | 15,409 | 12,230 | 3,540 |
+| list 20 items | 12,779 | 12,304 | 9,476 | 9,059 | 2,652 |
+| update | 18,711 | 17,468 | 11,793 | 9,663 | 2,808 |
+| create | 19,767 | 18,579 | 12,587 | 10,029 | 2,835 |
 
 Latency, start and memory:
 
 | | Ironwire | Go | Node (Fastify) | Spring Boot | Python (FastAPI) |
 |---|---|---|---|---|---|
-| read, at full load: p50 / p99 | 3.5 / 4.2 ms | 2.5 / 5.1 ms | 3.5 / 5.4 ms | 3.0 / 25.2 ms | 14.9 / 28.2 ms |
-| read, at 1,000 requests/s: p50 / p99 | 0.40 / 0.72 ms | 0.39 / 0.97 ms | 0.40 / 1.14 ms | 0.45 / 2.46 ms | 0.89 / 2.60 ms |
-| start to first item served | 18 ms | 29 ms | 0.25 s | 5.7 s | 0.33 s |
-| memory at rest / after load | 5 / 8 MiB | 12 / 19 MiB | 68 / 103 MiB | 216 / 285 MiB | 53 / 55 MiB |
+| read, at full load: p50 / p99 | 3.3 / 5.2 ms | 3.1 / 6.6 ms | 3.9 / 7.1 ms | 3.5 / 30.1 ms | 18.4 / 30.5 ms |
+| read, at 1,000 requests/s: p50 / p99 | 0.56 / 1.21 ms | 0.51 / 1.05 ms | 0.58 / 1.64 ms | 0.67 / 3.15 ms | 1.04 / 2.64 ms |
+| start to first item served | 22 ms | 33 ms | 0.29 s | 6.8 s | 0.37 s |
+| memory at rest / after load | 6 / 8 MiB | 12 / 19 MiB | 68 / 104 MiB | 213 / 285 MiB | 53 / 55 MiB |
 
 No request failed. How to read this:
 
-- **Ironwire is first without the database and second with it.** It answers
-  `/health` 1.7 times as fast as Go, but Go is ahead in every database
-  scenario of every round, by 18% to 26% on the medians. We have not
-  profiled why.
+- **Ironwire and Go are level with a database.** Reads are equal; Ironwire is
+  4% ahead on lists, 7% on updates and 6% on creates. It led every round of
+  updates and creates, but these gaps are smaller than its own spread between
+  rounds (10% to 17%). Without the database, Ironwire answers twice as many requests as
+  Go.
+- **What changed.** In the run before,
+  [`benchmarks/2026-12-22-crud/`](benchmarks/2026-12-22-crud/) (Ironwire at
+  `4138487`), Go was 18% to 26% ahead in every database scenario. A profile
+  showed that SQLx's pool made one more round trip to PostgreSQL per request
+  than Go did, and [a change in
+  `ironwire-data`](#2026-12-22-ironwire-data-one-round-trip-per-statement)
+  removed it. The two runs cannot be compared number by number: the machine
+  was slower this time, and Go's read rate, with the same program, is 15% lower.
+- **Only plain SQL gains.** The benchmark runs single statements on
+  `&Database`. An application that uses SeaORM, `Repository` or
+  transactions still makes the second round trip, and we did not measure one
+  here.
 - **This does not measure the proofs.** Most of the work of a request here
   is unproven Rust, and there is no plain Rust service to compare with, so
   the result cannot be credited to, or held against, the proven core.
 - **Small differences mean little.** Rounds of one application differ by up
-  to 48% (Node's updates) on a shared virtual machine; Ironwire and Node are
-  level on reads.
-- **The run was interrupted.** The machine restarted during the third
-  round, on another kernel. That round was done again in full for all five
-  (`run.py --resume`); its rates are within the range of the other two or
-  up to 25% below, except Ironwire's `/health` (29% above). `machine.json`
-  has both.
-- **Spring needs time.** In its first 10 s of reads it served about 4,600
-  requests per second, a third of its warm rate, and took 60 to 80 s more to
-  get there, after the `/health` load. With one core, the compiler and the
+  to 71% (Node's creates) on a shared virtual machine; Ironwire's and Go's by
+  up to 30%.
+- **Spring needs time.** In its first 10 s of reads it served about 2,400
+  requests per second, a fifth of its warm rate, and took 90 to 120 s to get
+  there, after the `/health` load. With one core, the compiler and the
   application share it; more cores would shorten this and the start.
-- The application's core was full in every full-load scenario and the
-  database's and the generator's were not, so this measures the
-  applications. For Ironwire's `/health` the generator was 76% to 86% busy,
-  so that number may be a little low. With slower queries, the gaps shrink.
+- The application's core was full in every full-load scenario.
+  PostgreSQL's two cores were at most 72% busy (Ironwire's updates) and the
+  generator's at most 77% (Ironwire's `/health`), so those two numbers may be
+  a little low. With slower queries, the gaps shrink.
 - `wrk` sends the next request only after an answer, so latency at full load
   mostly shows the queue; the fixed-rate line is the one to compare.
 - `synchronous_commit` is off, so writes do not measure the disk. The
-  numbers of `server/` and `ironwire-web` above come from other machines and
-  more cores and cannot be compared with these.
+  numbers of `server/`, `ironwire-web` and `ironwire-data` above come from
+  other machines and cannot be compared with these.
+- An earlier run without Ironwire is in
+  [`benchmarks/2026-12-21-crud/`](benchmarks/2026-12-21-crud/).
