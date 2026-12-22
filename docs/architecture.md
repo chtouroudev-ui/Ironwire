@@ -68,7 +68,7 @@ ironwire/
 │   ├── ironwire-mail/       # e-mail over SMTP
 │   ├── ironwire-websocket/  # talks with a client that go on after HTTP
 │   ├── ironwire-manage/     # health, information, metrics, on an address of their own
-│   ├── ironwire-messaging/  # events between services: NATS JetStream or RabbitMQ, outbox, inbox
+│   ├── ironwire-messaging/  # events between services: NATS JetStream, RabbitMQ or Kafka, outbox, inbox
 │   ├── ironwire-mongo/      # MongoDB: repositories, filters, transactions
 │   ├── ironwire-openapi/    # OpenAPI documents from routes and types
 │   ├── ironwire-redis/      # Redis, and a cache that all instances share

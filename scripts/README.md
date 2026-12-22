@@ -47,8 +47,8 @@
   and `test-mongo.sh`, which runs the tests of `ironwire-mongo` against it.
 - `redis.sh start|remove`: a Redis in a container of its own, on 127.0.0.1 only, and
   `test-redis.sh`, which runs the tests that need it.
-- `rabbitmq.sh start|remove`: a RabbitMQ in a container of its own, on 127.0.0.1 only,
-  for the tests of `ironwire-messaging`.
+- `rabbitmq.sh start|remove` and `kafka.sh start|remove`: a RabbitMQ and a Kafka in
+  containers of their own, on 127.0.0.1 only, for the tests of `ironwire-messaging`.
 - `mail.sh start|remove`: two mail servers in containers of their own, on 127.0.0.1
   only, which deliver nothing, and `test-mail.sh`, which runs the tests of
   `ironwire-mail` against them.

@@ -3,13 +3,15 @@ name = "ironwire-messaging"
 version = "0.0.0"
 edition = "2024"
 publish = false
-description = "Events between ironwire-web applications, with PostgreSQL and NATS JetStream or RabbitMQ"
+description = "Events between ironwire-web applications, with PostgreSQL and NATS JetStream, RabbitMQ or Kafka"
 license = "Apache-2.0"
 
 [features]
 default = ["nats"]
 nats = ["dep:async-nats"]
 rabbitmq = ["dep:lapin", "dep:rustls"]
+# Compiles librdkafka and OpenSSL, which needs a C compiler, make and Perl.
+kafka = ["dep:rdkafka"]
 # `testing::TestNats`, for the tests of an application.
 testing = ["nats", "tokio/net", "tokio/process"]
 
@@ -21,6 +23,7 @@ ironwire-data = { path = "../ironwire-data" }
 ironwire-web = { path = "../ironwire-web" }
 lapin = { version = "4.13", default-features = false, features = ["rustls--aws_lc_rs", "rustls-native-certs", "tokio"], optional = true }
 rand = "0.10"
+rdkafka = { version = "0.40", default-features = false, features = ["libz-static", "ssl-vendored", "tokio"], optional = true }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"], optional = true }
 serde = "1"
 serde_json = "1"
@@ -40,3 +43,7 @@ required-features = ["testing"]
 [[test]]
 name = "rabbitmq"
 required-features = ["rabbitmq"]
+
+[[test]]
+name = "kafka"
+required-features = ["kafka"]

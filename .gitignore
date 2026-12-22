@@ -34,5 +34,6 @@ perf.data*
 /framework/.mongo.env*
 /framework/.redis.env*
 /framework/.rabbitmq.env*
+/framework/.kafka.env*
 /framework/.mail.env*
 /dist/
