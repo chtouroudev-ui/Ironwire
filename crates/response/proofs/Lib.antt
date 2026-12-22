@@ -5,9 +5,82 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.response.crate.proofs.Push use app-nil, field-bytes, line-bytes, snoc-app, status-bytes
+from Rattle.response.crate.proofs.Fixed use app-assoc, four-parts, step-big, step-small, take-all, take-next, take-set-next
+from Rattle.response.crate.needs use put_all-loop-i-preserved-goal, put_all-returns-clause-written-goal,
+    put_decimal-loop-more-init-goal, put_decimal-loop-more-preserved-goal, put_status-returns-clause-written-goal
+from std.Logic use inl, inr
+from native.List use length-set
+from std.Path use ap, ◌∙◌
+from RattleGenerated.Prelude use [], length, take, ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌++◌, ◌∷◌, ◌%◌, refl
+from Prim.Native.Nat use suc
+from Rattle.response.specs use http11
+from RattleGenerated.Prelude use ◌/◌
+from RattleGenerated.Prelude use ◌-◌
 
 pub mod Push
 pub mod Roundtrip
 pub mod Decimal
+pub mod Fixed
 
 pub ruleset default_tactic = (auto, drop_next, app-nil, snoc-app, field-bytes, status-bytes, line-bytes)
+
+pub put_all-loop-i-preserved {𝓁} : put_all-loop-i-preserved-goal {𝓁}
+put_all-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let j = known.args.at + known.loop-i.i in
+  let fits : j < length known.loop-i.out = omega only (inv.1, inv.2, known.loop-i-test.is, known.len-3.ensures.value) in
+  let wrote = take-set-next known.loop-i.out j known.element-bytes.value fits in
+  let read = take-next known.args.bytes.now known.loop-i.i known.element-bytes.value known.element-bytes.is in
+  let k : known.args.at + known.i.result ≡ suc j = omega only (known.i.is) in
+  let n : known.i.result ≡ suc known.loop-i.i = omega only (known.i.is) in
+  (rw (k, wrote, inv.0, n, read) (app-assoc (take known.args.at known.args.out.old) (take known.loop-i.i known.args.bytes.now) (known.element-bytes.value ∷ [])),
+    omega only (known.i.is, known.loop-i-test.is, known.len-3.ensures.value),
+    rw (length-set known.loop-i.out j known.element-bytes.value) inv.2)
+
+pub put_all-returns-clause-written {𝓁} : put_all-returns-clause-written-goal {𝓁}
+put_all-returns-clause-written known = λ k is.
+  let inv = known.loop-i.invariant in
+  let e : known.args.at + known.len-4.result ≡ k = cc is in
+  let full : known.loop-i.i ≡ length known.args.bytes.now =
+    omega only (inv.1, known.loop-i-test.is, known.len-3.ensures.value) in
+  let at_k : k ≡ known.args.at + known.loop-i.i = omega only (e, full, known.len-4.ensures.value) in
+  (omega only (e, known.len-4.ensures.value),
+    omega only (e, known.len-4.ensures.value, inv.2, known.loop-i.out-keeps_length),
+    rw (known.end-out, at_k, inv.0, full, take-all known.args.bytes.now) refl)
+
+pub put_decimal-loop-more-init {𝓁} : put_decimal-loop-more-init-goal {𝓁}
+unfolding native.List.replicate
+put_decimal-loop-more-init known = (refl, refl, omega)
+
+pub put_decimal-loop-more-preserved {𝓁} : put_decimal-loop-more-preserved-goal {𝓁}
+put_decimal-loop-more-preserved known =
+  let inv = known.loop-more.invariant in
+  let digits = known.loop-more.digits in
+  let m = known.loop-more.m in
+  let f = known.loop-more.fuel - 1 in
+  let sf : known.loop-more.fuel ≡ suc f = omega only (known.if-fuel-gt0.is) in
+  let fits : f < length digits = omega only (inv.1, inv.2, known.if-fuel-gt0.is) in
+  let e1 = rw (known.if-more.is, sf) at inv.0 in
+  elim known.if-m-lt10.branch [
+    | inl way ↦
+        (rw (way.more-is, way.digits-is, known.fuel.is) (step-small f m digits _ way.if-m-lt10.is fits e1),
+          rw (way.digits-is, length-set digits f (48 + m)) inv.1,
+          omega only (known.fuel.is, inv.2))
+    | inr way ↦
+        (rw (way.more-is, known.if-more.is, way.digits-is, way.m-is, way.m.is, known.fuel.is)
+            (step-big f m digits _ way.if-m-lt10.is fits e1),
+          rw (way.digits-is, length-set digits f (48 + m % 10)) inv.1,
+          omega only (known.fuel.is, inv.2))
+  ]
+
+pub put_status-returns-clause-written {𝓁} : put_status-returns-clause-written-goal {𝓁}
+put_status-returns-clause-written known = λ k is.
+  let w1 = known.put_all.ensures.written known.in-Some.field-0 known.in-Some.is in
+  let w2 = known.put_all-2.ensures.written known.in-Some-put_all.field-0 known.in-Some-put_all.is in
+  let w3 = known.put_all-3.ensures.written known.in-Some-put_all-2.field-0 known.in-Some-put_all-2.is in
+  let w4 = known.put_all-4.ensures.written k is in
+  (grind (known.if-code-ge100.is, known.if-code-le599.is, known.if-all_value.is, known.all_value.ensures.value),
+    omega only (w4.1, known.borrow-put_all-3.length, known.borrow-put_all-2.length, known.borrow-put_all.length),
+    rw (known.end-out, w4.2, w3.2, w2.2, w1.2) (four-parts (take known.args.at known.args.out.old) http11
+      ((48 + known.args.code / 100) ∷ (48 + known.args.code / 10 % 10) ∷ (48 + known.args.code % 10) ∷ 32 ∷ [])
+      known.args.reason.now (13 ∷ 10 ∷ [])))

@@ -11,6 +11,7 @@ rattle_binary(
         "//crates/lifecycle",
         "//crates/request",
         "//crates/request_line",
+        "//crates/response",
         "//crates/router",
         "@rattle//library/std",
     ],

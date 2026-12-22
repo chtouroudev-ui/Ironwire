@@ -1,0 +1,20 @@
+-- The `put_` functions, and every function but the `push_` ones (which
+-- append to a `Vec`), do no IO at all: no system call, no allocation, no
+-- wait. So a caller limited to a few system calls, such as oneconn's
+-- `main`, may call them. The tests may allocate.
+
+mod Allows {𝓁} where
+from Prim.Native.String use String
+from RattleDescriptions.Mode {𝓁} use Allowance, allocations, no_more, unrestricted
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances : List (String × Allowance)
+allowances = [
+  ("", no_more),
+  ("push_all", allocations),
+  ("push_content_length", allocations),
+  ("push_decimal", allocations),
+  ("push_field", allocations),
+  ("push_status", allocations),
+  ("tests", unrestricted),
+]

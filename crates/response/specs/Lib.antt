@@ -3,6 +3,8 @@
 -- value (proofs/Roundtrip.antt), so no CR or LF can get into a response
 -- through a name or a value.
 
+pub mod Allows
+
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use Bool, List, [], cond, false, leb, length, ltb, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌++◌, ◌+◌, ◌/◌, ◌%◌
 from Rattle.headers.specs use is_field_vchar, is_ows, is_tchar

@@ -13,6 +13,7 @@ use connection::persistent;
 use lifecycle::{action, next, served, Action, Event, Phase, MAX_REQUESTS};
 use request::{parse_head, parse_request, Head, Request};
 use request_line::{path_len, Version};
+use response::{put_all, put_content_length, put_decimal, put_field, put_status};
 use router::{dispatch, param, parse_number, Digits, Dispatch, Param};
 
 const INPUT: u32 = 0;
@@ -26,7 +27,7 @@ const ROUTES: &[u8] = b"GET /\nGET /health\nGET /users/:id";
 enum Answer {
     Home,
     Health,
-    User,
+    User(usize),
     BadId,
     NotFound,
     NotAllowed,
@@ -38,8 +39,8 @@ const HOME: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Len
 const HOME_LAST: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 47\r\nConnection: close\r\n\r\nIronwire: one connection, with its I/O proven.\n";
 const HEALTH: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 3\r\n\r\nok\n";
 const HEALTH_LAST: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 3\r\nConnection: close\r\n\r\nok\n";
-const USER: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\nuser found\n";
-const USER_LAST: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\nConnection: close\r\n\r\nuser found\n";
+/// If an answer does not fit its buffer, which the sizes here rule out.
+const FAILED: &[u8] = b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 const BAD_ID: &[u8] = b"HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 23\r\n\r\nthe id is not a number\n";
 const BAD_ID_LAST: &[u8] = b"HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 23\r\nConnection: close\r\n\r\nthe id is not a number\n";
 const NOT_FOUND: &[u8] = b"HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 10\r\n\r\nnot found\n";
@@ -131,7 +132,7 @@ fn choose(head: &[u8]) -> Answer {
         Dispatch::Found(1, _, _) => Answer::Health,
         Dispatch::Found(_, s, v) => match param(&ROUTES[s..s + v], path, 0) {
             Param::At(a, w) => match parse_number(&path[a..a + w]) {
-                Digits::Valid(_) => Answer::User,
+                Digits::Valid(id) => Answer::User(id),
                 Digits::Invalid => Answer::BadId,
             },
             Param::Missing => Answer::BadId,
@@ -139,6 +140,49 @@ fn choose(head: &[u8]) -> Answer {
         Dispatch::MethodNotAllowed => Answer::NotAllowed,
         Dispatch::NotFound => Answer::NotFound,
     }
+}
+
+/// Writes the answer to `GET /users/:id` into `out`, a JSON body with the
+/// id, with the proven writers of `response`, and gives its length.
+fn user_answer(out: &mut [u8], id: usize, close: bool) -> Option<usize>
+    ensures { (k : ℕ) → result ≡ Some k → k ≤ length out.old }
+{
+    let mut body = [0u8; 64];
+    let size = match put_all(&mut body, 0, b"{\"id\":") {
+        Some(a) => match put_decimal(&mut body, a, id) {
+            Some(b) => match put_all(&mut body, b, b"}\n") {
+                Some(c) => c,
+                None => return None,
+            },
+            None => return None,
+        },
+        None => return None,
+    };
+    let a = match put_status(out, 0, 200, b"OK") {
+        Some(a) => a,
+        None => return None,
+    };
+    let b = match put_field(out, a, b"Content-Type", b"application/json") {
+        Some(b) => b,
+        None => return None,
+    };
+    let c = match put_content_length(out, b, size) {
+        Some(c) => c,
+        None => return None,
+    };
+    let d = if close {
+        match put_field(out, c, b"Connection", b"close") {
+            Some(d) => d,
+            None => return None,
+        }
+    } else {
+        c
+    };
+    let e = match put_all(out, d, b"\r\n") {
+        Some(e) => e,
+        None => return None,
+    };
+    put_all(out, e, body.split_at(size).0)
 }
 
 /// Sends the answer, with `Connection: close` if `close`.
@@ -151,7 +195,13 @@ fn send(answer: Answer, close: bool) -> Result<(), ()>
     let bytes = match answer {
         Answer::Home => if close { HOME_LAST } else { HOME },
         Answer::Health => if close { HEALTH_LAST } else { HEALTH },
-        Answer::User => if close { USER_LAST } else { USER },
+        Answer::User(id) => {
+            let mut out = [0u8; 256];
+            return match user_answer(&mut out, id, close) {
+                Some(k) => write_all(out.split_at(k).0),
+                None => write_all(FAILED),
+            };
+        }
         Answer::BadId => if close { BAD_ID_LAST } else { BAD_ID },
         Answer::NotFound => if close { NOT_FOUND_LAST } else { NOT_FOUND },
         Answer::NotAllowed => if close { NOT_ALLOWED_LAST } else { NOT_ALLOWED },
