@@ -96,6 +96,15 @@ impl AppError {
         self
     }
 
+    /// The same error for somebody else who waited for it. Its cause is only text there.
+    pub fn copy(&self) -> AppError {
+        let mut copy = AppError::new(self.0.status).with_fields(self.0.fields.clone());
+        copy.0.detail = self.0.detail.clone();
+        copy.0.headers = self.0.headers.clone();
+        copy.0.cause = self.0.cause.is_some().then(|| self.causes().into());
+        copy
+    }
+
     pub fn status(&self) -> StatusCode {
         self.0.status
     }

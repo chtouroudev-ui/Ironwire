@@ -19,6 +19,7 @@ Rust code that uses Ironwire's proven crates through the shared library of
 - `ironwire-jobs`: work at certain times, on one instance at a time.
 - `ironwire-config`: settings from files, with profiles.
 - `ironwire-cache`: values in memory, each loaded once.
+- `ironwire-redis`: Redis, and a cache that all instances share.
 - `ironwire-test`: a client for the tests of an application, without a network.
 - `starter`: what `scripts/new-app.sh` makes a new application of. **To begin,
   follow [docs/getting-started.md](../docs/getting-started.md).**
@@ -398,14 +399,49 @@ prices.remove(&id).await;       // after a change, once its transaction is commi
 ```
 
 - **Many who ask at once cause one load.** If its client hangs up, the next one loads.
-  An error is not kept.
+  An error is not kept; those who waited for it get it too.
 - **Limits** of time, and of the count or, by `with_sizes`, of the size of the values.
 - **Who asks after `remove` gets nothing from before it**, also if that was still being
   loaded.
 - `stats()` says how often it was asked, and had to load.
 
 **What to look out for**: a value that is for one user needs the user in its key.
-Another instance does not hear of `remove`, and keeps its value until its time is over.
+Another instance does not hear of `remove`, and keeps its value until its time is over;
+if that is too long, take the `SharedCache` below.
+
+## Redis
+
+`ironwire-redis` is a crate of its own, on the driver `redis` (1.8.5 of 2026-12-12): an
+application without it does not compile the driver.
+
+```rust
+let redis = Redis::connect(&RedisConfig::from_env()?).await?;       // REDIS_URL, REDIS_PREFIX
+let prices: SharedCache<Price> = SharedCache::new(&redis, "prices", Duration::from_secs(60));
+
+let price = prices.get_or_load(id, || find_price(&db, id)).await?;
+prices.remove(id).await?;       // after a change, once its transaction is committed
+
+let key = redis.key("visits");  // all else that Redis can do, with the driver
+let visits: u64 = redis.run(async |mut it| it.incr(&key, 1).await).await?;
+```
+
+- **One connection** for all requests, which comes back by itself. No operation takes
+  longer than `REDIS_TIMEOUT_MILLISECONDS` (1,000); an error is a 503 if Redis is away
+  or busy. A command that blocks, such as `BLPOP`, needs a connection of its own.
+- **`SharedCache`** is the cache above for all instances: `remove` in one counts in all,
+  also for a value that another one is loading. Many who ask at once cause one load *in
+  each instance*.
+- **If Redis is away**, a `SharedCache` loads each value from where it comes from, and
+  asks Redis again a second later. `remove` is an error then, and the old value can be
+  there until its time is over. The same if Redis starts again without its data, or
+  another server takes its place, just while a value is loaded and removed.
+- Values are in Redis as JSON, in plain text.
+- The feature `tls` is for `rediss://`.
+- `RedisStore` keeps the sessions of users in Redis: see "Sign-in".
+
+What it does not do: a Redis cluster, Sentinel, publish and subscribe, streams, and
+locks between instances (for jobs, `ironwire-jobs` has them in PostgreSQL). TLS was not
+tested against a server.
 
 ## Sign-in
 
@@ -584,6 +620,21 @@ let app = Router::new()
     session goes on when it is back.
   - Rows that have ended are deleted in batches, when somebody signs in and at most
     once a minute for each instance. Without sign-ins they stay, but let nobody in.
+- **`RedisStore`**, with the feature `redis`, does the same in Redis:
+
+  ```rust
+  let oidc = Oidc::discover(OidcConfig::from_env()?, RedisStore::new(redis).await?).await?;
+  ```
+
+  - What is said above of a sign-out, of what can be read, of the clock and of a 503
+    goes for it too. Redis deletes what has ended by itself.
+  - Redis must not forget keys to make room, since a sign-in could then be used twice:
+    `RedisStore::new` is an error unless `maxmemory-policy` is `noeviction` or there is
+    no limit. So use another server than for a cache with a limit.
+  - **What Redis loses, it loses**: a server that starts again without its data ends all
+    sessions, and one that goes on with older data, such as a copy that takes the place
+    of the first, can bring back a session that was ended in the last moments. Where
+    that must not be, use `PostgresStore`.
 - For another database, implement `SessionStore`.
 - **`ClientCredentials`** (`CLIENT_TOKEN_URL`, `CLIENT_ID`, `CLIENT_SECRET`,
   `CLIENT_SCOPES`, `CLIENT_AUDIENCE`) gets tokens for the application itself, and

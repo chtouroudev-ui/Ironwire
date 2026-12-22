@@ -32,4 +32,5 @@ perf.data*
 /framework/.postgres.env*
 /framework/.keycloak.env*
 /framework/.mongo.env*
+/framework/.redis.env*
 /dist/
