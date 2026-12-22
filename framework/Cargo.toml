@@ -1,5 +1,5 @@
 [workspace]
-members = ["ironwire-core"]
+members = ["ironwire-core", "ironwire-test", "ironwire-web"]
 resolver = "3"
 
 [profile.release]

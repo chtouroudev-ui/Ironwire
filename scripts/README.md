@@ -24,6 +24,14 @@
   Tokio server under load and checks every answer.
 - `bench-core.sh [ROUNDS]`: what a call through that library costs, against
   native Rattle and httparse.
+- `load-web.sh [CONNECTIONS] [REQUESTS] [PASSES]`: runs the demo of
+  `ironwire-web` under load, with abusive clients, checks the status and body
+  of every answer, and stops it under load.
+- `conform-web.sh [FUZZ_CASES] [FUZZ_THREADS] [SEED]`: runs the cases of
+  `conform.sh` and the fuzzer of `fuzz.sh` against that demo.
+- `bench-web.sh [ROUNDS] [REQUESTS]`: compares that demo with the
+  experimental server, which has the same routes: speed, latency, processor
+  time and memory.
 
 Planned: `check-all.sh` (build, proofs, tests). Until then:
 `bazel build //crates/... && bazel test //crates/...`.

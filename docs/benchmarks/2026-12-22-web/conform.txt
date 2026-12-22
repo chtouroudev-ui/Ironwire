@@ -1,0 +1,51 @@
+date: 2026-12-22T00:44:57Z
+library: addfc05c8b3fbed5
+met      MUST   RFC 9112 3       a simple GET
+met      MUST   RFC 9112 3.2.1   a target with a query
+met      SHOULD RFC 9112 2.2     an empty line before the request line is ignored
+met      MUST   RFC 9112 2.2     a bare CR in the request line is refused
+met      MAY    RFC 9112 2.2     a bare LF as line end is refused (or read as CRLF)
+met      SHOULD RFC 9112 3       two spaces in the request line are refused
+NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]
+met      MAY    RFC 9110 15.6.6  HTTP/2.0 in a request line gets 505
+met      MUST   RFC 9112 3       a request line over the limit gets 414
+met      MUST   RFC 9112 3.2     HTTP/1.1 without Host gets 400
+met      MUST   RFC 9112 3.2     two Host fields get 400
+met      MUST   RFC 9112 3.2     HTTP/1.0 without Host is served
+met      MUST   RFC 9112 3.2.2   an absolute-form target is accepted
+met      MUST   RFC 9112 3.2.2   an absolute-form target without a path means /
+met      MUST   RFC 9112 5.1     a space before the colon gets 400
+met      MUST   RFC 9112 5.2     obsolete line folding gets 400 (or is read as SP)
+met      MUST   RFC 9112 6.1     Content-Length and Transfer-Encoding: refused, then closed
+met      MUST   RFC 9112 6.1     Transfer-Encoding in HTTP/1.0: refused, then closed
+met      MUST   RFC 9112 6.3     a coding other than chunked last gets 400, then closed
+met      MUST   RFC 9112 6.3     an invalid Content-Length gets 400, then closed
+met      MUST   RFC 9112 6.3     two different Content-Length get 400, then closed
+NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]
+met      MUST   RFC 9112 6.3     a POST without a length has no body
+met      MUST   RFC 9112 6.2     a body read by Content-Length
+met      MUST   RFC 9112 7.1     a chunked body
+met      MUST   RFC 9112 7.1     chunk sizes in upper-case hex
+met      MUST   RFC 9112 7.1.1   unknown chunk extensions are ignored
+met      MUST   RFC 9112 7.1.1   a bare LF in a chunk extension is refused
+met      MAY    RFC 9112 7.1.1   a chunk-size line over 4 KiB is refused
+met      MAY    RFC 9112 7.1.2   trailer fields are accepted
+met      MUST   RFC 9112 7.1     an invalid chunk size gets 400
+met      MUST   RFC 9112 9.3     HTTP/1.1 stays open by default
+met      MUST   RFC 9112 9.6     Connection: close closes after the answer
+met      MUST   RFC 9112 9.3     HTTP/1.0 closes by default
+met      MAY    RFC 9112 C.2.2   HTTP/1.0 with keep-alive stays open
+met      MUST   RFC 9112 9.3.2   pipelined requests are answered in order
+met      MUST   RFC 9112 9.6     nothing is answered after a close is asked
+met      MUST   RFC 9110 9.3.2   HEAD gets the fields of GET and no body
+met      MUST   RFC 9110 15.5.6  a method this path has not gets 405
+met      MAY    RFC 9112 2.2     only one empty line before a request is ignored
+met      SHOULD RFC 9112 2.2     an empty line between pipelined requests is ignored
+met      SHOULD RFC 9110 9.1     an unknown method gets 501
+conformance: 40 of 42 cases met; not met: 0 MUST (0 of them known deviations), 1 SHOULD, 1 MAY
+fuzz: seed 7
+fuzz: 400000 cases on 16 threads in 20.1 s: 58904 accepted, 287385 refused (400, 413, 414, 505), 53711 closed without an answer, 30288 with pipelined answers
+httparse: 25138 heads it accepts that the server refuses; 0 heads the server accepts that httparse refuses
+failures: 0; server alive at the end: true
+server: VmHWM: 9196 kB  VmRSS: 8520 kB  Threads: 13   
+the server logged no error

@@ -1,0 +1,263 @@
+//! Accepts connections, and stops without cutting an answer.
+
+use crate::connection;
+use crate::error::Raised;
+use crate::extract::RequestId;
+use crate::router::App;
+use crate::{AppError, Config, IntoResponse, Request, Response};
+use http::{HeaderName, HeaderValue, StatusCode};
+use std::fmt::Write;
+use std::future::poll_fn;
+use std::hash::{BuildHasher, RandomState};
+use std::io;
+use std::net::SocketAddr;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::pin::pin;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock};
+use std::task::Poll;
+use std::time::{Duration, Instant};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::TcpListener;
+use tokio::sync::{Semaphore, watch};
+use tokio::task::JoinSet;
+use tracing::Instrument;
+
+/// How far a stop has gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Stage {
+    Running,
+    /// Goes on as usual, but says that it is not ready.
+    NotReady,
+    /// Accepts nothing more, and closes each connection after its answer.
+    Closing,
+}
+
+pub(crate) struct Shared {
+    pub app: App,
+    pub config: Config,
+    pub stage: watch::Sender<Stage>,
+}
+
+/// What the framework knows about a request.
+#[derive(Clone)]
+pub(crate) struct Context {
+    shared: Arc<Shared>,
+    pub id: RequestId,
+    pub peer: Option<SocketAddr>,
+}
+
+impl Context {
+    pub fn config(&self) -> &Config {
+        &self.shared.config
+    }
+
+    pub fn is_stopping(&self) -> bool {
+        *self.shared.stage.borrow() != Stage::Running
+    }
+}
+
+/// An application with its settings.
+#[derive(Clone)]
+pub struct Server(Arc<Shared>);
+
+impl Server {
+    pub fn new(app: App, config: Config) -> Server {
+        Server(Arc::new(Shared { app, config, stage: watch::Sender::new(Stage::Running) }))
+    }
+
+    /// Listens on the address of the settings until the process gets SIGTERM
+    /// or SIGINT, then stops as `serve` says.
+    pub async fn run(self) -> io::Result<()> {
+        let signal = stop_signal()?;
+        let listener = TcpListener::bind(self.0.config.address).await?;
+        tracing::info!(address = %listener.local_addr()?, "listening");
+        self.serve(listener, signal).await;
+        Ok(())
+    }
+
+    /// Accepts connections until `stop` is done. Then it goes on for
+    /// `shutdown_delay` while `GET /ready` answers 503, stops accepting,
+    /// lets the requests in flight finish, and returns once every connection is
+    /// closed, or after `shutdown_timeout`.
+    pub async fn serve(self, listener: TcpListener, stop: impl Future<Output = ()>) {
+        let config = &self.0.config;
+        let places = Arc::new(Semaphore::new(config.max_connections.min(Semaphore::MAX_PERMITS)));
+        let mut connections = JoinSet::new();
+        let stop = async {
+            stop.await;
+            tracing::info!("stopping");
+            self.0.stage.send_replace(Stage::NotReady);
+            tokio::time::sleep(config.shutdown_delay).await;
+        };
+        let accept = async {
+            loop {
+                let place = places.clone().acquire_owned().await.expect("the semaphore is never closed");
+                // Forget the connections that ended.
+                while connections.try_join_next().is_some() {}
+                match listener.accept().await {
+                    Ok((stream, peer)) => {
+                        let _ = stream.set_nodelay(true);
+                        let connection = self.connection(stream, Some(peer));
+                        connections.spawn(async move {
+                            connection.await;
+                            drop(place);
+                        });
+                    }
+                    Err(error) => {
+                        // Too many open files, most likely: some will close.
+                        tracing::error!(error = %error, "cannot accept a connection");
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                }
+            }
+        };
+        tokio::select! {
+            () = stop => {}
+            () = accept => {}
+        }
+        drop(listener);
+        self.0.stage.send_replace(Stage::Closing);
+        let all = async { while connections.join_next().await.is_some() {} };
+        if tokio::time::timeout(config.shutdown_timeout, all).await.is_err() {
+            tracing::warn!(connections = connections.len(), "closing connections with a request in flight");
+            connections.shutdown().await;
+        }
+        tracing::info!("stopped");
+    }
+
+    /// Serves one connection, which can be anything that reads and writes,
+    /// until it ends.
+    pub fn connection<I>(&self, io: I, peer: Option<SocketAddr>) -> impl Future<Output = ()> + Send + 'static
+    where
+        I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        connection::run(io, peer, self.0.clone())
+    }
+}
+
+#[cfg(unix)]
+fn stop_signal() -> io::Result<impl Future<Output = ()>> {
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    Ok(async move {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
+        }
+    })
+}
+
+#[cfg(not(unix))]
+fn stop_signal() -> io::Result<impl Future<Output = ()>> {
+    Ok(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+}
+
+const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
+
+fn request_id(sent: Option<&HeaderValue>) -> RequestId {
+    let usable = |it: &u8| it.is_ascii_alphanumeric() || b"-_.:".contains(it);
+    if let Some(sent) = sent.filter(|it| (1..=128).contains(&it.len()) && it.as_bytes().iter().all(usable))
+        && let Ok(sent) = sent.to_str()
+    {
+        return RequestId(sent.into());
+    }
+    // The first half is random for each process, the second counts.
+    static PROCESS: LazyLock<u64> = LazyLock::new(|| RandomState::new().hash_one(std::process::id()));
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let mut id = String::with_capacity(33);
+    let _ = write!(id, "{:016x}-{:08x}", *PROCESS, COUNT.fetch_add(1, Ordering::Relaxed));
+    RequestId(id.into())
+}
+
+/// Logs the error of a response, if it is one, and lets the application's
+/// `on_error` make the response.
+pub(crate) fn settle(mut response: Response, context: Option<&Context>) -> Response {
+    let Some(Raised(error)) = response.extensions_mut().remove() else { return response };
+    let status = error.status();
+    // These two are about what the client sent, and should not wake anyone.
+    let is_ours = ![StatusCode::NOT_IMPLEMENTED, StatusCode::HTTP_VERSION_NOT_SUPPORTED].contains(&status);
+    if status.is_server_error() && is_ours {
+        tracing::error!(status = status.as_u16(), cause = error.causes(), "a request failed");
+    } else if error.cause().is_some() {
+        tracing::info!(status = status.as_u16(), cause = error.causes(), "a request was refused");
+    }
+    let Some(on_error) = context.and_then(|it| it.shared.app.on_error.as_ref()) else { return response };
+    let mut response = on_error(&error);
+    // `on_error` can answer with an `AppError` too.
+    response.extensions_mut().remove::<Raised>();
+    for (name, value) in error.headers() {
+        if !response.headers().contains_key(name) {
+            response.headers_mut().insert(name.clone(), value.clone());
+        }
+    }
+    response
+}
+
+/// Answers a request: middleware, route and handler, with a time limit. A
+/// panic of any of them is a 500.
+pub(crate) async fn answer(mut request: Request, peer: Option<SocketAddr>, shared: Arc<Shared>) -> Response {
+    let start = Instant::now();
+    let id = request_id(request.headers().get(REQUEST_ID));
+    let context = Context { shared: shared.clone(), id: id.clone(), peer };
+    request.extensions_mut().insert(context.clone());
+    let span = tracing::info_span!("request", id = &*id.0);
+    let line = shared.config.access_log.then(|| (request.method().clone(), request.uri().path().to_string()));
+
+    let mut response = async {
+        let work = {
+            let mut entry = Some((shared.app.entry.clone(), request));
+            let mut answer = None;
+            poll_fn(move |cx| {
+                let poll = AssertUnwindSafe(|| {
+                    let answer = answer.get_or_insert_with(|| {
+                        let (entry, request) = entry.take().expect("it is taken once");
+                        entry.call(request)
+                    });
+                    answer.as_mut().poll(cx)
+                });
+                match catch_unwind(poll) {
+                    Ok(it) => it.map(Ok),
+                    Err(_) => Poll::Ready(Err(AppError::internal("the handler panicked"))),
+                }
+            })
+        };
+        let error = match tokio::time::timeout(shared.config.request_timeout, pin!(work)).await {
+            Ok(Ok(response)) => return response,
+            Ok(Err(error)) => error,
+            Err(elapsed) => AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause(elapsed),
+        };
+        settle(error.into_response(), Some(&context))
+    }
+    .instrument(span.clone())
+    .await;
+
+    if let Ok(id) = HeaderValue::from_str(&id.0) {
+        response.headers_mut().insert(REQUEST_ID, id);
+    }
+    if let Some((method, path)) = line {
+        let _entered = span.enter();
+        let milliseconds = start.elapsed().as_micros() as f64 / 1000.0;
+        tracing::info!(method = method.as_str(), path, status = response.status().as_u16(), milliseconds, "answered");
+    }
+    response
+}
+
+/// The response to a request that has no handler to run: it cannot be read, or
+/// it is too long.
+pub(crate) fn refuse(error: AppError, peer: Option<SocketAddr>, shared: &Arc<Shared>) -> Response {
+    let context = Context { shared: shared.clone(), id: request_id(None), peer };
+    let _entered = tracing::info_span!("request", id = &*context.id.0).entered();
+    if shared.config.access_log {
+        let detail = error.detail().unwrap_or("");
+        tracing::info!(status = error.status().as_u16(), detail, "refused");
+    }
+    let mut response = settle(error.into_response(), Some(&context));
+    if let Ok(id) = HeaderValue::from_str(&context.id.0) {
+        response.headers_mut().insert(REQUEST_ID, id);
+    }
+    response
+}

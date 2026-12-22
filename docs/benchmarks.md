@@ -493,3 +493,64 @@ extension instead of a valid extension. The Rust tests of `framework/`
 pass with the new library (one assertion changed: `5;x=y` is now a size
 line of 5).
 
+## 2026-12-22, `ironwire-web`
+
+`framework/ironwire-web` is a web framework in Rust (Tokio, `http`, `serde`)
+that calls the proven crates through `ffi/`. Its demo
+(`examples/demo.rs`) has the routes of `server/src/app.rt`. Raw output in
+[`benchmarks/2026-12-22-web/`](benchmarks/2026-12-22-web/).
+
+### Correctness under load
+
+`scripts/load-web.sh 64 200000 3`: three passes of keep-alive clients,
+abusive clients, and both at once. The load generator reads the answers with
+httparse, and checks the status and the whole body of each.
+
+| Clients | Sent | Wrong |
+|---|---|---|
+| keep-alive: groups of 1 to 16 pipelined requests, sized and chunked bodies up to 200 KB, 400, 404 and 405 among them | 76,800,000 requests | 0 |
+| abusive: random bytes, two body lengths, bad chunks, heads and bodies over the limits, cut requests, byte by byte, a bad request after good ones, hanging up on the answers | 384,000 connections | 0 |
+
+Memory was 4 MB at the start, 40 MB at the highest and 28 to 30 MB between
+passes, with no growth from pass to pass. A stop under load took 11 ms, and the
+server logged no error.
+
+`scripts/conform-web.sh` runs the cases and the fuzzer of the experimental
+server against this one. The result is the same, 40 of 42 cases and every MUST,
+since the same parsers decide. 400,000 mutated requests gave no failure, and no
+head was accepted that httparse refuses. Extensions and leading zeros of chunk
+sizes are limited to 16 KiB per body, so that a client cannot send them for
+ever with hardly any data.
+
+### Speed and memory next to `server/`
+
+`scripts/bench-web.sh`: the load generator of `scripts/load.sh` against each
+server in turn, on the same 12-thread machine, 3 rounds of 6.4 million
+requests, every answer checked, 0 wrong. Medians:
+
+| Server | Connections | Requests/s | p50 | p99 | CPU per request | Memory at most |
+|---|---|---|---|---|---|---|
+| `server/`, a thread per connection | 64 | 921,718 | 65.9 us | 131.8 us | 6.8 us | 7 MB |
+| `server/`, epoll, 4 workers | 64 | 716,234 | 70.6 us | 195.3 us | 5.5 us | 8 MB |
+| `server/`, epoll, 12 workers | 64 | 920,396 | 24.7 us | 759.5 us | 7.0 us | 14 MB |
+| **`ironwire-web`**, 12 workers | 64 | **499,220** | 107.5 us | 440.9 us | 11.0 us | 13 MB |
+| `server/`, a thread per connection | 512 | 730,639 | 459.8 us | 1,121.1 us | 8.6 us | 55 MB |
+| `server/`, epoll, 4 workers | 512 | 645,980 | 774.8 us | 1,464.8 us | 6.1 us | 45 MB |
+| `server/`, epoll, 12 workers | 512 | 941,665 | 12.3 us | 4,937.2 us | 6.8 us | 50 MB |
+| **`ironwire-web`**, 12 workers | 512 | **598,412** | 754.2 us | 2,200.2 us | 12.6 us | 21 MB |
+
+So the framework answers about half to nine tenths as many requests as the
+experimental server, for about twice the processor time. That pays
+for what the server does not do: a task per connection that any worker can run, a
+time limit on each request, a request ID in the response and the log, a `Date`,
+typed arguments, middleware, and a handler that can wait for a database. Without
+a network, a request costs 1.5 to 2.2 us in the framework; the rest is the
+kernel and Tokio's scheduling.
+
+### Caveats
+
+- The clients run on the same machine and take a good part of its processor.
+- The machine runs other services and other jobs. We waited until it
+  was idle for a minute, but could not reserve it. The load average in the raw
+  output is still that of our own load test.
+- The log was off, for both. With it on, a line per request costs more.

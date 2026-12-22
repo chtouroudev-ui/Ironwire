@@ -1,0 +1,15 @@
+[package]
+name = "ironwire-test"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Tests an ironwire-web application without a socket"
+license = "Apache-2.0"
+
+[dependencies]
+http = "1"
+httparse = "1"
+ironwire-web = { path = "../ironwire-web" }
+serde = "1"
+serde_json = "1"
+tokio = { version = "1", features = ["io-util", "rt", "time"] }
