@@ -14,6 +14,9 @@ Rust code that uses Ironwire's proven crates through the shared library of
 - `ironwire-messaging`: events between services, with NATS JetStream and
   PostgreSQL.
 - `ironwire-telemetry`: traces and metrics, with OpenTelemetry.
+- `ironwire-openapi`: OpenAPI documents, from the routes and their types.
+- `ironwire-jobs`: work at certain times, on one instance at a time.
+- `ironwire-cache`: values in memory, each loaded once.
 - `ironwire-test`: a client for the tests of an application, without a network.
 - `starter`: what `scripts/new-app.sh` makes a new application of. **To begin,
   follow [docs/getting-started.md](../docs/getting-started.md).**
@@ -104,6 +107,46 @@ What it does not do: HTTP/2, TLS (put a proxy in front, as `deploy/` does),
 WebSockets, and request bodies as a stream, since the proven connection
 machine only answers complete requests. A connection ends after 1,000
 requests, for the same reason. `docs/benchmarks.md` has its speed.
+
+## A document of the API
+
+`ironwire-openapi` makes an OpenAPI 3.1 document from the routes and from the types
+in the signatures of their handlers, with schemas by `schemars` (1.2.3 of 2026-10-12).
+It is a crate of its own: an application without it compiles none of that.
+
+```rust
+let (router, document) = Api::new()
+    .route(
+        "/items/:id",
+        get(show).summary("One item").error(StatusCode::NOT_FOUND, "There is no such item.")
+            .delete(remove).status(StatusCode::NO_CONTENT),
+    )
+    .build(Info::new("Shop", "1.0"));
+let app = router
+    .merge(document.json_route("/openapi.json"))    // who may see it is up to you
+    .merge(document.page_route("/docs"))
+    .with_state(state);
+```
+
+- `Api` takes the place of `Router`, with `nest`, `merge`, and `with` for all else,
+  such as `api.with(|it| it.route_layer(...))`. A route that it has is in the document.
+- **From the types**: parameters, bodies, answers, the errors of the arguments, and
+  that somebody has to be signed in (`AuthUser`, with the feature `security`). They
+  need `JsonSchema`, so add `schemars` to the application, and an answer has to say
+  what it is: `(StatusCode, Json<Item>)`, not `impl IntoResponse`.
+- **From you**: the status, if the handler chooses it. `build` panics if it is
+  missing, or if a `Path` does not fit its pattern. `document.mismatches()` has the
+  answers since the start whose status was not said: let a test look at it.
+- **The rules of `Validate` are not in it**, nor what middleware asks for. Say them
+  with attributes such as `#[schemars(length(min = 1))]`, and with `secured`.
+- Two types with one name, such as the `Model` of two SeaORM entities, become `Model`
+  and `Model2`: give them `#[schemars(rename = "Item")]`.
+- The page has no script and loads nothing. It cannot send requests; other tools can,
+  with the document.
+
+`examples/crud` uses it. Its tests check the document against the schema of OpenAPI
+itself, and the answers of an application against the document. `/health` and `/ready`
+are not in it, nor are headers of answers.
 
 ## A database
 
@@ -264,6 +307,71 @@ that lacks a new field needs `#[serde(default)]`), sessions of `ironwire-securit
 and the outbox of `ironwire-messaging`, which are in PostgreSQL. There are no change
 streams and no GridFS. TLS, `mongodb+srv://` and a set of several servers, where
 another one takes over, were not tested.
+
+## Work at certain times
+
+`ironwire-jobs` runs jobs next to the server. Every instance of a service starts them,
+and PostgreSQL decides who runs one. The schedules of cron are read by `croner` (5.1.0
+of 2026-12-17). An application without this crate compiles none of it.
+
+```rust
+let report = Job::new("report", Schedule::cron("0 3 * * MON-FRI", "Europe/Paris")?, move |run| {
+    let db = own.clone();
+    async move {
+        let transaction = db.begin().await?;
+        write_report(&transaction, run.due()).await?;
+        run.finish_in(&transaction).await?;     // so that its changes count once
+        transaction.commit().await?;
+        Ok(())
+    }
+});
+let jobs = Jobs::new(db.clone()).add(report.limit(Duration::from_secs(600))).start();
+Server::new(app(db.clone()), config).run().await?;
+jobs.stop().await;                              // before `db.close()`
+```
+
+Add `Box::new(JobTables)` to the migrations. The table `jobs` says when each ran last,
+and how that ended.
+
+- **One at a time**, however many instances there are. The clock is that of the
+  database.
+- **A time limit** (`limit`, 5 minutes): a run that takes longer is stopped at its next
+  `await`. One that waits for nothing, such as a long computation, cannot be stopped;
+  it keeps the job until it ends, and the log says so.
+- **Times that were missed come once**, for the last of them, or not at all with
+  `Missed::Skip`. A new job begins with its next time.
+- **An error is not tried again** before the next time. A run whose instance is killed
+  is done again by another one, once its limit is over, 3 times at most. So its work
+  can happen twice, except for what is in the transaction of `finish_in`.
+- **A stop** waits for runs for 20 seconds (`stop_timeout`). One that is stopped then
+  is done again by another instance.
+- When the clocks change, a job at an hour that is left out runs once, right after the
+  gap, and one at an hour that comes twice runs once.
+
+What it does not do: jobs that are made at run time or come from a queue (use
+`ironwire-messaging`), several runs of one job at once, and SQLite.
+
+## A cache
+
+`ironwire-cache` keeps values in the memory of one instance, with `moka` (0.12.16 of
+2026-08-09). An application without this crate compiles none of it.
+
+```rust
+let prices: Cache<i64, Price> = Cache::new(10_000, Duration::from_secs(60));   // in the state
+
+let price = prices.get_or_load(id, || find_price(&db, id)).await?;
+prices.remove(&id).await;       // after a change, once its transaction is committed
+```
+
+- **Many who ask at once cause one load.** If its client hangs up, the next one loads.
+  An error is not kept.
+- **Limits** of time, and of the count or, by `with_sizes`, of the size of the values.
+- **Who asks after `remove` gets nothing from before it**, also if that was still being
+  loaded.
+- `stats()` says how often it was asked, and had to load.
+
+**What to look out for**: a value that is for one user needs the user in its key.
+Another instance does not hear of `remove`, and keeps its value until its time is over.
 
 ## Sign-in
 

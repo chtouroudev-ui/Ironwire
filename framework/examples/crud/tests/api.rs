@@ -214,3 +214,31 @@ async fn a_database_that_goes_away_and_comes_back() {
     }
     test.remove().await;
 }
+
+/// The document is made from the routes; this is what they do in fact.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: scripts/test-data.sh"]
+async fn the_document_is_true() {
+    let test = TestDatabase::create().await;
+    let db = test.connect().await;
+    db.migrate::<Migrator>().await.unwrap();
+    let (router, document) = crud::routes();
+    let client = TestClient::new(router.with_state(db));
+    let movement = json!({"change": 3, "reason": "New"});
+    assert_eq!(client.post("/items").json(&body("A-1")).send().await.status(), 201);
+    assert_eq!(client.put("/items/1").json(&body("A-2")).send().await.status(), 200);
+    assert_eq!(client.post("/items/1/movements").json(&movement).send().await.status(), 201);
+    assert_eq!(client.post("/items").json(&body("A-3")).send().await.status(), 201);
+    assert_eq!(client.delete("/items/2").send().await.status(), 204);
+    for path in ["/items?limit=5", "/items/1", "/items/1/movements"] {
+        assert_eq!(client.get(path).send().await.status(), 200);
+    }
+    assert_eq!(document.mismatches(), [""; 0]);
+
+    let (_, client) = (client, TestClient::new(app(test.connect().await)));
+    assert_eq!(client.get("/openapi.json").send().await.json::<Value>(), *document.json());
+    let schemas = document.json()["components"]["schemas"].as_object().unwrap();
+    assert!(["Item", "ItemBody", "Moved", "Movement"].iter().all(|it| schemas.contains_key(*it)), "{schemas:?}");
+    assert!(client.get("/docs").send().await.text().contains("Puts something in, or takes it out"));
+    test.remove().await;
+}

@@ -1,0 +1,21 @@
+[package]
+name = "ironwire-jobs"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Scheduled jobs for ironwire-web applications, each on one instance at a time, with PostgreSQL"
+license = "Apache-2.0"
+
+[dependencies]
+async-trait = "0.1"
+croner = { version = "5.1", default-features = false, features = ["jiff", "std"] }
+ironwire-data = { path = "../ironwire-data" }
+ironwire-web = { path = "../ironwire-web" }
+# With the time zones in the program, since a small container image has none.
+jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+tracing = "0.1"
+
+[dev-dependencies]
+ironwire-data = { path = "../ironwire-data", features = ["testing"] }
+tokio = { version = "1", features = ["rt-multi-thread"] }

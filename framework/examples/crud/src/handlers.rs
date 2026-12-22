@@ -2,7 +2,8 @@
 
 use crate::entity::{item, movement};
 use ironwire_data::{DataError, Database, Repository};
-use ironwire_web::{AppError, Invalid, IntoResponse, Json, Path, Query, State, StatusCode, Valid, Validate};
+use ironwire_web::{AppError, Invalid, Json, Path, Query, State, StatusCode, Valid, Validate};
+use schemars::JsonSchema;
 use sea_orm::ActiveValue::{NotSet, Set, Unchanged};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde::{Deserialize, Serialize};
@@ -11,13 +12,17 @@ const ITEMS: Repository<item::Model, i64> = Repository::new();
 const MOVEMENTS: Repository<movement::Model, i64> = Repository::new();
 
 /// An item as a client sends it. Its stock starts at 0.
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ItemBody {
+    #[schemars(length(min = 1, max = 40))]
     sku: String,
+    #[schemars(length(min = 1, max = 200))]
     name: String,
     #[serde(default)]
+    #[schemars(length(max = 2000))]
     description: String,
+    #[schemars(range(min = 0))]
     price_cents: i32,
 }
 
@@ -37,10 +42,12 @@ impl Validate for ItemBody {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MovementBody {
+    /// What comes in, or what goes out if it is negative. Not 0.
     change: i32,
+    #[schemars(length(min = 1, max = 200))]
     reason: String,
 }
 
@@ -55,11 +62,13 @@ fn default_limit() -> u64 {
     20
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 pub struct Page {
+    /// The last ID of the page before.
     #[serde(default)]
     after: i64,
     #[serde(default = "default_limit")]
+    #[schemars(range(min = 1, max = 100))]
     limit: u64,
 }
 
@@ -89,7 +98,7 @@ pub async fn list(
 pub async fn create(
     State(db): State<Database>,
     Valid(Json(body)): Valid<Json<ItemBody>>,
-) -> Result<impl IntoResponse, AppError> {
+) -> Result<(StatusCode, [(&'static str, String); 1], Json<item::Model>), AppError> {
     let item = item::ActiveModel {
         id: NotSet,
         sku: Set(body.sku),
@@ -137,7 +146,7 @@ pub async fn movements(
     Ok(Json(movements.map_err(DataError::from)?))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct Moved {
     movement: movement::Model,
     quantity: i32,
@@ -149,7 +158,7 @@ pub async fn move_stock(
     State(db): State<Database>,
     Path(id): Path<i64>,
     Valid(Json(body)): Valid<Json<MovementBody>>,
-) -> Result<impl IntoResponse, AppError> {
+) -> Result<(StatusCode, Json<Moved>), AppError> {
     let transaction = db.begin().await?;
     // The lock makes other movements of this item wait for this one.
     let item = item::Entity::find_by_id(id).lock_exclusive().one(&transaction).await.map_err(DataError::from)?;
