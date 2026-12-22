@@ -1,0 +1,40 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Calls
+mod Guarantee
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from RattleStatements.Proofs.OwnCalls use own_steps
+from Rattle.oneconn.crate.proofs.Calls use after_raw_read, after_write
+from Rattle.oneconn.crate.needs use
+    write_all-write-always-goal, write_all-returns-in-Err-goal, write_all-loop-bytes-preserved-goal,
+    read_in-read-answer-always-goal, read_in-returns-then-answer-lt0-goal, read_in-returns-goal
+
+pub ruleset default_tactic = (auto)
+
+pub write_all-write-always {𝓁} : write_all-write-always-goal {𝓁}
+write_all-write-always known = own_steps λ _. after_write _ _ known.loop-bytes.invariant
+
+pub write_all-returns-in-Err {𝓁} : write_all-returns-in-Err-goal {𝓁}
+write_all-returns-in-Err known =
+    record { plain = tt; io = after_write _ _ known.loop-bytes.invariant known.write.ensures.io.0 }
+
+pub write_all-loop-bytes-preserved {𝓁} : write_all-loop-bytes-preserved-goal {𝓁}
+write_all-loop-bytes-preserved known = after_write _ _ known.loop-bytes.invariant known.write.ensures.io.0
+
+pub read_in-read-answer-always {𝓁} : read_in-read-answer-always-goal {𝓁}
+read_in-read-answer-always known =
+    own_steps λ _ within. after_raw_read _ _ _ known.requires.io.1 known.requires.io.0 within.0
+
+pub read_in-returns-then-answer-lt0 {𝓁} : read_in-returns-then-answer-lt0-goal {𝓁}
+read_in-returns-then-answer-lt0 known = record {
+  plain = record { at_most = λ _ none_is. absurd cc };
+  io = after_raw_read _ _ _ known.requires.io.1 known.requires.io.0 known.read-answer.ensures.io.0;
+}
+
+pub read_in-returns {𝓁} : read_in-returns-goal {𝓁}
+read_in-returns known = record {
+  plain = record { at_most = λ _ some_is. grind (some_is, known.if-count-size.is, known.count.is) };
+  io = after_raw_read _ _ _ known.requires.io.1 known.requires.io.0 known.read-answer.ensures.io.0;
+}

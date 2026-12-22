@@ -1,6 +1,8 @@
 -- The specification of an HTTP/1.1 request head: the request line, then the
 -- header block (RFC 9112, section 2.1). docs/spec-headers.md explains it.
 
+pub mod Allows
+
 from RattleGenerated.Prelude use List, cond, drop, leb, length, ℕ, ◌+◌, ◌-◌
 from Rattle.request_line.specs use parse_request_line
 from Rattle.headers.specs use parse_block

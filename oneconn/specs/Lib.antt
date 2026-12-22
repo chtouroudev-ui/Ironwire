@@ -1,0 +1,17 @@
+-- What `oneconn` claims of its system calls: each is a read of file 0 or a
+-- write to file 1.
+
+pub mod Allows
+
+pub from Rattle.std.specs.System.Io use Own, all_calls
+from Rattle.std.specs.System.Io use Exchange, is_transfer
+from RattleLanguage.Options use all
+from std.Bool use Bool, true, ◌||◌
+from std.List use List
+from std.Path use ◌≡◌
+
+abbrev pub is_allowed : Exchange → Bool
+is_allowed call = is_transfer "read" 0 call || is_transfer "write" 1 call
+
+abbrev pub Allowed : List Exchange → Type 0
+Allowed calls = all is_allowed calls ≡ true

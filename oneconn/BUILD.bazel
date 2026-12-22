@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# A server for one connection, on file descriptors 0 and 1 (systemd's
+# Accept=yes, or inetd), proven never to panic and to make no system call
+# but reads of 0 and writes to 1. See oneconn/README.md.
+rattle_binary(
+    name = "oneconn",
+    o3 = True,
+    deps = [
+        "//crates/request",
+        "@rattle//library/std",
+    ],
+)
