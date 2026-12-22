@@ -243,8 +243,10 @@ Steps of the Rust part, each with its own gate:
    (traces and metrics, with OpenTelemetry), and `examples/shop`, two services.
    Gate: to kill a service or the message server in the middle of work loses
    no accepted event and applies none twice. Done.
-6. A starter template, a getting-started guide and a container image. Gate:
-   the guide, followed as written, gives a running and tested service.
+6. `framework/starter`, `docs/getting-started.md` and a container image that
+   does not run as root. Gate: from a clean clone with the core built, the
+   guide, followed as written, gives a running and tested service. Done
+   (`scripts/test-guide.sh`).
 
 `server/`, the experimental server in Rattle, stays as the comparison.
 

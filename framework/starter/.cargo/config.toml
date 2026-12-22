@@ -1,0 +1,3 @@
+# The folder with libironwire_core.so, the proven core.
+[env]
+IRONWIRE_CORE_LIB_DIR = { value = "../core-lib", relative = true }

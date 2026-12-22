@@ -125,6 +125,14 @@ async fn main() -> std::io::Result<()> {
 | `ironwire-telemetry` | traces across services and metrics, with OpenTelemetry |
 | `ironwire-test` | a client that tests an application without a network |
 
+**To start a service of your own**, with a database, tests and a container
+image: [docs/getting-started.md](docs/getting-started.md). In short, once the
+core is built:
+
+    scripts/new-app.sh ../notes && cd ../notes
+    docker compose up --wait db && set -a && . ./.env && set +a
+    cargo test && cargo run
+
 The sample application, `framework/examples/crud`, needs Docker for its
 PostgreSQL and, once, Bazel and Rattle for the core:
 
@@ -172,7 +180,8 @@ container image behind HTTPS, static files behind a proven path check,
 metrics and CORS. The database, sign-in, request validation and a sample
 application are built in Rust around the proven core, in
 [`framework/`](#the-framework), with HTTP calls, events and traces between
-services; a starter template comes next. See
+services, and a starter for new applications: the six steps that were planned
+are done. Neither it nor its dependencies have had an outside review. See
 [ROADMAP.md](ROADMAP.md).
 
 ## Repository layout

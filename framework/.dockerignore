@@ -1,0 +1,10 @@
+# What a build of an application in Docker needs of this folder: see
+# starter/Dockerfile.
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!ironwire-*
+!core-lib/libironwire_core.so
+!examples
+**/target

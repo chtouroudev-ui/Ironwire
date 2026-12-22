@@ -14,7 +14,9 @@ Rust code that uses Ironwire's proven crates through the shared library of
   PostgreSQL.
 - `ironwire-telemetry`: traces and metrics, with OpenTelemetry.
 - `ironwire-test`: a client for the tests of an application, without a network.
-- `examples/crud`: a sample application, to start from. `examples/shop`: two
+- `starter`: what `scripts/new-app.sh` makes a new application of. **To begin,
+  follow [docs/getting-started.md](../docs/getting-started.md).**
+- `examples/crud`: a sample application. `examples/shop`: two
   services that talk to each other. `examples/bench-crud`:
   the service of `bench/crud/SPEC.md`, to compare with other stacks.
 
@@ -311,6 +313,7 @@ then compare the two databases.
 
     scripts/build-core.sh        # once, and after a change in ffi/ or crates/: needs bazel
     cd framework && cargo test   # needs no bazel, and skips the tests with a database
+    scripts/test-guide.sh        # follows docs/getting-started.md from a clean clone
     scripts/test-data.sh         # those with PostgreSQL or NATS, and the load test of examples/crud
 
 The build script of `ironwire-core` links the library from the directory in
