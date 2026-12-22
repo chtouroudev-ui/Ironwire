@@ -12,7 +12,7 @@ use aws_lc_rs::signature::{
 };
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
-use ironwire_web::{AppError, Config, HeaderMap, IntoResponse, Json, Query, Router, Server, StatusCode, get, post};
+use ironwire_web::{AppError, Config, HeaderMap, IntoResponse, Json, Query, Response, Router, Server, StatusCode, get, post};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -158,6 +158,10 @@ pub struct Behaviour {
     pub secrets: Vec<String>,
     /// The token requests, as they came.
     pub token_requests: Vec<HashMap<String, String>>,
+    /// What it says about access tokens. It does not know any others.
+    pub known_tokens: HashMap<String, Value>,
+    /// Answers introspection with this instead.
+    pub introspection: Option<(StatusCode, &'static str)>,
     grants: HashMap<String, Grant>,
 }
 
@@ -165,6 +169,7 @@ pub struct Provider {
     pub url: String,
     pub behaviour: Mutex<Behaviour>,
     pub key_requests: AtomicUsize,
+    pub introspections: AtomicUsize,
     /// All token requests, good or bad; those in flight; and the most of these.
     pub token_load: [AtomicUsize; 3],
 }
@@ -191,15 +196,18 @@ impl Provider {
             token_lifetime: Some(300),
             secrets: vec![SECRET.to_string()],
             token_requests: Vec::new(),
+            known_tokens: HashMap::new(),
+            introspection: None,
             grants: HashMap::new(),
         };
         let provider = Arc::new(Provider {
             url: format!("http://{}", listener.local_addr().unwrap()),
             behaviour: Mutex::new(behaviour),
             key_requests: AtomicUsize::new(0),
+            introspections: AtomicUsize::new(0),
             token_load: Default::default(),
         });
-        let [a, b, c, d] = std::array::from_fn(|_| provider.clone());
+        let [a, b, c, d, e] = std::array::from_fn(|_| provider.clone());
         let app = Router::new()
             .route("/.well-known/openid-configuration", get(move || std::future::ready(Json(a.metadata()))))
             .route("/jwks", get(move || std::future::ready(b.jwks())))
@@ -217,6 +225,14 @@ impl Provider {
                         Some(status) => (status, "<h1>Sorry</h1>").into_response(),
                         None => provider.token(&headers, &body).into_response(),
                     }
+                }
+            }))
+            .route("/introspect", post(move |headers: HeaderMap, body: String| {
+                let (provider, delay) = (e.clone(), e.behaviour.lock().unwrap().token_delay);
+                async move {
+                    provider.introspections.fetch_add(1, Ordering::SeqCst);
+                    tokio::time::sleep(delay).await;
+                    provider.introspect(&headers, &body)
                 }
             }))
             .with_state(());
@@ -250,6 +266,19 @@ impl Provider {
 
     pub fn token_calls(&self) -> usize {
         self.token_load[0].load(Ordering::SeqCst)
+    }
+
+    fn introspect(&self, headers: &HeaderMap, body: &str) -> Response {
+        let basic = format!("Basic {}", STANDARD.encode(format!("{CLIENT}:{SECRET}")));
+        if headers.get("authorization").and_then(|it| it.to_str().ok()) != Some(&*basic) {
+            return (StatusCode::UNAUTHORIZED, Json(json!({"error": "invalid_client"}))).into_response();
+        }
+        let behaviour = self.behaviour.lock().unwrap();
+        if let Some(answer) = behaviour.introspection {
+            return answer.into_response();
+        }
+        let token = body.split('&').find_map(|it| it.strip_prefix("token=")).unwrap_or_default();
+        Json(behaviour.known_tokens.get(token).cloned().unwrap_or(json!({"active": false}))).into_response()
     }
 
     fn metadata(&self) -> Value {

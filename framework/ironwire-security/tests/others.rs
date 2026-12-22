@@ -91,7 +91,7 @@ async fn client_credentials() {
 async fn nobody_makes_it_read_a_body() {
     let auth = Auth::new();
     let app = Router::new().route("/", post(async || "changed")).before_body(async |auth: Auth, request: Request<()>| {
-        auth.authenticate(request.method(), request.headers()).await.map(drop)
+        auth.authenticate(request.method(), request.headers(), request.extensions()).await.map(drop)
     });
     let mut connection = TestClient::new(app.with_state(auth)).connect();
     connection.write_all(b"POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 1000\r\n\r\n").await.unwrap();

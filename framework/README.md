@@ -189,6 +189,10 @@ let app = Router::new()
   `auth.require_user()` and `auth.require_role("ADMIN")` are middleware for
   routes: 401, and 403 without the role. `user.require_role(...)?` is for a rule
   inside of a handler.
+- **`auth.require_scope("items:write")`** and `user.require_scope(...)?` look at the
+  scopes of the access token (`scope`, or `scp`): what its holder may do, which can
+  be less than what the user may. The 403 names the scope that is missing. The
+  session of a browser has no scopes, so such a route is not for browsers.
 - **Access tokens** (`JWT_ISSUER`, `JWT_AUDIENCE`, `JWT_JWKS_URL`): signed JWTs
   with this exact issuer, one of these audiences, a subject and an end.
   `JWT_ALGORITHMS` (RS256) is the list of what is allowed; a token has no say in
@@ -199,6 +203,24 @@ let app = Router::new()
   10 minutes, and read again when a token names an unknown one, at most every 30
   seconds. If the issuer is away, they are used for up to an hour; then the
   answer is 503.
+- **Tokens that only the issuer can check**, or that it can take back:
+  `Auth::with_introspection(Introspector::new(IntrospectionConfig::from_env()?)?)`
+  instead of `with_jwt` asks it about each token (RFC 7662). Its settings:
+  `INTROSPECTION_URL`, `INTROSPECTION_CLIENT_ID`, `INTROSPECTION_CLIENT_SECRET`,
+  `INTROSPECTION_ISSUER`, `INTROSPECTION_AUDIENCE`, `INTROSPECTION_ROLES_CLAIM`.
+  - An answer has to name one of the audiences and a subject. Some servers name an
+    audience only if they are told to; without one, every token is refused.
+  - An answer is kept for `INTROSPECTION_CACHE_SECONDS` (10), but never after the end
+    of the token: **one that is taken back can be good for that long**. 0 asks for
+    each request. Memory has a hash of each token, not the token, for at most 11,000
+    of them.
+  - Requests with the same token wait for one answer. At most 64 questions are with
+    the server at once, and `INTROSPECTIONS_PER_ADDRESS` (16) for one address, with
+    the same rules behind a proxy as `SIGN_INS_PER_ADDRESS` below.
+  - If the server gives no answer, or does not let the application ask, that is a
+    503, never a yes.
+- **A token that is bound to a key** of its sender (`cnf`: DPoP, mTLS) is refused.
+  Nothing here checks that key, so it could be a stolen one.
 - **Browsers** sign in with OpenID Connect: authorization code, PKCE, `state` and
   `nonce`, each used once. `Oidc::discover(OidcConfig::from_env()?,
   MemoryStore::default())` has `routes()` (`/login`, the path of
@@ -275,9 +297,10 @@ let app = Router::new()
 - The log says why a token or a sign-in was refused, and never has the token.
 
 What it does not do: passwords (that is the provider's work), refresh tokens,
-a sign-out at the provider, encrypted tokens, or tokens that only the issuer can
-check (introspection). An access token is good until its end, even if the issuer
-takes it back, and a session keeps its roles until its own.
+a sign-out at the provider, encrypted tokens, or proofs that a token belongs to its
+sender (DPoP, mTLS). It gives out no tokens either: it is no authorization server,
+for which there is Keycloak, for example. A JWT is good until its end, even if the
+issuer takes it back, and a session keeps its roles until its own.
 
 `cargo audit` names `rsa` 0.9 (RUSTSEC-2023-0071): how long work with a private RSA
 key takes tells something about the key. Here there is no such key, only signatures

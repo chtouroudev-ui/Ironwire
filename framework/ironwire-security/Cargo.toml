@@ -3,7 +3,7 @@ name = "ironwire-security"
 version = "0.0.0"
 edition = "2024"
 publish = false
-description = "Sign-in for ironwire-web applications: JWT, roles, OpenID Connect, CORS"
+description = "Sign-in for ironwire-web applications: JWT, introspection, roles, scopes, OpenID Connect, CORS"
 license = "Apache-2.0"
 
 [features]

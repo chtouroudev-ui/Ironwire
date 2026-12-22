@@ -6,6 +6,7 @@ use crate::jwks::{KeyCache, KeySet, Keys};
 use crate::jwt::Algorithm;
 use crate::seal::SessionKey;
 use crate::session::{Login, SessionStore, Sessions};
+use crate::turns::{Turns, per_address};
 use crate::user::{AuthUser, roles_in};
 use http::{HeaderMap, HeaderValue, StatusCode, header};
 use ironwire_web::settings::{invalid, list, optional, required};
@@ -27,10 +28,8 @@ use serde_json::{Map, Value};
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::io;
-use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tracing::Instrument;
 
 /// The claims that OpenID Connect does not define, such as the roles.
@@ -158,11 +157,8 @@ impl OidcConfig {
             optional(&variable, "OIDC_CLIENT_SECRET")?,
             required(&variable, "OIDC_REDIRECT_URL")?,
         );
-        // The same is true of both: whether clients have addresses of their own.
-        let is_behind_proxy = optional::<usize>(&variable, "MAX_CONNECTIONS_PER_ADDRESS")? == Some(0);
-        let sign_ins = if is_behind_proxy { 0 } else { new.sign_ins_per_address };
         Ok(OidcConfig {
-            sign_ins_per_address: optional(&variable, "SIGN_INS_PER_ADDRESS")?.unwrap_or(sign_ins),
+            sign_ins_per_address: per_address(&variable, "SIGN_INS_PER_ADDRESS", new.sign_ins_per_address)?,
             scopes: list(&variable, "OIDC_SCOPES")?.unwrap_or(new.scopes),
             algorithms: list(&variable, "OIDC_ALGORITHMS")?.unwrap_or(new.algorithms),
             roles_claim: optional(&variable, "OIDC_ROLES_CLAIM")?.unwrap_or(new.roles_claim),
@@ -204,9 +200,8 @@ struct Inner {
     /// The path of `redirect_url`.
     callback: String,
     tries: Mutex<Tries>,
-    /// Places for requests to exchange a code, and how many each address has.
-    exchanges: Arc<Semaphore>,
-    shares: Arc<Shares>,
+    /// Places for requests to exchange a code.
+    turns: Turns,
 }
 
 /// How often one sign-in can ask the provider about a code. More than once only
@@ -214,50 +209,8 @@ struct Inner {
 const MOST_TRIES: u8 = 5;
 /// How many of the last sign-ins to count the tries of.
 const MOST_COUNTED: usize = 10_000;
-/// How many requests to exchange a code can be on their way at once, and how
-/// long one more waits for its turn.
+/// How many requests to exchange a code can be on their way at once.
 const MOST_EXCHANGES: usize = 32;
-const TURN: Duration = Duration::from_secs(5);
-
-/// The places of each address that has a sign-in on its way, with how many of
-/// its sign-ins there are, those that wait among them.
-#[derive(Default)]
-struct Shares(Mutex<HashMap<IpAddr, (Arc<Semaphore>, usize)>>);
-
-/// One of these sign-ins, until it is dropped.
-struct Share {
-    shares: Arc<Shares>,
-    address: IpAddr,
-    place: Option<OwnedSemaphorePermit>,
-}
-
-impl Shares {
-    /// Waits for one of the `limit` places of an address.
-    async fn enter(self: &Arc<Shares>, address: IpAddr, limit: usize) -> Share {
-        let places = {
-            let mut all = self.0.lock().unwrap_or_else(|it| it.into_inner());
-            let (places, count) = all.entry(address).or_insert_with(|| (Arc::new(Semaphore::new(limit)), 0));
-            *count += 1;
-            places.clone()
-        };
-        // Before it waits, so that one who gives up is no longer counted.
-        let mut share = Share { shares: self.clone(), address, place: None };
-        share.place = places.acquire_owned().await.ok();
-        share
-    }
-}
-
-impl Drop for Share {
-    fn drop(&mut self) {
-        let mut all = self.shares.0.lock().unwrap_or_else(|it| it.into_inner());
-        if let Some((_, count)) = all.get_mut(&self.address) {
-            *count -= 1;
-            if *count == 0 {
-                all.remove(&self.address);
-            }
-        }
-    }
-}
 
 /// How often the last sign-ins have asked the provider about a code. It only
 /// protects the provider, so each instance counts for itself, and may forget the
@@ -406,6 +359,7 @@ impl Oidc {
         let redirect = RedirectUrl::new(config.redirect_url.clone()).map_err(io::Error::other)?;
         let provider = Client::from_provider_metadata(metadata, ClientId::new(config.client_id.clone()), secret)
             .set_redirect_uri(redirect);
+        let turns = Turns::new(MOST_EXCHANGES, config.sign_ins_per_address);
         Ok(Oidc(Arc::new(Inner {
             config,
             http,
@@ -415,8 +369,7 @@ impl Oidc {
             sessions,
             callback,
             tries: Mutex::default(),
-            exchanges: Arc::new(Semaphore::new(MOST_EXCHANGES)),
-            shares: Arc::default(),
+            turns,
         })))
     }
 
@@ -479,21 +432,6 @@ impl Oidc {
         redirect(url.as_str(), [self.0.sessions.start_login(&login)?])
     }
 
-    /// A place among the requests to the provider, for as long as it is kept.
-    async fn turn(&self, peer: Option<PeerAddr>) -> Result<impl Send + 'static, AppError> {
-        let limit = self.0.config.sign_ins_per_address;
-        let wait = async {
-            // First its own, so that one address has few in the queue of all.
-            let share = match peer {
-                Some(peer) if limit > 0 => Some(self.0.shares.enter(peer.network(), limit).await),
-                _ => None,
-            };
-            (self.0.exchanges.clone().acquire_owned().await, share)
-        };
-        let turn = tokio::time::timeout(TURN, wait).await;
-        turn.map_err(|_| AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause("too many sign-ins at once"))
-    }
-
     async fn callback(
         &self,
         query: Callback,
@@ -515,7 +453,9 @@ impl Oidc {
             return Err(not_trusted(cause));
         }
         let code = query.code.ok_or_else(|| not_trusted("the provider sent no code"))?;
-        let turn = self.turn(peer).await?;
+        let turn = self.0.turns.wait(peer).await.ok_or_else(|| {
+            AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause("too many sign-ins at once")
+        })?;
         if !self.tries().begin(&login.state) {
             return Err(start_again("the provider was asked too often about this sign-in"));
         }
@@ -635,43 +575,6 @@ impl Oidc {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[tokio::test]
-    async fn an_address_has_its_places() {
-        let shares = Arc::new(Shares::default());
-        let [one, two] = ["192.0.2.1", "192.0.2.2"].map(|it| it.parse().unwrap());
-        let soon = Duration::from_millis(20);
-        let all = [shares.enter(one, 2).await, shares.enter(one, 2).await];
-        // Those that give up leave nothing behind.
-        for _ in 0..3 {
-            assert!(tokio::time::timeout(soon, shares.enter(one, 2)).await.is_err());
-        }
-        assert_eq!(shares.0.lock().unwrap()[&one].1, 2);
-        drop(shares.enter(two, 2).await);
-        let [first, second] = all;
-        drop(first);
-        let third = tokio::time::timeout(soon, shares.enter(one, 2)).await.unwrap();
-        assert!(tokio::time::timeout(soon, shares.enter(one, 2)).await.is_err());
-        drop((second, third));
-        assert!(shares.0.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn no_places_of_addresses_behind_a_proxy() {
-        let read = |more: &[(&str, &str)]| {
-            let given = [
-                ("OIDC_ISSUER", "https://id.example"),
-                ("OIDC_CLIENT_ID", "web"),
-                ("OIDC_REDIRECT_URL", "https://app.example/callback"),
-            ];
-            let all: HashMap<&str, &str> = given.iter().chain(more).copied().collect();
-            OidcConfig::from_variables(|name| all.get(name).map(|it| it.to_string())).unwrap().sign_ins_per_address
-        };
-        assert_eq!(read(&[]), 4);
-        assert_eq!(read(&[("MAX_CONNECTIONS_PER_ADDRESS", "50")]), 4);
-        assert_eq!(read(&[("MAX_CONNECTIONS_PER_ADDRESS", "0")]), 0);
-        assert_eq!(read(&[("MAX_CONNECTIONS_PER_ADDRESS", "0"), ("SIGN_INS_PER_ADDRESS", "9")]), 9);
-    }
 
     #[test]
     fn tries_are_counted_and_forgotten() {

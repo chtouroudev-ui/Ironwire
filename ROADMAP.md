@@ -322,6 +322,8 @@ the earlier plan, is dropped.
 
 - **Signed tokens** for APIs: done (`framework/ironwire-security`): JWT with a
   fixed list of algorithms, and the keys of the issuer, which can rotate.
+- **Scopes and introspection** (RFC 7662): done, for tokens that only their
+  issuer can check or that it takes back.
 - **Sign-in in a browser:** done, at an OpenID Connect provider, with sessions
   on the server, cookies (`HttpOnly`, `Secure`, `SameSite`) and a check of the
   origin of requests that change something. Sessions are in memory, in

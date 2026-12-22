@@ -2,7 +2,7 @@
 
 use crate::fetch::{Http, check_url};
 use crate::jwks::{KeyCache, KeySet, Keys, KeysError};
-use crate::user::{AuthUser, roles_in};
+use crate::user::{AuthUser, is_bound, roles_in, scopes_in};
 use ironwire_web::settings::{invalid, list, optional, required};
 use jsonwebtoken::errors::ErrorKind;
 use jsonwebtoken::{Validation, decode, decode_header};
@@ -137,6 +137,13 @@ pub(crate) enum JwtError {
     Audience,
     /// It lacks a claim that it has to have.
     Claim(&'static str),
+    /// The authorization server says that it is not good, or not any more.
+    Inactive,
+    /// Its sender has to prove more than that they have it, which is not checked
+    /// here.
+    Bound,
+    /// It may be right, but the authorization server did not say so.
+    NoAnswer(&'static str),
     /// It may be right, but there are no keys to check it with.
     NoKeys(KeysError),
 }
@@ -153,6 +160,9 @@ impl fmt::Display for JwtError {
             JwtError::Issuer => "the token has another issuer",
             JwtError::Audience => "the token is for another audience",
             JwtError::Claim(name) => return write!(f, "the token has no valid claim {name}"),
+            JwtError::Inactive => "the token is not active, says the authorization server",
+            JwtError::Bound => "the token is bound to a key or a certificate of its sender (cnf)",
+            JwtError::NoAnswer(why) => why,
             JwtError::NoKeys(error) => return error.fmt(f),
         })
     }
@@ -239,9 +249,13 @@ impl JwtVerifier {
         if claims.get("iss").and_then(Value::as_str) != Some(&config.issuer) {
             return Err(JwtError::Issuer);
         }
+        if is_bound(&claims) {
+            return Err(JwtError::Bound);
+        }
         let subject = claims.get("sub").and_then(Value::as_str).filter(|it| !it.is_empty());
         let subject = subject.ok_or(JwtError::Claim("sub"))?.to_string();
         let roles = roles_in(&claims, &config.roles_claim);
-        Ok(AuthUser::new(config.issuer.clone(), subject, roles).with_claims(claims))
+        let user = AuthUser::new(config.issuer.clone(), subject, roles).with_scopes(scopes_in(&claims));
+        Ok(user.with_claims(claims))
     }
 }
