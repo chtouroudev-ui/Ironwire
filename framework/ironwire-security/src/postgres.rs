@@ -84,7 +84,7 @@ impl MigrationTrait for ProviderSessions {
 ///
 /// The table has hashes of the IDs that browsers have, so whoever reads it can
 /// be nobody else, and what the provider said about each user, in plain text. The
-/// only token in it is the ID token, encrypted, and only if the sign-out needs it.
+/// tokens of the provider are in it only if the application needs them, encrypted.
 /// The clock that counts is that of the database.
 ///
 /// If the database is away, a request with a session is a 503, not a 401.
@@ -171,6 +171,13 @@ impl SessionStore for PostgresStore {
         })
     }
 
+    fn replace<'a>(&'a self, key: &'a str, value: String) -> Stored<'a, bool> {
+        Box::pin(async move {
+            let sql = "UPDATE ironwire_sessions SET value = $2 WHERE key = $1 AND expires_at > now() AND ends_at > now()";
+            Ok(sqlx::query(sql).bind(key).bind(value).execute(&self.db).await?.rows_affected() == 1)
+        })
+    }
+
     fn remove_all<'a>(&'a self, whose: &'a str) -> Stored<'a, u64> {
         Box::pin(async move {
             let sql = "WITH gone AS (DELETE FROM ironwire_sessions WHERE user_key = $1 OR provider_key = $1 RETURNING ends_at)
@@ -183,11 +190,13 @@ impl SessionStore for PostgresStore {
     fn use_once(&self, key: String, lifetime: Duration) -> Stored<'_, bool> {
         Box::pin(async move {
             // Of two at once, the second waits until the first is in, and adds none.
+            // One that has ended may still be there, and counts no more.
             let sql = "INSERT INTO ironwire_sessions (key, value, expires_at, ends_at)
                 SELECT $1, '', it, it FROM (SELECT now() + $2::float8 * interval '1 second' AS it) AS ends
-                ON CONFLICT (key) DO NOTHING";
-            let lifetime = (lifetime + CLOCKS).as_secs_f64();
-            let added = sqlx::query(sql).bind(key).bind(lifetime).execute(&self.db).await?.rows_affected();
+                ON CONFLICT (key) DO UPDATE SET expires_at = excluded.expires_at, ends_at = excluded.ends_at
+                WHERE ironwire_sessions.user_key IS NULL AND ironwire_sessions.ends_at <= now()";
+            let lifetime = if key.starts_with("login:") { lifetime + CLOCKS } else { lifetime };
+            let added = sqlx::query(sql).bind(key).bind(lifetime.as_secs_f64()).execute(&self.db).await?.rows_affected();
             self.clean();
             Ok(added == 1)
         })

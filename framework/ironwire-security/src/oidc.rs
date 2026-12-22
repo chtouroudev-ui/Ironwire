@@ -2,12 +2,13 @@
 //! `state` and `nonce`, through the crate `openidconnect`.
 
 use crate::fetch::{FetchError, Http, check_url};
+use crate::credentials::AccessToken;
 use crate::jwks::{KeyCache, KeySet, Keys};
 use crate::jwt::{Algorithm, JwtError};
 use crate::logout::{self, SignedOut};
 use crate::seal::SessionKey;
-use crate::session::{Login, Record, SessionStore, Sessions};
-use crate::turns::{Turns, per_address};
+use crate::session::{Login, Record, SessionStore, Sessions, UserTokens};
+use crate::turns::{Shares, Turns, per_address};
 use crate::user::{AuthUser, roles_in};
 use http::{HeaderMap, HeaderValue, StatusCode, header};
 use ironwire_web::settings::{invalid, list, optional, required};
@@ -23,8 +24,8 @@ use openidconnect::core::{
 use openidconnect::{
     AccessTokenHash, AdditionalClaims, AdditionalProviderMetadata, AuthorizationCode, ClaimsVerificationError, Client, ClientId, ClientSecret,
     CsrfToken, DiscoveryError, EmptyExtraTokenFields, EndpointMaybeSet, EndpointNotSet, EndpointSet, IdTokenClaims,
-    IdTokenFields, IdTokenVerifier, IssuerUrl, Nonce, OAuth2TokenResponse, PkceCodeChallenge, PkceCodeVerifier,
-    ProviderMetadata, RedirectUrl, RequestTokenError, Scope, SignatureVerificationError, StandardErrorResponse, StandardTokenResponse,
+    IdTokenFields, IdTokenVerifier, NonceVerifier, IssuerUrl, Nonce, OAuth2TokenResponse, PkceCodeChallenge, PkceCodeVerifier,
+    ProviderMetadata, RedirectUrl, RefreshToken, RequestTokenError, Scope, SignatureVerificationError, StandardErrorResponse, StandardTokenResponse,
     TokenResponse,
 };
 use serde::{Deserialize, Serialize};
@@ -33,7 +34,7 @@ use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tracing::Instrument;
 
 /// The claims that OpenID Connect does not define, such as the roles.
@@ -127,6 +128,11 @@ pub struct OidcConfig {
     pub algorithms: Vec<Algorithm>,
     /// `OIDC_ROLES_CLAIM`: the claim of the ID token with the roles. `roles`.
     pub roles_claim: String,
+    /// `OIDC_KEEP_TOKENS`: keep the access token and the refresh token of each user,
+    /// encrypted, so that `Oidc::access_token` can give out the first and renew it
+    /// with the second. `false`. Many providers only give a refresh token if
+    /// `scopes` has `offline_access`.
+    pub keep_tokens: bool,
     /// `SESSION_SECONDS`: how long a session lasts. 8 hours. A role that the
     /// provider takes away still counts until then.
     pub session_lifetime: Duration,
@@ -177,6 +183,7 @@ impl OidcConfig {
             scopes: vec!["profile".to_string(), "email".to_string()],
             algorithms: vec![Algorithm::RS256],
             roles_claim: "roles".to_string(),
+            keep_tokens: false,
             session_lifetime: Duration::from_secs(8 * 3600),
             session_idle: Some(Duration::from_secs(3600)),
             session_keys: Vec::new(),
@@ -229,6 +236,7 @@ impl OidcConfig {
             scopes: list(&variable, "OIDC_SCOPES")?.unwrap_or(new.scopes),
             algorithms: list(&variable, "OIDC_ALGORITHMS")?.unwrap_or(new.algorithms),
             roles_claim: optional(&variable, "OIDC_ROLES_CLAIM")?.unwrap_or(new.roles_claim),
+            keep_tokens: optional(&variable, "OIDC_KEEP_TOKENS")?.unwrap_or(new.keep_tokens),
             session_lifetime: optional(&variable, "SESSION_SECONDS")?.map_or(new.session_lifetime, Duration::from_secs),
             session_idle: optional(&variable, "SESSION_IDLE_SECONDS")?
                 .map_or(new.session_idle, |it| Some(it).filter(|it| *it > 0).map(Duration::from_secs)),
@@ -258,6 +266,8 @@ impl OidcConfig {
 pub struct Oidc {
     providers: Vec<Provider>,
     sessions: Sessions,
+    /// One request of this instance at a time for the new tokens of a session.
+    renewing: Arc<Shares<String>>,
 }
 
 #[derive(Clone)]
@@ -292,6 +302,11 @@ const ID_TOKEN: &[u8] = b"id-token";
 const MOST_TRIES: u8 = 5;
 /// How many of the last sign-ins to count the tries of.
 const MOST_COUNTED: usize = 10_000;
+/// How long to wait for another instance that renews the same tokens.
+const PATIENCE: Duration = Duration::from_secs(15);
+/// How long an access token is good if the provider does not say.
+const UNKNOWN_END: Duration = Duration::from_secs(300);
+
 /// The longest ID token to send to the provider in a URL when a user signs out.
 /// Without it, the provider may ask the user whether they mean it.
 const MOST_HINT: usize = 6000;
@@ -371,6 +386,10 @@ fn not_trusted(cause: &'static str) -> AppError {
     failed(StatusCode::UNAUTHORIZED, "The sign-in failed.", cause)
 }
 
+fn sign_in_again(cause: &'static str) -> AppError {
+    failed(StatusCode::UNAUTHORIZED, "Sign in again.", cause)
+}
+
 /// The longest path to go to after a sign-in. It has to fit into a cookie.
 const MOST_RETURN_TO: usize = 500;
 
@@ -399,6 +418,14 @@ fn redirect(to: &str, cookies: impl IntoIterator<Item = HeaderValue>) -> Result<
         headers.append(header::SET_COOKIE, cookie);
     }
     Ok(response)
+}
+
+/// What to keep of new tokens. If there is no new refresh token, the old one
+/// stays good.
+fn kept_tokens(tokens: &Tokens, old_refresh: Option<String>) -> UserTokens {
+    let lifetime = tokens.expires_in().unwrap_or(UNKNOWN_END).min(Duration::from_secs(365 * 24 * 3600));
+    let refresh = tokens.refresh_token().map(|it| it.secret().clone()).or(old_refresh);
+    UserTokens::new(tokens.access_token().secret().clone(), lifetime, refresh)
 }
 
 impl Oidc {
@@ -452,7 +479,7 @@ impl Oidc {
                 name => io::Error::new(it.kind(), format!("the provider {name}: {it}")),
             })?);
         }
-        Ok(Oidc { providers, sessions })
+        Ok(Oidc { providers, sessions, renewing: Arc::default() })
     }
 
     /// The sessions that sign-ins start, for `Auth::with_sessions`.
@@ -473,6 +500,58 @@ impl Oidc {
         };
         let router = Router::new().route("/logout", post(logout));
         self.providers.iter().fold(router, |router, it| it.routes(router))
+    }
+
+    /// The access token of the user who sends this request, to call another service
+    /// for them. Needs `OidcConfig::keep_tokens`. Shortly before its end, at most
+    /// 30 seconds, it is renewed first, by one request at a time in all instances.
+    ///
+    /// 401 if nobody is signed in, or if the token has ended and cannot be renewed.
+    /// If the provider refuses to renew it, the session ends too, since the
+    /// provider no longer stands for this user. If it is away, that is a 503, and
+    /// the session goes on.
+    pub async fn access_token(&self, method: &Method, headers: &HeaderMap) -> Result<AccessToken, AppError> {
+        let session = Sessions::key_of(headers).ok_or_else(|| sign_in_again("there is no session"))?;
+        let start = Instant::now();
+        let mut turn = None;
+        loop {
+            let record = self.sessions.record_of(&session).await?;
+            let mut record = record.ok_or_else(|| sign_in_again("the session has ended"))?;
+            self.sessions.check(method, headers)?;
+            let provider = self.providers.iter().find(|it| it.0.config.name == record.provider);
+            let provider = provider.ok_or_else(|| sign_in_again("the provider of the session is gone"))?;
+            let tokens = self.sessions.tokens_of(&session, &record);
+            let tokens = tokens.ok_or_else(|| sign_in_again("the session has no tokens"))?;
+            if tokens.is_new() || (tokens.refresh.is_none() && tokens.is_good()) {
+                return Ok(AccessToken(tokens.access.into()));
+            }
+            if tokens.refresh.is_none() {
+                return Err(sign_in_again("the access token has ended, and there is no refresh token"));
+            }
+            if turn.is_none() {
+                turn = Some(self.renewing.enter(session.clone(), 1).await);
+                // Whoever was first may have done it.
+                continue;
+            }
+            if self.sessions.begin_renewal(&session).await? {
+                // In a task of its own: once the provider has given out new tokens,
+                // the old ones may be worth nothing, so they have to be kept even
+                // if the client hangs up.
+                let (provider, session) = (provider.clone(), session.clone());
+                let renewal = async move {
+                    let _turn = turn;
+                    let renewed = provider.renew(&session, &mut record, tokens).await;
+                    provider.0.sessions.end_renewal(&session).await;
+                    renewed
+                };
+                return tokio::spawn(renewal.in_current_span()).await.map_err(AppError::internal)?;
+            }
+            // Another instance is at it.
+            if start.elapsed() > PATIENCE {
+                return Err(AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause("the tokens are being renewed"));
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
     }
 
     async fn logout(&self, method: &Method, headers: &HeaderMap) -> Result<Response, AppError> {
@@ -699,13 +778,14 @@ impl Provider {
             tokens
         };
         let tokens = tokio::spawn(exchange.in_current_span()).await.map_err(AppError::internal)??;
-        let user = self.user(&tokens, Nonce::new(login.nonce)).await?;
+        let user = self.user(&tokens, Some(Nonce::new(login.nonce))).await?;
         let provider_session = user.claim::<String>("sid").filter(|it| !it.is_empty());
         let id_token = tokens.id_token().map(|it| it.to_string());
         let id_token = id_token.filter(|it| self.0.end_session.is_some() && it.len() <= MOST_HINT);
         let id_token = id_token.map(|it| self.0.sessions.seal(ID_TOKEN, it.as_bytes())).transpose()?;
-        let record = Record { user, provider: self.0.config.name.clone(), id_token };
-        let session = self.0.sessions.start(&record, provider_session.as_deref(), headers).await?;
+        let kept = self.0.config.keep_tokens.then(|| kept_tokens(&tokens, None));
+        let mut record = Record { user, provider: self.0.config.name.clone(), id_token, tokens: None };
+        let session = self.0.sessions.start(&mut record, kept.as_ref(), provider_session.as_deref(), headers).await?;
         let session = session.ok_or_else(|| start_again("the provider has ended this sign-in meanwhile"))?;
         let user = &record.user;
         tracing::info!(subject = user.subject(), "signed in");
@@ -726,14 +806,72 @@ impl Provider {
         })
     }
 
-    async fn user(&self, tokens: &Tokens, nonce: Nonce) -> Result<AuthUser, AppError> {
+    /// Gets new tokens for a session, and what the provider now says about its user.
+    async fn renew(&self, session: &str, record: &mut Record, old: UserTokens) -> Result<AccessToken, AppError> {
+        let sessions = &self.0.sessions;
+        // Since it was read, another instance may have renewed them and be done.
+        let Some(newer) = sessions.record_of(session).await? else {
+            return Err(sign_in_again("the session has ended"));
+        };
+        *record = newer;
+        let old = sessions.tokens_of(session, record).unwrap_or(old);
+        if old.is_new() {
+            return Ok(AccessToken(old.access.into()));
+        }
+        let refresh = RefreshToken::new(old.refresh.clone().unwrap_or_default());
+        let request = self.0.client.exchange_refresh_token(&refresh)?;
+        let tokens = match request.request_async(&self.0.http).await {
+            Ok(tokens) => tokens,
+            Err(RequestTokenError::ServerResponse(error)) if *error.error() == CoreErrorResponseType::InvalidGrant => {
+                sessions.end_session(session).await?;
+                return Err(sign_in_again("the provider refused to renew the tokens"));
+            }
+            Err(error) => {
+                let why = match error {
+                    RequestTokenError::Request(error) => error.to_string(),
+                    RequestTokenError::ServerResponse(_) => "it does not let this client renew them".to_string(),
+                    _ => "it sent no valid tokens".to_string(),
+                };
+                tracing::warn!(cause = why, "the tokens of a user could not be renewed");
+                if old.is_good() {
+                    return Ok(AccessToken(old.access.into()));
+                }
+                return Err(AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause(why));
+            }
+        };
+        let new = kept_tokens(&tokens, old.refresh);
+        // An ID token is not needed here. If there is one, it has to be about the
+        // same user, whose roles may have changed.
+        if tokens.id_token().is_some() {
+            match self.user(&tokens, None).await {
+                Ok(user) if user.subject() == record.user.subject() => record.user = user,
+                Err(error) if error.status() == StatusCode::SERVICE_UNAVAILABLE => {
+                    // Without its keys nobody can say; but these tokens must not be
+                    // lost, since the old ones may be worth nothing.
+                    tracing::warn!("what the provider says about a user could not be checked");
+                }
+                _ => {
+                    sessions.end_session(session).await?;
+                    return Err(sign_in_again("the new ID token is not valid, or is about another user"));
+                }
+            }
+        }
+        if !sessions.renew(session, record, &new).await? {
+            return Err(sign_in_again("the session has ended"));
+        }
+        Ok(AccessToken(new.access.into()))
+    }
+
+    /// The user of an ID token. Without a nonce, it is one that came for a refresh
+    /// token, over the connection to the provider.
+    async fn user(&self, tokens: &Tokens, nonce: Option<Nonce>) -> Result<AuthUser, AppError> {
         let no_keys = |error| AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause(error);
         let set = self.0.keys.current().await.map_err(no_keys)?;
-        let claims = match self.claims(tokens, &nonce, &set) {
+        let claims = match self.claims(tokens, nonce.as_ref(), &set) {
             // Perhaps the provider has new keys.
             Err(ClaimsVerificationError::SignatureVerification(SignatureVerificationError::NoMatchingKey)) => {
                 match self.0.keys.newer_than(&set).await {
-                    Some(set) => self.claims(tokens, &nonce, &set),
+                    Some(set) => self.claims(tokens, nonce.as_ref(), &set),
                     None => return Err(not_trusted("the ID token names an unknown key")),
                 }
             }
@@ -767,7 +905,7 @@ impl Provider {
     fn claims(
         &self,
         tokens: &Tokens,
-        nonce: &Nonce,
+        nonce: Option<&Nonce>,
         set: &KeySet,
     ) -> Result<IdTokenClaims<OtherClaims, CoreGenderClaim>, ClaimsVerificationError> {
         let other = |what: &str| ClaimsVerificationError::Other(what.to_string());
@@ -783,7 +921,10 @@ impl Provider {
                     let limit = std::time::SystemTime::now() + Duration::from_secs(60);
                     if std::time::SystemTime::from(time) > limit { Err("in the future".to_string()) } else { Ok(()) }
                 });
-        let claims = token.claims(&verifier, nonce)?;
+        let claims = token.claims(&verifier, |its: Option<&Nonce>| match nonce {
+            Some(nonce) => nonce.verify(its),
+            None => Ok(()),
+        })?;
         // The access token has to be the one that the ID token was made with.
         if let Some(expected) = claims.access_token_hash() {
             let signature = ClaimsVerificationError::SignatureVerification;

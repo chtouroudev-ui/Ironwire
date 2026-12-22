@@ -24,6 +24,9 @@ impl SessionStore for Shared {
     fn load<'a>(&'a self, key: &'a str, idle: Option<Duration>) -> Stored<'a, Option<String>> {
         self.0.load(key, idle)
     }
+    fn replace<'a>(&'a self, key: &'a str, value: String) -> Stored<'a, bool> {
+        self.0.replace(key, value)
+    }
     fn remove_all<'a>(&'a self, whose: &'a str) -> Stored<'a, u64> {
         self.0.remove_all(whose)
     }

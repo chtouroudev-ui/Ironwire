@@ -40,6 +40,9 @@
 - `new-app.sh DIRECTORY`: makes a new application out of `framework/starter`.
 - `test-guide.sh`: runs the commands of `docs/getting-started.md` as they are
   written, from a clean clone.
+- `keycloak.sh start|remove`: a Keycloak in a container of its own, on 127.0.0.1
+  only, and `test-keycloak.sh`, which runs the sign-in of `ironwire-security` against
+  it.
 - `nats-server.sh`: copies the NATS server for the tests out of its image to
   `framework/target/`.
 - `shop.sh stock|orders`: runs one of the two sample services.

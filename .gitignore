@@ -30,4 +30,5 @@ perf.data*
 
 # The address and password of scripts/postgres.sh
 /framework/.postgres.env*
+/framework/.keycloak.env*
 /dist/

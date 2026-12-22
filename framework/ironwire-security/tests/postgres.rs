@@ -50,7 +50,7 @@ impl World {
         provider.change(|it| it.more_metadata = end.as_object().unwrap().clone());
         let config = config(&provider);
         let logout_url = Some(format!("{ORIGIN}/"));
-        let config = OidcConfig { session_keys: vec![SessionKey::random()], logout_url, ..config };
+        let config = OidcConfig { session_keys: vec![SessionKey::random()], logout_url, keep_tokens: true, ..config };
         World { provider, test, db, config }
     }
 
@@ -281,6 +281,49 @@ async fn an_older_table_gets_its_new_column() {
     test.remove().await;
 }
 
+#[tokio::test]
+#[ignore = "needs PostgreSQL"]
+async fn tokens_are_renewed_once_and_belong_to_one_session() {
+    let world = World::new().await;
+    world.provider.change(|it| {
+        it.token_lifetime = Some(2);
+        it.refresh_tokens = Some(Vec::new());
+    });
+    let instances = [world.instance().await, world.instance().await, world.instance().await];
+    let mut browser = Browser::new(&instances[0]);
+    browser.sign_in().await;
+    tokio::time::sleep(Duration::from_millis(2100)).await;
+    world.provider.change(|it| {
+        it.token_lifetime = Some(300);
+        it.token_delay = Duration::from_millis(200);
+    });
+    let all: Vec<_> = (0..12)
+        .map(|count| {
+            let mut copy = Browser { app: instances[count % 3].clone(), cookies: browser.cookies.clone() };
+            tokio::spawn(async move { copy.get("/token").await.text().to_string() })
+        })
+        .collect();
+    let mut tokens = Vec::new();
+    for one in all {
+        tokens.push(one.await.unwrap());
+    }
+    tokens.dedup();
+    assert_eq!((tokens.len(), world.provider.token_calls()), (1, 2));
+
+    // Who can write to the table cannot give the tokens to another session.
+    let mut thief = Browser::new(&instances[0]);
+    thief.sign_in().await;
+    assert_eq!(thief.get("/token").await.status(), 200);
+    let sql = "UPDATE ironwire_sessions SET value = jsonb_set(value::jsonb, '{tokens}', (
+            SELECT value::jsonb -> 'tokens' FROM ironwire_sessions WHERE user_key IS NOT NULL ORDER BY expires_at LIMIT 1
+        ))::text WHERE user_key IS NOT NULL";
+    assert_eq!(world.run(sql).await, 2);
+    assert_eq!(thief.get("/token").await.status(), 401);
+    assert_eq!(thief.get("/me").await.status(), 200);
+    assert_eq!(browser.get("/token").await.text(), tokens[0]);
+    world.end().await;
+}
+
 /// That is no sign-out: the browser keeps its session, and can go on later.
 #[tokio::test]
 #[ignore = "needs PostgreSQL"]
@@ -339,6 +382,10 @@ async fn the_table_and_the_log_let_nobody_in() {
     tracing_subscriber::fmt().with_env_filter("trace").with_ansi(false).with_writer(move || writer.clone()).init();
 
     let world = World::new().await;
+    world.provider.change(|it| {
+        it.token_lifetime = Some(1);
+        it.refresh_tokens = Some(Vec::new());
+    });
     let app = world.instance().await;
     let mut browser = Browser::new(&app);
     let url = browser.login("/login").await;
@@ -347,6 +394,9 @@ async fn the_table_and_the_log_let_nobody_in() {
     let back = browser.authorize(&url).await;
     assert_eq!(browser.get(&back).await.status(), 303);
     secrets.push(browser.cookies["__Host-session"].clone());
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(browser.get("/token").await.status(), 200);
+    assert_eq!(world.provider.token_calls(), 2);
     // One that writes, too.
     world.run("UPDATE ironwire_sessions SET ends_at = now() + interval '1 minute'").await;
     assert_eq!(browser.get("/me").await.status(), 200);
@@ -408,6 +458,25 @@ async fn what_has_ended_is_deleted() {
     assert!(!stores[1].use_once("login:0".to_string(), Duration::from_secs(600)).await.unwrap());
     stores[1].remove("login:0").await.unwrap();
     assert!(stores[2].use_once("login:0".to_string(), Duration::from_secs(600)).await.unwrap());
+
+    // Other notes last no longer than they should.
+    let short = || stores[0].use_once("renewal:1".to_string(), Duration::from_millis(300));
+    assert!(short().await.unwrap());
+    assert!(!short().await.unwrap());
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(short().await.unwrap());
+
+    // A session that has ended gets no new value, and one that has not does.
+    assert!(stores[0].replace("session:8", "new".to_string()).await.unwrap());
+    assert_eq!(stores[1].load("session:8", None).await.unwrap().as_deref(), Some("new"));
+    for column in [
+        "UPDATE ironwire_sessions SET ends_at = now() WHERE key = 'session:8'",
+        "UPDATE ironwire_sessions SET expires_at = now(), ends_at = now() + interval '1 hour' WHERE key = 'session:8'",
+    ] {
+        world.run(column).await;
+        assert!(!stores[0].replace("session:8", "late".to_string()).await.unwrap());
+    }
+    assert!(!stores[0].replace("session:none", "late".to_string()).await.unwrap());
 
     // An ID that is there already takes nobody's session over.
     let same = NewSession {
