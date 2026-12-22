@@ -40,6 +40,8 @@ impl DataError {
             // Appendix A of the manual: a lost connection, too many of them, a
             // deadlock or a conflict of transactions, a statement or a session
             // that was stopped, a database that starts or stops.
+            #[cfg(feature = "sqlite")]
+            error if crate::sqlite::is_busy(error) => true,
             sqlx::Error::Database(error) => error.code().is_some_and(|code| {
                 ["08", "53", "57"].iter().any(|class| code.starts_with(class)) || code == "40001" || code == "40P01"
             }),

@@ -7,7 +7,7 @@ Rust code that uses Ironwire's proven crates through the shared library of
   machine and the response writers, their tests, and a Tokio server and load
   generator that only serve to test them (`examples/`).
 - `ironwire-web`: the web framework.
-- `ironwire-data`: PostgreSQL for its applications.
+- `ironwire-data`: PostgreSQL and SQLite for its applications.
 - `ironwire-mongo`: MongoDB for its applications.
 - `ironwire-security`: who sends a request, and what they may do.
 - `ironwire-client`: HTTP calls to other services.
@@ -167,8 +167,44 @@ async fn move_stock(State(db): State<Database>, ...) -> Result<StatusCode, AppEr
     cd framework
     (. ./.postgres.env && DATABASE_URL=$TEST_DATABASE_URL cargo run --release -p crud)
 
-What it does not do: other databases, read replicas, or a retry of a transaction
+What it does not do: other databases but SQLite, read replicas, or a retry of a transaction
 that PostgreSQL gave up on (a 503, which the client may retry).
+
+### SQLite
+
+With the feature `sqlite`, `sqlite::SqliteDatabase` keeps the data in one file, for an
+application of one instance. `Repository`, entities and migrations are the same.
+Without the feature, nothing of SQLite is compiled; with it, SQLite itself is
+(3.54.1, through SQLx 0.9.1 of 2026-11-18).
+
+```rust
+let db = SqliteDatabase::connect(&SqliteConfig::from_env()?).await?;
+db.migrate::<Migrator>().await?;
+
+ITEMS.find_by_id(db.reader(), id).await?;       // waits for no writer
+ITEMS.save(db.writer(), item).await?;           // one at a time
+let transaction = db.begin().await?;            // the same, for more than one statement
+```
+
+- **One writes at a time**: there is one connection to write, and those who want it
+  wait in a queue, for `SQLITE_BUSY_TIMEOUT_SECONDS` (5), and then get a 503. So do
+  not wait for another service in a transaction. A write through `reader()` is an
+  error.
+- **What is committed is on the disk**: it waits for that each time, which decides how
+  many writes a second there can be. Put many into one transaction.
+- **Settings** (`SqliteConfig`): `SQLITE_PATH`, `SQLITE_POOL_SIZE` (4, to read),
+  `SQLITE_BUSY_TIMEOUT_SECONDS`, `SQLITE_STATEMENT_TIMEOUT_SECONDS` (30: a statement
+  is stopped, and a transaction that is still open then fails at its next long one).
+- **Differences from PostgreSQL**: make tables `STRICT`, or a column takes a value of
+  any type; types are few (times are text or numbers), and a migration that changes a
+  column copies the table. SQL written for one may not run on the other.
+- **The file** can only be read by the user of the application, and is not encrypted.
+  It must not be on a disk of the network. To back it up while it is in use, run
+  `VACUUM INTO`, since a copy of the file alone can lack what is in `-wal`.
+
+What it does not do: several instances on several machines, the fast path that
+`&Database` has, sessions of `ironwire-security`, and the outbox of
+`ironwire-messaging`. No loss of power was tested, only a process that is killed.
 
 ## MongoDB
 
