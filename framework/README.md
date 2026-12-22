@@ -108,8 +108,8 @@ assert_eq!(client.get("/greet/you").send().await.json::<String>(), "Hello you");
 ```
 
 What it does not do: HTTP/2, TLS (put a proxy in front, as `deploy/` does),
-WebSockets, and request bodies as a stream, since the proven connection
-machine only answers complete requests. A connection ends after 1,000
+and request bodies as a stream, since the proven connection machine only
+answers complete requests. A connection ends after 1,000
 requests, for the same reason. `docs/benchmarks.md` has its speed.
 
 ## Files of settings
@@ -661,6 +661,42 @@ issuer takes it back, and a session keeps its roles until its own.
 `cargo audit` names `rsa` 0.9 (RUSTSEC-2023-0071): how long work with a private RSA
 key takes tells something about the key. Here there is no such key, only signatures
 to check. The fix is in 0.10, but the newest `openidconnect`, 4.1, needs 0.9.
+
+## WebSocket
+
+`ironwire-websocket` lets a handler talk with a client for as long as both like, with
+`tokio-tungstenite` (0.30.0 of 2026-07-11). An application without this crate compiles
+none of it.
+
+```rust
+async fn chat(user: User, upgrade: WebSocketUpgrade) -> Result<Response, AppError> {
+    upgrade.start(async move |mut socket| {
+        while let Some(message) = socket.receive().await? {
+            socket.send(message).await?;
+        }
+        Ok(())
+    })
+}
+```
+
+- **Pages of other sites are refused.** A browser sends the cookies of a user with such a
+  request, whatever page asks, and no CORS stops that. So the `Origin` has to be the
+  `Host`, or one that you name with `allow_origin`. Behind a proxy, let it pass on `Host`.
+- **Limits**: a message has 64 KiB at most (`max_message`), whole or in pieces, and a
+  longer one is refused before it is read. A client that says nothing for 30 s (`idle`) is
+  asked, and has to answer in as long again. One that does not read gets
+  `WRITE_TIMEOUT_SECONDS`. Each keeps its place among `MAX_CONNECTIONS`.
+- **It ends with a reason**: 1000 when the handler is done, 1011 after an error, which is
+  in the log and not in the reason, 1001 when the server stops, or one of yours (`close`).
+- `receive` can wait next to something else in `tokio::select!`, and loses nothing.
+- Who the client is, is asked once, at the start: **a session that ends does not end the
+  conversation**. If that matters, look again from time to time.
+- A message for all clients of several instances has to go through something they share,
+  such as Redis or events.
+
+What it does not do: compression, WebSocket over HTTP/2, STOMP, and calls to other
+servers. The proven connection machine ends with the answer to the request; what comes
+after is Rust only.
 
 ## Calls to other services
 

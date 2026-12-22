@@ -66,6 +66,7 @@ ironwire/
 │   ├── ironwire-data/       # PostgreSQL and SQLite: pool, repositories, transactions, migrations
 │   ├── ironwire-jobs/       # work at certain times, on one instance at a time
 │   ├── ironwire-mail/       # e-mail over SMTP
+│   ├── ironwire-websocket/  # talks with a client that go on after HTTP
 │   ├── ironwire-manage/     # health, information, metrics, on an address of their own
 │   ├── ironwire-messaging/  # events between services: NATS JetStream, outbox, inbox
 │   ├── ironwire-mongo/      # MongoDB: repositories, filters, transactions

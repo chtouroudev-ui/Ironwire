@@ -40,6 +40,7 @@ mod router;
 mod server;
 pub mod settings;
 pub mod trace;
+pub mod upgrade;
 mod validate;
 
 pub use body::Body;
@@ -55,7 +56,7 @@ pub use server::Server;
 pub use validate::{Invalid, Valid, Validate};
 
 pub use bytes::Bytes;
-pub use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header};
+pub use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, Version, header};
 
 /// A request, with its whole body unless a middleware changed it.
 pub type Request<B = Body> = http::Request<B>;

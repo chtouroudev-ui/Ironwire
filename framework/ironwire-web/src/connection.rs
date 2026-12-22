@@ -6,6 +6,7 @@
 //! is not proven.
 
 use crate::server::{Held, Shared, Stage, allow, answer, refuse};
+use crate::upgrade;
 use crate::{AppError, Request, Response};
 use bytes::{Buf, Bytes, BytesMut};
 use http::{HeaderName, HeaderValue, Method, StatusCode, Uri, header};
@@ -138,6 +139,7 @@ where
 
 impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
     async fn serve(mut self) -> io::Result<()> {
+        let mut switched = None;
         let mut life = Lifecycle::new();
         loop {
             let mut seen = self.next_request();
@@ -155,9 +157,13 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
             };
             let error = match (life.on(event), seen) {
                 (Action::Answer { close }, Ok(Some(ready))) => {
-                    if !self.respond(ready.request, ready.version, close).await? {
-                        // The end of this body is the end of the connection.
+                    if !self.respond(ready.request, ready.version, close, &mut switched).await? {
+                        // The end of this body is the end of the connection, or of HTTP on it.
                         life.on(Event::Idle);
+                        if let Some(work) = switched {
+                            upgrade::leave(self.io, self.input.freeze(), self.shared, work).await;
+                            return Ok(());
+                        }
                         return self.io.shutdown().await;
                     }
                     self.idle = Instant::now() + self.shared.config.idle_timeout;
@@ -448,11 +454,17 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
     }
 
     /// Runs the application, and writes what it answers. False if the
-    /// connection has to end with this body.
-    async fn respond(&mut self, request: Request, version: Version, close: bool) -> io::Result<bool> {
+    /// connection has to end with this body, or if `switched` has who goes on with it.
+    async fn respond(
+        &mut self,
+        request: Request,
+        version: Version,
+        close: bool,
+        switched: &mut Option<upgrade::Work>,
+    ) -> io::Result<bool> {
         let is_head = request.method() == Method::HEAD;
         let mut work = pin!(answer(request, self.peer, self.shared.clone()));
-        let response = match poll_fn(|cx| Poll::Ready(work.as_mut().poll(cx))).await {
+        let mut response = match poll_fn(|cx| Poll::Ready(work.as_mut().poll(cx))).await {
             Poll::Ready(it) => it,
             Poll::Pending => {
                 // Do not hold back the answers before this one.
@@ -462,6 +474,14 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
         };
         // The handler has had the body.
         self.held.set(0);
+        if version == Version::Http11
+            && let Some(work) = upgrade::take(&mut response)
+            && write_switch(&mut self.output, &response)
+        {
+            self.flush().await?;
+            *switched = Some(work);
+            return Ok(false);
+        }
         self.write(response, version, is_head, close).await
     }
 
@@ -480,7 +500,7 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
             let given = response.headers().get(header::CONTENT_LENGTH).and_then(|it| it.to_str().ok()?.parse().ok());
             length = given.or(if is_head { length } else { None });
         }
-        let is_bare = is_head || has_no_body(response.status());
+        let mut is_bare = is_head || has_no_body(response.status());
         // HTTP/1.0 has no chunks: there, the end of the connection ends a body
         // of unknown length.
         let ends = length.is_none() && version == Version::Http10 && !is_bare;
@@ -491,6 +511,7 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
             tracing::error!(status = response.status().as_u16(), "the head of a response is not valid");
             response = refuse(AppError::new(StatusCode::INTERNAL_SERVER_ERROR), self.peer, &self.shared);
             length = response.body().full().map(Bytes::len);
+            is_bare = is_head;
             if !write_head(&mut self.output, &response, version, length, close) {
                 return Err(io::Error::other("the response of an error is not valid"));
             }
@@ -649,7 +670,7 @@ fn write_head(
     close: bool,
 ) -> bool {
     let status = response.status();
-    // A 1xx is not a final answer, and to change the protocol is not supported.
+    // A 1xx is not a final answer. `write_switch` is for a 101.
     if status.is_informational() || !push_status(out, status.as_u16(), status.canonical_reason().unwrap_or("").as_bytes())
     {
         return false;
@@ -680,6 +701,22 @@ fn write_head(
         valid &= push_field(out, b"connection", b"keep-alive");
     }
     out.extend_from_slice(b"\r\n");
+    valid
+}
+
+/// Appends the head of a 101. False, and nothing, if a part of it is not valid.
+fn write_switch(out: &mut Vec<u8>, response: &Response) -> bool {
+    let start = out.len();
+    let mut valid = push_status(out, 101, b"Switching Protocols") && push_field(out, b"connection", b"upgrade");
+    for (name, value) in response.headers() {
+        if ![header::CONNECTION, header::TRANSFER_ENCODING, header::CONTENT_LENGTH].contains(name) {
+            valid = valid && push_field(out, name.as_str().as_bytes(), value.as_bytes());
+        }
+    }
+    out.extend_from_slice(b"\r\n");
+    if !valid {
+        out.truncate(start);
+    }
     valid
 }
 

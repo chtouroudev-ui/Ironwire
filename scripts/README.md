@@ -50,6 +50,8 @@
 - `mail.sh start|remove`: two mail servers in containers of their own, on 127.0.0.1
   only, which deliver nothing, and `test-mail.sh`, which runs the tests of
   `ironwire-mail` against them.
+- `test-websocket.sh`: lets the Autobahn test suite, in a container, judge
+  `ironwire-websocket`.
 - `nats-server.sh`: copies the NATS server for the tests out of its image to
   `framework/target/`.
 - `shop.sh stock|orders`: runs one of the two sample services.

@@ -211,8 +211,12 @@ async fn heads_of_responses() {
     let (text, body) = head("GET /framing HTTP/1.1\r\nHost: a\r\n\r\n").await;
     assert!(text.contains("\r\ncontent-length: 5") && !text.contains("connection") && !text.contains("transfer"));
     assert_eq!(body, "hello");
-    // Not a final answer.
-    assert!(head("GET /continue HTTP/1.1\r\nHost: a\r\n\r\n").await.0.starts_with("http/1.1 500 "));
+    // Not a final answer. The error has its body, and the next answer comes after that.
+    let continued = "GET /continue HTTP/1.1\r\nHost: a\r\n\r\n";
+    assert!(head(continued).await.0.starts_with("http/1.1 500 "));
+    let both = answers(&client, format!("{continued}GET /hello HTTP/1.1\r\nHost: a\r\n\r\n")).await;
+    assert_eq!((both.len(), both[0].0, &both[1]), (2, 500, &ok(&["hello"])[0]));
+    assert!(both[0].1.contains("500"), "{both:?}");
 }
 
 #[tokio::test]
@@ -414,4 +418,25 @@ async fn connections_over_the_limit_wait() {
     drop(first);
     let read = timeout(Duration::from_secs(5), second.read(&mut buffer)).await;
     assert!(read.unwrap().unwrap() > 0);
+}
+
+/// A handler can go on with the connection in another protocol, if the client has one that knows of that.
+#[tokio::test]
+async fn another_protocol() {
+    let app = Router::new()
+        .route("/", get(async || {
+            upgrade::switch("reverse", async |mut io| {
+                let mut line = [0; 3];
+                io.read_exact(&mut line).await.unwrap();
+                line.reverse();
+                io.write_all(&line).await.unwrap();
+            })
+        }))
+        .with_state(());
+    let client = TestClient::new(app);
+    let answer = client.raw(b"GET / HTTP/1.1\r\nHost: a\r\n\r\nabc").await;
+    let answer = String::from_utf8(answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 101 Switching Protocols\r\nconnection: upgrade\r\n"), "{answer}");
+    assert!(answer.contains("\r\nupgrade: reverse\r\n") && answer.ends_with("\r\n\r\ncba"), "{answer}");
+    assert_eq!(answers(&client, "GET / HTTP/1.0\r\n\r\nabc").await[0].0, 500);
 }

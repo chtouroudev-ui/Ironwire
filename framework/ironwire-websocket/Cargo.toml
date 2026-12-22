@@ -1,0 +1,20 @@
+[package]
+name = "ironwire-websocket"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "WebSocket for ironwire-web applications"
+license = "Apache-2.0"
+
+[dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+ironwire-web = { path = "../ironwire-web" }
+tokio = { version = "1", features = ["io-util", "macros", "sync", "time"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+tracing = "0.1"
+
+[dev-dependencies]
+ironwire-test = { path = "../ironwire-test" }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "test-util", "time"] }
+tower-layer = "0.3"
+tower-service = "0.3"

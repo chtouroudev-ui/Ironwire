@@ -411,7 +411,7 @@ does; `framework/README.md` says what it does not do. None of it is proven.
 | `actuator`, `micrometer-metrics` | `ironwire-manage`: health in detail, settings and metrics on a port of their own | done, to read only: it changes nothing |
 | `data-redis`, `data-redis-reactive`, `session-data-redis` | `ironwire-redis`: a connection that comes back, `SharedCache`; `RedisStore` of `ironwire-security` for sessions | done, without a cluster, Sentinel, and publish and subscribe |
 | `mail` | `ironwire-mail`: over SMTP, encrypted | done, without DKIM and OAuth2 |
-| `websocket` | WebSocket | planned (9) |
+| `websocket` | `ironwire-websocket` | done, without compression and STOMP |
 | `kafka`, `rabbitmq`, `amqp`, `amqp-rabbitmq` | as `ironwire-messaging`, which has NATS JetStream today | planned (10): RabbitMQ first, then Kafka |
 | `batch`, `batch-jdbc` | long work that goes on where it stopped | planned (11) |
 | `graphql` | GraphQL with limits | planned (12) |
