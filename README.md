@@ -183,7 +183,8 @@ application are built in Rust around the proven core, in
 [`framework/`](#the-framework), with HTTP calls, events and traces between
 services, and a starter for new applications: the six steps that were planned
 are done. Neither it nor its dependencies have had an outside review. See
-[ROADMAP.md](ROADMAP.md).
+[ROADMAP.md](ROADMAP.md). What comes next
+is in its [backlog](ROADMAP.md#backlog).
 
 ## Repository layout
 

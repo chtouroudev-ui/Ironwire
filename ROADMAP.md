@@ -366,3 +366,44 @@ says, not everywhere: the compilers, the kernel, the reverse proxy, the
 database, the Rust part with its dependencies, and the unproven glue are
 trusted. Production use needs Rattle to be stable and supported, and the
 security-sensitive parts (phase 11 in particular) to be audited.
+
+## Backlog
+
+Planned on 2026-12-22, in this order. The first is in progress, the other
+three have not started. The ideas came from a comparison with [segments.rs](https://segments.rs), a registry of Rattle
+packages with an HTTPS server written in Rattle. Only ideas are taken: its
+code is under the PolyForm Small Business licence, so none of it may be
+copied into this repository.
+
+1. **A server program with a proof of its own** (in progress). `server/` is built with
+   `proved = False`. Try a separate program that serves one connection on
+   file descriptors 0 and 1 (a systemd socket with `Accept=yes`) and exits:
+   no `accept`, no threads. It would use the raw calls of `std::os::linux`,
+   which have `io` contracts, and not `std::net`, which is unconfined.
+   - Steps: read, write and a fixed answer; then `parse_request`,
+     `lifecycle` and `dispatch_indexed`; then time limits.
+   - Gate: `bazel build` checks, with no admit and no added axiom, that the
+     program never panics and makes only the system calls on a fixed list;
+     its speed is published next to the threads mode, with keep-alive and
+     with one connection per request.
+   - Stop if the first step cannot be proven, and write down why.
+     `server/` stays as it is either way.
+2. **A guarantee card for each crate:** what is proven, the axioms, the
+   system calls and the toolchain, on one short page.
+   - Gate: the cards are generated from the build's verdicts, not written by
+     hand, and a script fails when one is out of date.
+3. **A prebuilt toolchain for contributors**, instead of hours of
+   bootstrap. The one of segments.rs says it is built from the commit that
+   we pin (`3237c14`); it also ships recorded proof results that are not
+   checked again by default.
+   - Steps: compare the hash of its compiler with that of our own bootstrap;
+     read its licence; build `//crates/...` with it, with its recorded
+     results turned off (`--define checked=off`).
+   - Gate: the hashes are equal and every proof passes. Only then is it an
+     option in `docs/setup.md`, next to the bootstrap.
+4. **HTTP/2, a study first.** Frames, HPACK and streams are a large piece of
+   work, and a reverse proxy can already speak HTTP/2 to browsers.
+   - Gate: a written spec and an estimate, then a decision to build or drop.
+
+Not planned: TLS, QUIC and cryptography in Rattle. They need an outside
+security review, and the reverse proxy already terminates HTTPS.
