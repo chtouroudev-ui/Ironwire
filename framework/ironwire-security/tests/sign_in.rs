@@ -6,10 +6,10 @@ mod browser;
 
 use browser::{Browser, ORIGIN, application, config};
 use common::{CLIENT, Key, Provider, b64, hmac_token, now};
-use ironwire_security::{Algorithm, KeyCache, MemoryStore, Oidc, OidcConfig, SessionStore};
+use ironwire_security::{Algorithm, KeyCache, MemoryStore, NewSession, Oidc, OidcConfig, SessionStore};
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 #[tokio::test]
 async fn signs_in_and_out() {
@@ -321,9 +321,12 @@ async fn sessions_end_and_change() {
 #[tokio::test]
 async fn the_store_is_bounded() {
     let store = MemoryStore::new(2);
-    let (now, later) = (SystemTime::now(), SystemTime::now() + Duration::from_secs(60));
-    let save = |key: &str, expires| store.save(key.to_string(), "value".to_string(), expires);
-    let use_once = |key: &str, expires| store.use_once(key.to_string(), expires);
+    let (now, later) = (Duration::ZERO, Duration::from_secs(60));
+    let save = |key: &str, lifetime| {
+        let (key, user, value) = (key.to_string(), "user:1".to_string(), "value".to_string());
+        store.save(NewSession { key, user, value, lifetime, idle: None })
+    };
+    let use_once = |key: &str, lifetime| store.use_once(key.to_string(), lifetime);
     assert!(use_once("login:1", later).await.unwrap());
     assert!(!use_once("login:1", later).await.unwrap());
     assert!(use_once("login:2", now).await.unwrap());
@@ -335,11 +338,47 @@ async fn the_store_is_bounded() {
     assert!(use_once("login:4", later).await.unwrap());
     // Sign-ins do not lock out anybody's session.
     save("session:1", later).await.unwrap();
-    assert_eq!(store.load("session:1").await.unwrap().as_deref(), Some("value"));
+    assert_eq!(store.load("session:1", None).await.unwrap().as_deref(), Some("value"));
     save("session:2", now).await.unwrap();
-    assert_eq!(store.load("session:2").await.unwrap(), None);
+    assert_eq!(store.load("session:2", None).await.unwrap(), None);
     store.remove("session:1").await.unwrap();
-    assert_eq!(store.load("session:1").await.unwrap(), None);
+    assert_eq!(store.load("session:1", None).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_session_that_nobody_uses_ends() {
+    let provider = Provider::start().await;
+    let seconds = Duration::from_secs;
+    let times = |it: OidcConfig| OidcConfig { session_lifetime: seconds(4), session_idle: Some(seconds(2)), ..it };
+    let app = application(times(config(&provider))).await;
+    let (mut used, mut idle) = (Browser::new(&app), Browser::new(&app));
+    assert_eq!(used.sign_in().await.status(), 303);
+    assert_eq!(idle.sign_in().await.status(), 303);
+    let start = std::time::Instant::now();
+    while start.elapsed() < Duration::from_millis(3000) {
+        assert_eq!(used.get("/me").await.status(), 200, "{:?}", start.elapsed());
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    assert_eq!(idle.get("/me").await.status(), 401);
+    // Not for ever, however often it is used.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(used.get("/me").await.status(), 401);
+}
+
+#[tokio::test]
+async fn all_sessions_of_a_user_end() {
+    let provider = Provider::start().await;
+    let app = application(config(&provider)).await;
+    let (mut one, mut two, mut other) = (Browser::new(&app), Browser::new(&app), Browser::new(&app));
+    assert_eq!(one.sign_in().await.status(), 303);
+    assert_eq!(two.sign_in().await.status(), 303);
+    provider.change(|it| it.change_claims = Some(Box::new(|it| it["sub"] = json!("user-2"))));
+    assert_eq!(other.sign_in().await.status(), 303);
+    assert_eq!(one.send("POST", "/everywhere", &[("Origin", ORIGIN)]).await.text(), "2");
+    for browser in [&mut one, &mut two] {
+        assert_eq!(browser.get("/me").await.status(), 401);
+    }
+    assert_eq!(other.get("/me").await.text(), "user-2");
 }
 
 #[tokio::test]

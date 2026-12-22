@@ -1786,10 +1786,12 @@ dependencies = [
 name = "ironwire-security"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "aws-lc-rs",
  "base64 0.23.1",
  "cookie",
  "http",
+ "ironwire-data",
  "ironwire-test",
  "ironwire-web",
  "jsonwebtoken",

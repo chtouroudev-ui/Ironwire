@@ -324,8 +324,8 @@ the earlier plan, is dropped.
   fixed list of algorithms, and the keys of the issuer, which can rotate.
 - **Sign-in in a browser:** done, at an OpenID Connect provider, with sessions
   on the server, cookies (`HttpOnly`, `Secure`, `SameSite`) and a check of the
-  origin of requests that change something. Sessions are in memory, or in a
-  store of the application.
+  origin of requests that change something. Sessions are in memory, in
+  PostgreSQL for several instances, or in a store of the application.
 - **Passwords**, and rate limits on sign-in: left to the provider, which has to
   do both anyway. Not planned here.
 
