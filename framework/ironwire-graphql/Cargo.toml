@@ -1,0 +1,18 @@
+[package]
+name = "ironwire-graphql"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "GraphQL for ironwire-web applications, with limits on what a query can cost"
+license = "Apache-2.0"
+
+[dependencies]
+async-graphql = { version = "7.2.1", default-features = false, features = ["dataloader"] }
+ironwire-web = { path = "../ironwire-web" }
+serde_json = "1"
+tokio = { version = "1", features = ["time"] }
+tracing = "0.1"
+
+[dev-dependencies]
+ironwire-test = { path = "../ironwire-test" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

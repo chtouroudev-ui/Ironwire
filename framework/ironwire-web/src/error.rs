@@ -4,6 +4,7 @@ use crate::{IntoResponse, Response};
 use http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use serde::ser::{Serialize, SerializeMap, SerializeStruct, Serializer};
 use std::borrow::Cow;
+use std::fmt;
 use std::sync::Arc;
 
 /// Any error.
@@ -141,6 +142,16 @@ impl AppError {
 }
 
 /// As for `anyhow::Error`: this works because `AppError` is itself no `Error`.
+impl fmt::Display for AppError {
+    /// What the client gets to know. The cause is not in it: see `cause`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.detail() {
+            Some(detail) => write!(f, "{}: {detail}", self.0.status),
+            None => write!(f, "{}", self.0.status),
+        }
+    }
+}
+
 impl<E: std::error::Error + Send + Sync + 'static> From<E> for AppError {
     fn from(error: E) -> AppError {
         AppError::internal(error)
@@ -187,5 +198,17 @@ impl IntoResponse for AppError {
         response.headers_mut().insert(header::CONTENT_TYPE, kind);
         response.extensions_mut().insert(Raised(Arc::new(self)));
         response
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn its_text_has_no_cause() {
+        let error = AppError::conflict("It is there.").with_cause("hunter2");
+        assert_eq!(error.to_string(), "409 Conflict: It is there.");
+        assert_eq!(AppError::internal("hunter2").to_string(), "500 Internal Server Error");
     }
 }

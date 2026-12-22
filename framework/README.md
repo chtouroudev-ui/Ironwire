@@ -16,7 +16,9 @@ Rust code that uses Ironwire's proven crates through the shared library of
 - `ironwire-telemetry`: traces and metrics, with OpenTelemetry.
 - `ironwire-manage`: health, information and metrics, on an address of their own.
 - `ironwire-openapi`: OpenAPI documents, from the routes and their types.
+- `ironwire-graphql`: GraphQL with limits on what a query can cost.
 - `ironwire-jobs`: work at certain times, on one instance at a time.
+- `ironwire-batch`: long work in small parts, which goes on where it stopped.
 - `ironwire-config`: settings from files, with profiles.
 - `ironwire-cache`: values in memory, each loaded once.
 - `ironwire-redis`: Redis, and a cache that all instances share.
@@ -183,6 +185,49 @@ let app = router
 `examples/crud` uses it. Its tests check the document against the schema of OpenAPI
 itself, and the answers of an application against the document. `/health` and `/ready`
 are not in it, nor are headers of answers.
+
+## GraphQL
+
+`ironwire-graphql` puts [`async-graphql`](https://crates.io/crates/async-graphql) (7.2.1,
+January 2026) behind a handler. The client writes the query, so it also says how much work
+that is. These limits are on unless you change them:
+
+| Limit | Default |
+|---|---|
+| fields in each other, `max_depth` | 10 |
+| cost, `max_cost`: 1 for each field, or what `#[graphql(complexity = "...")]` says | 200 |
+| length of the text, `max_length` | 20,000 bytes |
+| time, `time_limit` | 20 s |
+| the schema, for clients that ask for it, `public_schema` | hidden |
+
+```rust
+async fn graphql(State(graph): State<Graph<Query, Mutation>>, user: User, request: GraphRequest) -> Answer {
+    graph.run(request.data(user)).await
+}
+
+let graph = Graph::new(Query, Mutation).data(db).finish();
+let app = Router::new().route("/graphql", post(graphql)).with_state(graph);
+```
+
+- Say what a list costs, or 200 of them cost as much as one:
+  `#[graphql(complexity = "first as usize * child_complexity")]`, and a `maximum` for `first`.
+- An `AppError` of a resolver reaches the client with its detail and its status, as from any
+  handler. Of any other error, the client only hears `Internal Server Error`, and the log has
+  the rest. `async_graphql::Error::new("...")` is a text for the client. The field that
+  failed is missing in the answer, and not `null`, as `async-graphql` does it.
+- Fragments in fragments can make a short query endless. That is counted before anything
+  walks through them, so it takes no time.
+- Only a POST with JSON is read. A page of another site cannot send that with the cookies of
+  a user.
+- What a user may see is for the resolvers to check: there are no rules by field here. A
+  hidden schema is no protection.
+
+It does not do: subscriptions, uploads of files, many queries in one request, queries that
+are stored on the server, a page to try queries on, and a schema in parts (federation). For
+many items with one `SELECT`, use the `DataLoader` of `async-graphql`; nothing here warns of
+a query for each item. Its `LruCache` is of a version with a known fault,
+[RUSTSEC-2026-0253](https://rustsec.org/advisories/RUSTSEC-2026-0253), which needs a key that
+panics when it is dropped. No text or number does that, and nothing here uses that cache.
 
 ## A database
 
@@ -386,6 +431,48 @@ and how that ended.
 
 What it does not do: jobs that are made at run time or come from a queue (use
 `ironwire-messaging`), several runs of one job at once, and SQLite.
+
+## Batches
+
+`ironwire-batch` does long work in small parts, and goes on where it stopped: an import
+of a file, a calculation for every customer. An application without this crate compiles
+none of it. It needs the migration `BatchTables`.
+
+```rust
+struct Import(Lines);
+
+impl Step for Import {
+    type Place = u64;       // where the next part begins: a byte, an ID, a page
+
+    async fn part(&self, place: Option<u64>, part: &mut Part) -> Result<Option<u64>, AppError> {
+        let (lines, next) = self.0.read(place.unwrap_or(0), 500).await?;
+        for line in lines {
+            part.item(&format!("byte {}", line.start), async |db| save(db, line.text()?).await).await?;
+        }
+        Ok(next)
+    }
+}
+
+let batch = Batch::new("import-customers").skip_limit(100).step("read", Import(Lines::new(path)));
+batch.run(&db, "2026-12-22").await?;            // the key says which one it is
+```
+
+- **Each part counts once or not at all.** Its changes and the place where the next one
+  begins are in one transaction. After a crash, an error or `run_until`, the next run with
+  the same key goes on there, and one that is done is not done again.
+- **One instance at a time.** If that is killed, another one can go on after 30 s
+  (`lease`). An instance that has lost its turn without knowing it cannot commit.
+- **An item that fails is left out** if `Part::item` does it, with the reason in the table
+  `batch_skips`, up to `skip_limit` (0). Its changes are undone, the others stay.
+- **A part that fails is tried 3 times** (`tries`), and has a limit of 5 minutes
+  (`part_limit`). A step that does not get any further is an error, and not a loop.
+- `status` and `skipped` say how far a batch is, and `forget` lets it begin at the start.
+- Nothing starts a batch by itself: call `run` in a job of `ironwire-jobs`, or in a program
+  of its own.
+
+What a part does outside its transaction, such as a mail, can be done twice. There are no
+steps at the same time and none that depend on a condition: call `run` for several batches,
+or decide in a step. `Lines` reads text; there is no reader for CSV or XML in it.
 
 ## A cache
 

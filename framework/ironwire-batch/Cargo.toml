@@ -1,0 +1,21 @@
+[package]
+name = "ironwire-batch"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Long work in small parts that goes on where it stopped, with PostgreSQL"
+license = "Apache-2.0"
+
+[dependencies]
+async-trait = "0.1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+ironwire-data = { path = "../ironwire-data" }
+ironwire-web = { path = "../ironwire-web" }
+serde = "1"
+serde_json = "1"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "rt", "time"] }
+tracing = "0.1"
+
+[dev-dependencies]
+ironwire-data = { path = "../ironwire-data", features = ["testing"] }
+tokio = { version = "1", features = ["process", "rt-multi-thread", "sync"] }
