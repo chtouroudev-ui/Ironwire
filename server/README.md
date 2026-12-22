@@ -18,6 +18,10 @@ is not.
 | Keep the connection open? (`Connection: close`, `keep-alive`, HTTP/1.0) | `connection::persistent` | yes |
 | What to do next: answer, read, 400, 413, stop writing, close | `lifecycle::action`, `next`, `served`, the same machine in both modes | yes: an answer only for a complete request while open, nothing after the last answer, at most 1,000 requests per connection |
 | Status line, header fields, `Content-Length`, numbers in bodies | `response::push_status`, `push_field`, `push_content_length`, `push_decimal` | yes: no CR or LF can get into a field, and lengths read back as written |
+| Settings file | `config::check`, `config::get` | yes: the format; turning values into an address or a number is not |
+| Access log fields | `accesslog::push_escaped` | yes: no LF, CR or quote can get into a line |
+| May this path name a static file? | `paths::safe` | yes: no `.` or `..` segment, no hidden file |
+| `Host` count, absolute-form targets, `HEAD`, CORS, `/metrics`, `/ready` | `server/src/main.rt` | no |
 | The handlers, and which response they choose | `server/src/app.rt`, written against `crates/ironwire` | no |
 
 ## Configuration
@@ -103,11 +107,11 @@ begun, so that a load balancer can take the server out first
 
 ## Behaviour
 
-- Two modes. `threads` (the default): one thread per connection, with 10 s
-  read and write time limits (reads wait 1 s at a time, so that a stop
+- Two modes. `threads` (the default): one thread per connection, with
+  `idle_seconds` (10 s by default) as read and write time limits (reads wait 1 s at a time, so that a stop
   is seen quickly). `epoll WORKERS` (`src/events.rt`): WORKERS
   event loops on nonblocking sockets, at most 4,096 connections each, idle
-  connections closed after 10 s.
+  connections closed after `idle_seconds` (10 s by default).
 - Keep-alive, pipelined requests (the bytes after `end` are kept for the
   next request). A connection carries at most 1,000 requests; the
   1,000th is answered with `Connection: close` (`lifecycle::MAX_REQUESTS`),
@@ -116,14 +120,23 @@ begun, so that a load balancer can take the server out first
 - A request (head and body) may take at most 64 KiB; a larger one gets 413
   and the connection closes. The head limits are the proven ones (8 KiB
   line, 100 fields, 16 KiB of fields).
-- An invalid request (including every ambiguous framing) gets 400 and the
-  connection closes, after the server stops writing and drains what the
+- An invalid request (including every ambiguous framing) gets 400, or 414
+  when the request line is over 8 KiB, and the connection closes, after the server stops writing and drains what the
   client still sends, so that the client can read the 400.
 - Persistence follows RFC 9112, section 9.3, by `connection::persistent`:
   a `close` option in a `Connection` field closes the connection after the
   answer (with `Connection: close`); HTTP/1.1 stays open otherwise;
   HTTP/1.0 stays open only with `keep-alive`, and is then answered with
   `Connection: keep-alive`.
+- An HTTP/1.1 request without a `Host` field, or any request with more
+  than one, gets 400 (RFC 9112, section 3.2); the connection goes on, since
+  the request was read whole.
+- An absolute-form target (`GET http://host/path`) is routed by its path
+  (RFC 9112, section 3.2.2).
+- `HEAD` is answered as `GET` without the body: same status and fields,
+  `Content-Length` included (RFC 9110, section 9.3.2).
+- `scripts/conform.sh` checks 38 cases from RFC 9112 and RFC 9110 in both
+  modes; `docs/benchmarks.md` lists what is not met and why.
 
 ## Writing an application
 
@@ -157,7 +170,12 @@ and nothing else.
     curl -i http://127.0.0.1:8080/users/42
     curl -i -X POST -H 'Transfer-Encoding: chunked' --data-binary hello http://127.0.0.1:8080/echo
 
-`scripts/load.sh` runs it under load; see `docs/benchmarks.md`.
+    bazel run -c opt //server -- --config $PWD/server/ironwire.conf
+
+`scripts/load.sh` runs it under load, `scripts/fuzz.sh` sends it mutated
+requests and `scripts/conform.sh` checks it against RFC 9112; see
+`docs/benchmarks.md`. [`deploy/`](../deploy/README.md) runs it in a
+container behind HTTPS.
 
 ## Known limits
 
@@ -165,6 +183,12 @@ and nothing else.
   for up to 10 s each, with no cap. The `epoll` mode caps connections and
   costs no thread per connection, but a slow client still holds a 64 KiB
   buffer until it is idle for 10 s.
+- Chunk extensions (`5;name=value`) are refused with 400, although RFC
+  9112 (section 7.1.1) says to ignore them: `crates/body` was written
+  stricter on purpose (milestone 3), and changing it means changing its
+  spec and proofs.
+- No `Date` field: RFC 9110 (section 6.6.1) asks an origin server with a
+  clock to send one. The reverse proxy of `deploy/` (Caddy) adds it.
 - No TLS, no `Expect: 100-continue`,
   no response streaming. This is a demo of the proven parts, not a
   production server.

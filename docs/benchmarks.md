@@ -381,3 +381,83 @@ workers.
   test, was much noisier (native Rattle's own median went from 82 to 165 ns),
   so we ran it again once the load average was under 1.
 - The two rows from Rust include the wrapper's checks of the answer.
+
+## 2026-12-22, fuzzing the server
+
+`scripts/fuzz.sh CASES THREADS MODE` starts the experimental server and
+runs `bench/rust/src/bin/fuzz.rs` against it. Each case takes one of nine
+valid requests (some pipelined, some with a body, one chunked), applies one
+to four random mutations (flipped, inserted, deleted, moved or swapped
+bytes, inserted CR, LF, NUL or a field such as a second `Content-Length`
+or `Transfer-Encoding`, a cut end), sends it on a new connection in one to
+three writes, and reads until the server closes. A case fails if the server
+does not close within 3 s, if what it sent is not a sequence of whole
+responses (status line, CR LF line ends, one `Content-Length`, exactly that
+many bytes of body, nothing after), if a status is one it never gives, or
+if `GET /health` fails afterwards (checked every 1,000 cases).
+
+Four runs of a million cases each, two per mode, with different seeds; raw
+output in [`benchmarks/2026-12-22-fuzz/`](benchmarks/2026-12-22-fuzz/):
+
+| Run | Accepted | Refused (400, 413) | Closed without an answer | Failures |
+|---|---|---|---|---|
+| threads, seed 1 | 179,112 | 686,155 | 134,733 | 0 |
+| epoll, seed 2 | 178,108 | 686,459 | 135,433 | 0 |
+| threads, seed 3 | 178,152 | 686,639 | 135,209 | 0 |
+| epoll, seed 4 | 178,454 | 686,719 | 134,827 | 0 |
+
+The server was alive after each run, with 0.7 MB (threads) or 6.6 to
+6.9 MB (epoll) of memory. In about 3% of the cases httparse accepts a head
+that the server refuses (Ironwire is stricter, as designed: for example
+it refuses a bare LF, obsolete line folding and a field name followed by a
+space); in none did the server accept a head that httparse refuses.
+
+To check the checker, we made the server write one stray byte after each
+answer to a `POST`: 331 of 5,000 cases failed, with the stray byte shown.
+
+The fuzzer is not coverage-guided: it finds what random mutations of nine
+requests reach, which the proofs of the parsers already cover; what it
+tests is the unproven server around them.
+
+## 2026-12-22, HTTP/1.1 conformance
+
+`scripts/conform.sh` starts the experimental server in each mode and runs
+`bench/rust/src/bin/conform.rs`: 38 cases, each from a section of RFC 9112
+or RFC 9110, with the level of its requirement. Each case sends one input,
+reads for up to 700 ms, and checks the statuses, a body where it matters,
+and whether the server closed; every case also checks that an answer with
+`Connection: close` is the last one and is followed by a close. Output in
+[`benchmarks/2026-12-22-conformance/`](benchmarks/2026-12-22-conformance/).
+
+The first run found four MUSTs not met, and this change fixes three of
+them in the server (not in the proven crates):
+
+- An HTTP/1.1 request without `Host`, or with two, was served; it now gets
+  400 (RFC 9112, section 3.2).
+- An absolute-form target (`GET http://a/health`) got 404; it is now
+  routed by its path (section 3.2.2).
+- A request line over 8 KiB got 400; it now gets 414 (section 3).
+
+`HEAD` (RFC 9110, section 9.3.2) is now answered as `GET` without a body.
+The run also showed that the first fix wrote `Connection: close` and then
+kept the connection open; the 400 for `Host` now leaves the connection as
+it was.
+
+Now, in both modes, 32 of 38 cases are met. Not met:
+
+| Level | Section | Case | Why |
+|---|---|---|---|
+| MUST | 9112 7.1.1 | unknown chunk extensions are ignored | `crates/body` refuses every extension, on purpose since milestone 3; accepting them needs a change of its spec and proofs |
+| SHOULD | 9112 2.2 | an empty line before the request line is ignored | the proven request-line parser starts at the first byte |
+| SHOULD | 9110 2.5 | HTTP/1.2 is answered as HTTP/1.1 | the parser knows only 1.0 and 1.1 |
+| SHOULD | 9110 9.1 | an unknown method gets 501 | the router answers 405 for every method that no route has |
+| MAY | 9110 15.6.6 | HTTP/2.0 gets 505 | 400 |
+| MAY | 9110 8.6 | a list of the same `Content-Length` is accepted | refused, like every other repeated length |
+
+Not checked here: the `Date` field (RFC 9110, section 6.6.1), which the
+server does not send and the proxy of `deploy/` adds.
+
+After the change, the load test (0 wrong, about 950k to 990k req/s in
+threads mode and 717k to 759k in epoll mode) and 300,000 fuzz cases per mode
+(0 failures) pass as before.
+
