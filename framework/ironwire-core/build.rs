@@ -22,10 +22,19 @@ fn main() {
         return;
     }
     let dir = dir.canonicalize().expect("the directory was just read");
-    println!("cargo::rustc-link-search=native={}", dir.display());
+    // What cargo runs finds the libraries in the output directories of build
+    // scripts, so tests and `cargo run` of a program that depends on this
+    // package need nothing more.
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets it"));
+    let copy = out.join("libironwire_core.so");
+    // A new file, since a running program may have the old one mapped.
+    let _ = std::fs::remove_file(&copy);
+    std::fs::copy(&library, &copy).expect("cannot copy the library");
+    println!("cargo::rustc-link-search=native={}", out.display());
     println!("cargo::rustc-link-lib=dylib=ironwire_core");
-    // This reaches the tests and examples of this package only. A program
-    // that depends on it gets the directory as DEP_IRONWIRE_CORE_LIB_DIR.
+    // To run without cargo, a program needs its own rpath, with the directory
+    // that its build script gets as DEP_IRONWIRE_CORE_LIB_DIR. This one only
+    // reaches the tests and examples of this package.
     println!("cargo::rustc-link-arg=-Wl,-rpath,{}", dir.display());
     println!("cargo::metadata=LIB_DIR={}", dir.display());
 }

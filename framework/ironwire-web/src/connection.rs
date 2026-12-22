@@ -1,0 +1,554 @@
+//! One connection: reads requests, and writes their answers in order.
+//!
+//! What decides is proven code of `ironwire-core`: where a head ends, how a
+//! body is framed, what a chunk's size is, whether the connection persists, and
+//! what to do next (`Lifecycle`). This file moves the bytes, keeps the time, and
+//! is not proven.
+
+use crate::server::{Shared, Stage, answer, refuse};
+use crate::{AppError, Request, Response};
+use bytes::{Buf, Bytes, BytesMut};
+use http::{HeaderName, HeaderValue, Method, StatusCode, Uri, header};
+use ironwire_core::{
+    Action, ChunkSize, Event, Field, FieldAt, Framing, Head, HeadError, Lifecycle, Version, chunk_size, framing,
+    parse_field, parse_head, persistent, push_content_length, push_field, push_status, read_fields,
+};
+use std::cell::RefCell;
+use std::future::poll_fn;
+use std::io;
+use std::net::SocketAddr;
+use std::pin::pin;
+use std::sync::Arc;
+use std::task::Poll;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::sync::watch;
+use tokio::time::{Instant, timeout, timeout_at};
+
+/// How much room to have before a read.
+const READ: usize = 8 << 10;
+/// How much to write at once. A longer body is written in pieces.
+const WRITE: usize = 64 << 10;
+/// The most fields of a head that the parser accepts, and of trailers.
+const MOST_FIELDS: usize = 100;
+/// The longest trailers that are accepted, as for a head.
+const MOST_TRAILERS: usize = 16 << 10;
+/// The longest line with the size of a chunk. The parser takes any number of
+/// leading zeros.
+const MOST_SIZE_LINE: usize = 64;
+/// How long, and how many bytes, to wait for a client to hang up after the
+/// last answer.
+const DRAIN: (Duration, usize) = (Duration::from_secs(1), 1 << 20);
+
+/// What is left to read of a request whose head was read.
+struct Pending {
+    request: Request<()>,
+    version: Version,
+    close: bool,
+    expects_continue: bool,
+    body: Unread,
+}
+
+enum Unread {
+    /// So many bytes.
+    Sized(usize),
+    /// Chunks, after those whose data is here.
+    Chunks(BytesMut),
+    /// Trailers, after all the data.
+    Trailers(BytesMut),
+}
+
+/// A complete request.
+struct Ready {
+    request: Request,
+    version: Version,
+    /// Whether the connection ends after it.
+    close: bool,
+}
+
+/// Why a request gets no further.
+enum Refusal {
+    TooLarge,
+    Invalid(AppError),
+}
+
+struct Connection<I> {
+    io: I,
+    peer: Option<SocketAddr>,
+    shared: Arc<Shared>,
+    stage: watch::Receiver<Stage>,
+    input: BytesMut,
+    pending: Option<Pending>,
+    /// When the request that is being read has to be complete.
+    due: Option<Instant>,
+    /// When the wait for the next request ends.
+    idle: Instant,
+    /// What was not written yet.
+    output: Vec<u8>,
+}
+
+pub(crate) async fn run<I>(io: I, peer: Option<SocketAddr>, shared: Arc<Shared>)
+where
+    I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let connection = Connection {
+        io,
+        peer,
+        stage: shared.stage.subscribe(),
+        input: BytesMut::new(),
+        pending: None,
+        due: None,
+        idle: Instant::now() + shared.config.idle_timeout,
+        output: Vec::new(),
+        shared,
+    };
+    if let Err(error) = connection.serve().await {
+        tracing::debug!(error = %error, "a connection broke");
+    }
+}
+
+impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
+    async fn serve(mut self) -> io::Result<()> {
+        let mut life = Lifecycle::new();
+        loop {
+            let seen = self.next_request();
+            let event = match &seen {
+                Ok(Some(ready)) => Event::Complete { close: ready.close || self.is_closing() },
+                Ok(None) => Event::Partial { full: false },
+                Err(Refusal::TooLarge) => Event::Partial { full: true },
+                Err(Refusal::Invalid(_)) => Event::Invalid,
+            };
+            let error = match (life.on(event), seen) {
+                (Action::Answer { close }, Ok(Some(ready))) => {
+                    if !self.respond(ready.request, ready.version, close).await? {
+                        // The end of this body is the end of the connection.
+                        life.on(Event::Idle);
+                        return self.io.shutdown().await;
+                    }
+                    self.idle = Instant::now() + self.shared.config.idle_timeout;
+                    if close {
+                        break;
+                    }
+                    continue;
+                }
+                (Action::Read, _) => {
+                    self.flush().await?;
+                    match self.fill().await? {
+                        Some(0) => life.on(Event::Eof),
+                        Some(_) => continue,
+                        None => life.on(Event::Idle),
+                    };
+                    return Ok(());
+                }
+                (Action::BadRequest, Err(Refusal::Invalid(error))) => error,
+                (Action::TooLarge, _) => AppError::new(StatusCode::PAYLOAD_TOO_LARGE),
+                (action, _) => unreachable!("{action:?} about a request on an open connection"),
+            };
+            let response = refuse(error, self.peer, &self.shared);
+            self.write(response, Version::Http11, false, true).await?;
+            break;
+        }
+
+        // The last answer is written. Closing now, with bytes of the client
+        // unread, would reset the connection, and the client could lose it.
+        self.flush().await?;
+        if life.on(Event::Flushed) == Action::Shutdown {
+            self.io.shutdown().await?;
+        }
+        let end = Instant::now() + DRAIN.0;
+        let mut left = DRAIN.1;
+        loop {
+            self.input.clear();
+            self.input.reserve(READ);
+            let event = match timeout_at(end, self.io.read_buf(&mut self.input)).await {
+                Ok(read) => match read? {
+                    0 => Event::Eof,
+                    count if count > left => Event::Idle,
+                    count => {
+                        left -= count;
+                        Event::Partial { full: false }
+                    }
+                },
+                Err(_) => Event::Idle,
+            };
+            if life.on(event) != Action::Drain {
+                return Ok(());
+            }
+        }
+    }
+
+    fn is_closing(&self) -> bool {
+        *self.stage.borrow() == Stage::Closing
+    }
+
+    /// Reads more. `None` if there was nothing for too long, or if the server
+    /// is stopping and no request has begun.
+    async fn fill(&mut self) -> io::Result<Option<usize>> {
+        self.input.reserve(READ);
+        let read = self.io.read_buf(&mut self.input);
+        let read = if let Some(due) = self.due {
+            timeout_at(due, read).await
+        } else {
+            tokio::select! {
+                biased;
+                it = timeout_at(self.idle, read) => it,
+                _ = self.stage.wait_for(|it| *it == Stage::Closing) => return Ok(None),
+            }
+        };
+        let Ok(count) = read else { return Ok(None) };
+        let count = count?;
+        if self.due.is_none() && count > 0 {
+            self.due = Some(Instant::now() + self.shared.config.read_timeout);
+        }
+        Ok(Some(count))
+    }
+
+    async fn flush(&mut self) -> io::Result<()> {
+        if !self.output.is_empty() {
+            write_all(&mut self.io, &self.output, self.shared.config.write_timeout).await?;
+            self.output.clear();
+            // Do not keep what one long answer needed.
+            self.output.shrink_to(WRITE);
+        }
+        Ok(())
+    }
+
+    /// Takes the next request from the input, once it is complete.
+    fn next_request(&mut self) -> Result<Option<Ready>, Refusal> {
+        let mut pending = match self.pending.take() {
+            Some(it) => it,
+            None => {
+                // RFC 9112, section 2.2: skip empty lines before a request.
+                while self.input.starts_with(b"\r\n") {
+                    self.input.advance(2);
+                }
+                if *self.input == *b"\r" {
+                    return Ok(None);
+                }
+                match self.read_head()? {
+                    Some(it) => it,
+                    None => return Ok(None),
+                }
+            }
+        };
+        let limit = self.shared.config.max_body;
+        match read_body(&mut self.input, &mut pending.body, limit)? {
+            Some(body) => {
+                self.due = None;
+                if !self.input.is_empty() {
+                    self.due = Some(Instant::now() + self.shared.config.read_timeout);
+                }
+                let request = pending.request.map(|()| body.into());
+                Ok(Some(Ready { request, version: pending.version, close: pending.close }))
+            }
+            None => {
+                if std::mem::take(&mut pending.expects_continue) {
+                    push_status(&mut self.output, 100, b"Continue");
+                    self.output.extend_from_slice(b"\r\n");
+                }
+                self.pending = Some(pending);
+                Ok(None)
+            }
+        }
+    }
+
+    /// Takes a head from the input, once it is complete.
+    fn read_head(&mut self) -> Result<Option<Pending>, Refusal> {
+        let invalid = |detail| Refusal::Invalid(AppError::bad_request(detail));
+        let head = match parse_head(&self.input) {
+            Head::Complete(it) => it,
+            Head::Partial => return Ok(None),
+            Head::Invalid(error) => {
+                let too_long = |status| Refusal::Invalid(AppError::new(status));
+                return Err(match error {
+                    HeadError::BadMethod => invalid("The method is not valid."),
+                    HeadError::BadTarget => invalid("The request target is not valid."),
+                    HeadError::BadVersion => invalid("The HTTP version is not 1.0 or 1.1."),
+                    HeadError::BadField => invalid("A header field is not valid."),
+                    HeadError::LineTooLong => too_long(StatusCode::URI_TOO_LONG),
+                    HeadError::TooManyFields | HeadError::BlockTooLong => {
+                        too_long(StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE)
+                    }
+                });
+            }
+        };
+        let bytes = self.input.split_to(head.end).freeze();
+        // The line is the method, a space, the target, a space, 8 bytes of
+        // version, and CRLF.
+        let target = head.method_len + 1..head.method_len + 1 + head.target_len;
+        let block_start = target.end + 11;
+        let block = bytes.slice(block_start..);
+
+        let mut request = Request::new(());
+        *request.method_mut() =
+            Method::from_bytes(&bytes[..head.method_len]).map_err(|_| invalid("The method is not valid."))?;
+        *request.uri_mut() =
+            Uri::from_maybe_shared(bytes.slice(target)).map_err(|_| invalid("The request target is not valid."))?;
+        *request.version_mut() = match head.version {
+            Version::Http10 => http::Version::HTTP_10,
+            Version::Http11 => http::Version::HTTP_11,
+        };
+        let mut fields = [FieldAt::default(); MOST_FIELDS];
+        let count = read_fields(&block, &mut fields);
+        debug_assert_eq!(count, head.field_count);
+        let headers = request.headers_mut();
+        headers.reserve(count);
+        for field in &fields[..count] {
+            let name = HeaderName::from_bytes(field.name(&block));
+            let value = HeaderValue::from_maybe_shared(block.slice_ref(field.value(&block)));
+            let (Ok(name), Ok(value)) = (name, value) else { return Err(invalid("A header field is not valid.")) };
+            headers.append(name, value);
+        }
+
+        // RFC 9112, section 3.2.
+        let hosts = headers.get_all(header::HOST).iter().count();
+        if hosts > 1 || (hosts == 0 && head.version == Version::Http11) {
+            return Err(invalid("A request needs exactly one Host field."));
+        }
+        let body = match framing(&block, head.field_count) {
+            Framing::NoBody => Unread::Sized(0),
+            Framing::Sized(length) if length > self.shared.config.max_body => return Err(Refusal::TooLarge),
+            Framing::Sized(length) => Unread::Sized(length),
+            Framing::Chunked if head.version == Version::Http11 => Unread::Chunks(BytesMut::new()),
+            Framing::Chunked | Framing::Invalid => return Err(invalid("The length of the body is not clear.")),
+        };
+        let expects = headers.get(header::EXPECT).is_some_and(|it| it.as_bytes().eq_ignore_ascii_case(b"100-continue"));
+        Ok(Some(Pending {
+            version: head.version,
+            close: !persistent(head.version, &block, head.field_count),
+            expects_continue: expects && head.version == Version::Http11,
+            body,
+            request,
+        }))
+    }
+
+    /// Runs the application, and writes what it answers. False if the
+    /// connection has to end with this body.
+    async fn respond(&mut self, request: Request, version: Version, close: bool) -> io::Result<bool> {
+        let is_head = request.method() == Method::HEAD;
+        let mut work = pin!(answer(request, self.peer, self.shared.clone()));
+        let response = match poll_fn(|cx| Poll::Ready(work.as_mut().poll(cx))).await {
+            Poll::Ready(it) => it,
+            Poll::Pending => {
+                // Do not hold back the answers before this one.
+                self.flush().await?;
+                work.await
+            }
+        };
+        self.write(response, version, is_head, close).await
+    }
+
+    /// Writes a response, or keeps it in `output`. False if the connection has
+    /// to end with this body.
+    async fn write(
+        &mut self,
+        mut response: Response,
+        version: Version,
+        is_head: bool,
+        close: bool,
+    ) -> io::Result<bool> {
+        let mut length = http_body::Body::size_hint(response.body()).exact().map(|it| it as usize);
+        if (is_head || response.status() == StatusCode::NOT_MODIFIED) && length == Some(0) {
+            // A middleware or a handler can know the length without the body.
+            let given = response.headers().get(header::CONTENT_LENGTH).and_then(|it| it.to_str().ok()?.parse().ok());
+            length = given.or(if is_head { length } else { None });
+        }
+        let is_bare = is_head || has_no_body(response.status());
+        // HTTP/1.0 has no chunks: there, the end of the connection ends a body
+        // of unknown length.
+        let ends = length.is_none() && version == Version::Http10 && !is_bare;
+        let close = close || ends;
+        let start = self.output.len();
+        if !write_head(&mut self.output, &response, version, length, close) {
+            self.output.truncate(start);
+            tracing::error!(status = response.status().as_u16(), "the head of a response is not valid");
+            response = refuse(AppError::new(StatusCode::INTERNAL_SERVER_ERROR), self.peer, &self.shared);
+            length = response.body().full().map(Bytes::len);
+            if !write_head(&mut self.output, &response, version, length, close) {
+                return Err(io::Error::other("the response of an error is not valid"));
+            }
+        }
+        if is_bare {
+            return Ok(true);
+        }
+
+        let wait = self.shared.config.write_timeout;
+        let mut body = response.into_body();
+        if let Some(bytes) = body.full() {
+            if self.output.len() + bytes.len() <= WRITE {
+                self.output.extend_from_slice(bytes);
+            } else {
+                self.flush().await?;
+                write_all(&mut self.io, bytes, wait).await?;
+            }
+            return Ok(true);
+        }
+        let chunked = length.is_none() && version == Version::Http11;
+        let mut left = length;
+        loop {
+            // Send what there is before a wait for more.
+            let next = {
+                let mut next = pin!(body.next());
+                match poll_fn(|cx| Poll::Ready(next.as_mut().poll(cx))).await {
+                    Poll::Ready(it) => it,
+                    Poll::Pending => {
+                        self.flush().await?;
+                        next.await
+                    }
+                }
+            };
+            let Some(data) = next else { break };
+            let data = data.map_err(|error| {
+                tracing::error!(error = %error, "the body of a response failed");
+                io::Error::other("the body of a response failed")
+            })?;
+            if data.is_empty() {
+                // An empty chunk would end the body.
+                continue;
+            }
+            if let Some(left) = &mut left {
+                *left = left.checked_sub(data.len()).ok_or_else(|| io::Error::other("a body is too long"))?;
+            }
+            if chunked {
+                self.output.extend_from_slice(format!("{:x}\r\n", data.len()).as_bytes());
+            }
+            if self.output.len() + data.len() <= WRITE {
+                self.output.extend_from_slice(&data);
+            } else {
+                self.flush().await?;
+                write_all(&mut self.io, &data, wait).await?;
+            }
+            if chunked {
+                self.output.extend_from_slice(b"\r\n");
+            }
+        }
+        if left.is_some_and(|it| it > 0) {
+            return Err(io::Error::other("a body is too short"));
+        }
+        if chunked {
+            self.output.extend_from_slice(b"0\r\n\r\n");
+        }
+        if ends {
+            self.flush().await?;
+        }
+        Ok(!ends)
+    }
+}
+
+/// Takes the body from the input, once it is complete.
+fn read_body(input: &mut BytesMut, body: &mut Unread, limit: usize) -> Result<Option<Bytes>, Refusal> {
+    let invalid = || Refusal::Invalid(AppError::bad_request("The chunks of the body are not valid."));
+    loop {
+        match body {
+            Unread::Sized(length) => {
+                return Ok((input.len() >= *length).then(|| input.split_to(*length).freeze()));
+            }
+            Unread::Chunks(data) => match chunk_size(input) {
+                ChunkSize::Complete { size: 0, line } => {
+                    input.advance(line);
+                    *body = Unread::Trailers(std::mem::take(data));
+                }
+                ChunkSize::Complete { size, .. } if size > limit - data.len() => return Err(Refusal::TooLarge),
+                ChunkSize::Complete { size, line } => {
+                    let end = line + size;
+                    if input.len() < end + 2 {
+                        return Ok(None);
+                    }
+                    if &input[end..end + 2] != b"\r\n" {
+                        return Err(invalid());
+                    }
+                    data.extend_from_slice(&input[line..end]);
+                    input.advance(end + 2);
+                }
+                ChunkSize::Partial if input.len() < MOST_SIZE_LINE => return Ok(None),
+                ChunkSize::Partial | ChunkSize::Invalid => return Err(invalid()),
+            },
+            // They are checked and left out, which RFC 9110, section 6.5.1
+            // allows.
+            Unread::Trailers(data) => {
+                let (mut at, mut count) = (0, 0);
+                while !input[at..].starts_with(b"\r\n") {
+                    match parse_field(&input[at..]) {
+                        Field::Complete(_, end) if count < MOST_FIELDS && at + end <= MOST_TRAILERS => {
+                            at += end;
+                            count += 1;
+                        }
+                        Field::Partial if input.len() <= MOST_TRAILERS => return Ok(None),
+                        _ if b"\r\n".starts_with(&input[at..]) => return Ok(None),
+                        _ => return Err(invalid()),
+                    }
+                }
+                input.advance(at + 2);
+                return Ok(Some(std::mem::take(data).freeze()));
+            }
+        }
+    }
+}
+
+fn has_no_body(status: StatusCode) -> bool {
+    status.is_informational() || status == StatusCode::NO_CONTENT || status == StatusCode::NOT_MODIFIED
+}
+
+/// Appends the head. False if a part of it is not valid.
+fn write_head(
+    out: &mut Vec<u8>,
+    response: &Response,
+    version: Version,
+    length: Option<usize>,
+    close: bool,
+) -> bool {
+    let status = response.status();
+    // A 1xx is not a final answer, and to change the protocol is not supported.
+    if status.is_informational() || !push_status(out, status.as_u16(), status.canonical_reason().unwrap_or("").as_bytes())
+    {
+        return false;
+    }
+    for (name, value) in response.headers() {
+        // The framing is the server's.
+        if [header::CONNECTION, header::TRANSFER_ENCODING, header::CONTENT_LENGTH].contains(name) {
+            continue;
+        }
+        if !push_field(out, name.as_str().as_bytes(), value.as_bytes()) {
+            return false;
+        }
+    }
+    if !response.headers().contains_key(header::DATE) && !with_date(|date| push_field(out, b"date", date)) {
+        return false;
+    }
+    let mut valid = true;
+    match length {
+        Some(length) if status != StatusCode::NO_CONTENT => push_content_length(out, length),
+        None if version == Version::Http11 && !has_no_body(status) => {
+            valid &= push_field(out, b"transfer-encoding", b"chunked");
+        }
+        _ => {}
+    }
+    if close {
+        valid &= push_field(out, b"connection", b"close");
+    } else if version == Version::Http10 {
+        valid &= push_field(out, b"connection", b"keep-alive");
+    }
+    out.extend_from_slice(b"\r\n");
+    valid
+}
+
+/// The date of now for a header, which is made once per second and thread.
+fn with_date<T>(call: impl FnOnce(&[u8]) -> T) -> T {
+    thread_local!(static DATE: RefCell<(u64, String)> = const { RefCell::new((0, String::new())) });
+    let now = SystemTime::now();
+    let second = now.duration_since(UNIX_EPOCH).map_or(0, |it| it.as_secs());
+    DATE.with_borrow_mut(|(last, text)| {
+        if *last != second || text.is_empty() {
+            *last = second;
+            *text = httpdate::fmt_http_date(now);
+        }
+        call(text.as_bytes())
+    })
+}
+
+async fn write_all<I: AsyncWrite + Unpin>(io: &mut I, bytes: &[u8], wait: Duration) -> io::Result<()> {
+    for piece in bytes.chunks(WRITE) {
+        timeout(wait, io.write_all(piece)).await.map_err(|_| io::ErrorKind::TimedOut)??;
+    }
+    Ok(())
+}

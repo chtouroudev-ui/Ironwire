@@ -1,0 +1,59 @@
+//! A web framework on Ironwire's proven HTTP core.
+//!
+//! UNPROVEN: this crate is Rust. It lets proven Rattle code, called through
+//! `ironwire-core`, decide where a request ends, how its body is framed, which
+//! route it goes to, whether its connection stays open, and what may be
+//! written in the head of a response. See `docs/trust.md`.
+//!
+//! ```no_run
+//! use ironwire_web::{AppError, Config, Json, Path, Router, Server, State, get};
+//!
+//! #[derive(Clone)]
+//! struct Greeting(&'static str);
+//!
+//! async fn hello(State(greeting): State<Greeting>, Path(name): Path<String>) -> Result<Json<String>, AppError> {
+//!     if name == "nobody" {
+//!         return Err(AppError::not_found());
+//!     }
+//!     Ok(Json(format!("{} {name}", greeting.0)))
+//! }
+//!
+//! #[tokio::main]
+//! async fn main() -> std::io::Result<()> {
+//!     ironwire_web::init_logging();
+//!     let app = Router::new().route("/hello/:name", get(hello)).with_state(Greeting("Hello"));
+//!     Server::new(app, Config::from_env()?).run().await
+//! }
+//! ```
+
+mod body;
+mod config;
+mod connection;
+mod error;
+mod extract;
+mod handler;
+mod logging;
+mod params;
+mod response;
+mod router;
+mod server;
+mod validate;
+
+pub use body::Body;
+pub use config::Config;
+pub use error::{AppError, BoxError, InvalidField};
+pub use extract::{FromRef, FromRequest, Json, Path, PeerAddr, Query, RequestId, State};
+pub use handler::Handler;
+pub use logging::init_logging;
+pub use response::IntoResponse;
+pub use router::{App, Methods, Next, Router, delete, get, on, patch, post, put};
+pub use server::Server;
+pub use validate::{Invalid, Valid, Validate};
+
+pub use bytes::Bytes;
+pub use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header};
+
+/// A request, with its whole body unless a middleware changed it.
+pub type Request<B = Body> = http::Request<B>;
+/// A response.
+pub type Response<B = Body> = http::Response<B>;
