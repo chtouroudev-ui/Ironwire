@@ -1,0 +1,23 @@
+date: 2026-12-22T20:15:31Z
+cpu: 12th Gen Intel(R) Core(TM) i5-12400F, 12 threads
+kernel: 7.0.0-48-generic
+load before: 6.23 4.46 2.99
+threads mode keepalive connections 64 requests 200000 bad 0 req/s 769335 p50 56.9 us p99 219.5 us
+oneconn mode keepalive connections 64 requests 200000 bad 0 req/s 751742 p50 70.9 us p99 192.0 us
+threads mode fresh connections 64 requests 19968 bad 0 req/s 19663 p50 813.4 us p99 22544.5 us
+oneconn mode fresh connections 64 requests 19968 bad 0 req/s 14797 p50 3995.2 us p99 11271.2 us
+threads mode fresh connections 1 requests 5000 bad 0 req/s 29526 p50 28.1 us p99 48.6 us
+oneconn mode fresh connections 1 requests 5000 bad 0 req/s 3047 p50 230.8 us p99 1244.5 us
+threads mode keepalive connections 64 requests 200000 bad 0 req/s 691525 p50 67.3 us p99 230.4 us
+oneconn mode keepalive connections 64 requests 200000 bad 0 req/s 610161 p50 82.5 us p99 267.2 us
+threads mode fresh connections 64 requests 19968 bad 0 req/s 18281 p50 1123.6 us p99 28490.2 us
+oneconn mode fresh connections 64 requests 19968 bad 0 req/s 14311 p50 4121.4 us p99 11786.9 us
+threads mode fresh connections 1 requests 5000 bad 0 req/s 28936 p50 28.3 us p99 52.1 us
+oneconn mode fresh connections 1 requests 5000 bad 0 req/s 1763 p50 408.0 us p99 1362.1 us
+threads mode keepalive connections 64 requests 200000 bad 0 req/s 617304 p50 70.5 us p99 430.1 us
+oneconn mode keepalive connections 64 requests 200000 bad 0 req/s 758980 p50 60.4 us p99 210.6 us
+threads mode fresh connections 64 requests 19968 bad 0 req/s 19713 p50 802.9 us p99 22749.0 us
+oneconn mode fresh connections 64 requests 19968 bad 0 req/s 14735 p50 3997.0 us p99 11481.2 us
+threads mode fresh connections 1 requests 5000 bad 0 req/s 29652 p50 28.0 us p99 54.7 us
+oneconn mode fresh connections 1 requests 5000 bad 0 req/s 1182 p50 1049.7 us p99 1398.2 us
+load after: 6.96 4.75 3.12

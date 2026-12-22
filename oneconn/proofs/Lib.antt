@@ -6,10 +6,15 @@ mod Guarantee
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from RattleStatements.Proofs.OwnCalls use own_steps
-from Rattle.oneconn.crate.proofs.Calls use after_raw_read, after_write
+from Rattle.oneconn.crate.proofs.Calls use after_clock, after_raw_read, after_wait, after_write
+from RattleSpecs.SystemCalls use next_entry, no_entries
+from std.Path use refl
 from Rattle.oneconn.crate.needs use
     write_all-write-always-goal, write_all-returns-in-Err-goal, write_all-loop-bytes-preserved-goal,
-    read_in-read-answer-always-goal, read_in-returns-then-answer-lt0-goal, read_in-returns-goal
+    read_in-read-answer-always-goal, read_in-returns-then-answer-lt0-goal, read_in-returns-goal,
+    wait_in-poll-answer-requires-goal, wait_in-poll-answer-always-goal, wait_in-returns-then-answer-lt0-goal,
+    wait_in-returns-goal, now_ms-clock_gettime-always-goal, now_ms-returns-then-clock_gettime-lt0-goal,
+    now_ms-returns-then-time-ne0-goal, now_ms-returns-goal
 
 pub ruleset default_tactic = (auto)
 
@@ -37,4 +42,42 @@ pub read_in-returns {𝓁} : read_in-returns-goal {𝓁}
 read_in-returns known = record {
   plain = record { at_most = λ _ some_is. grind (some_is, known.if-count-size.is, known.count.is) };
   io = after_raw_read _ _ _ known.requires.io.1 known.requires.io.0 known.read-answer.ensures.io.0;
+}
+
+pub wait_in-poll-answer-requires {𝓁} : wait_in-poll-answer-requires-goal {𝓁}
+wait_in-poll-answer-requires _ = record {
+  plain = record { buffer_1_not_empty = omega; buffer_1 = refl; buffer_1_form = next_entry no_entries };
+  io = tt;
+}
+
+pub wait_in-poll-answer-always {𝓁} : wait_in-poll-answer-always-goal {𝓁}
+wait_in-poll-answer-always known = own_steps λ _ within. after_wait _ _ _ known.requires.io within
+
+pub wait_in-returns-then-answer-lt0 {𝓁} : wait_in-returns-then-answer-lt0-goal {𝓁}
+wait_in-returns-then-answer-lt0 known =
+    record { plain = tt; io = after_wait _ _ _ known.requires.io known.poll-answer.ensures.io.0 }
+
+pub wait_in-returns {𝓁} : wait_in-returns-goal {𝓁}
+wait_in-returns known =
+    record { plain = tt; io = after_wait _ _ _ known.requires.io known.poll-answer.ensures.io.0 }
+
+pub now_ms-clock_gettime-always {𝓁} : now_ms-clock_gettime-always-goal {𝓁}
+now_ms-clock_gettime-always known = own_steps λ _ within. after_clock _ _ known.requires.io within
+
+pub now_ms-returns-then-clock_gettime-lt0 {𝓁} : now_ms-returns-then-clock_gettime-lt0-goal {𝓁}
+now_ms-returns-then-clock_gettime-lt0 known = record {
+  plain = record { small = λ _ none_is. absurd cc };
+  io = after_clock _ _ known.requires.io known.clock_gettime.ensures.io.0;
+}
+
+pub now_ms-returns-then-time-ne0 {𝓁} : now_ms-returns-then-time-ne0-goal {𝓁}
+now_ms-returns-then-time-ne0 known = record {
+  plain = record { small = λ _ none_is. absurd cc };
+  io = after_clock _ _ known.requires.io known.clock_gettime.ensures.io.0;
+}
+
+pub now_ms-returns {𝓁} : now_ms-returns-goal {𝓁}
+now_ms-returns known = record {
+  plain = record { small = λ _ some_is. grind };
+  io = after_clock _ _ known.requires.io known.clock_gettime.ensures.io.0;
 }

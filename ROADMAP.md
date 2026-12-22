@@ -442,8 +442,7 @@ packages with an HTTPS server written in Rattle. Only ideas are taken: its
 code is under the PolyForm Small Business licence, so none of it may be
 copied into this repository.
 
-1. **A server program with a proof of its own** (done for one connection,
-   except time limits). `server/` is built with
+1. **A server program with a proof of its own** (done for one connection). `server/` is built with
    `proved = False`. Try a separate program that serves one connection on
    file descriptors 0 and 1 (a systemd socket with `Accept=yes`) and exits:
    no `accept`, no threads. It would use the raw calls of `std::os::linux`,
@@ -470,8 +469,17 @@ copied into this repository.
      `std::os::linux::read`; each called crate needs a `specs/Allows.antt`
      saying its functions do no IO; and Rattle's list library had no lemma
      about `set` and `take`, so the writers into a buffer came with their own.
-   - Left: time limits (it makes no timer call; systemd's `RuntimeMaxSec=`
-     stands in), and a limit that names the descriptor of a read.
+   - Time limits (done after): before each read it waits with `poll` on
+     descriptor 0, 10 s for a request's first byte and what is left of 30 s
+     until its last, then answers `408` or closes. The allowed calls grew
+     by `poll` of one entry for descriptor 0 and `clock_gettime` of the
+     monotonic clock, each pinned in the IO clause; checked by `bazel build`
+     with no admit and no added axiom; a `poll` of descriptor 2 was
+     rejected. Speed with keep-alive did not move (see
+     `docs/benchmarks.md`).
+   - Left: a limit that names the descriptor of a read or a `poll`
+     (asked of Rattle in anthropics/rattle#1703), and the time to send
+     answers to a client that reads slowly, still bounded by systemd.
 2. **A guarantee card for each crate** (done): what is proven, the axioms, the
    system calls and the toolchain, on one short page.
    - Gate: the cards are generated from the build's verdicts, not written by

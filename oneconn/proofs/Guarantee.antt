@@ -12,14 +12,15 @@ from RattleGenerated.Logic.Special use Both
 from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
--- Each system call of the program's own code is a read or a write to file 1
--- (and, by its IO clause, every read is of file 0), and it never panics.
+-- Each system call of the program's own code is a read, a poll, a reading of
+-- the clock or a write to file 1 (and, by its IO clause, every read and poll
+-- is of file 0 and every clock the monotonic one), and it never panics.
 its_claim {𝓁} : main-guarantee {𝓁} ≡ λ _. record {
   always = AlwaysOfCalls specs.Allowed;
   ensures = EndsOfCalls specs.Allowed λ _ _. Both {𝓁, _, _} (Unit {0}) (Unit {0});
   may_panic = false;
   total = none;
   detaches = true;
-  limit = some (call_named {0} "read" ∪ call_on {0} "write" 1);
+  limit = some (call_named {0} "read" ∪ call_named {0} "poll" ∪ call_named {0} "clock_gettime" ∪ call_on {0} "write" 1);
 }
 its_claim = refl

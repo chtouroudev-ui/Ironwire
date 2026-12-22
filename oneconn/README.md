@@ -11,18 +11,28 @@ no axiom of ours:
 
 - **It never panics.** The crate is `#![never_panics]`: no overflow, no
   index out of bounds, no failed `unwrap`, whatever the client sends.
-- **Its system calls are reads and writes to descriptor 1, and nothing
-  else.** `main` has the limit
-  `limited_to (λ _. call_named "read" ∪ call_on "write" 1)`. Rattle's
-  threat model says that such a limit on `main` is proved of the program's
-  code and carries over to its executable.
-- **Every read is of descriptor 0.** `main`'s IO clause,
+- **Its system calls are reads, `poll`, readings of the clock and writes
+  to descriptor 1, and nothing else.** `main` has the limit
+  `limited_to (λ _. call_named "read" ∪ call_named "poll" ∪ call_named "clock_gettime" ∪ call_on "write" 1)`.
+  Rattle's threat model says that such a limit on `main` is proved of the
+  program's code and carries over to its executable.
+- **Every read is of descriptor 0, every `poll` waits for descriptor 0
+  alone, and every clock is the monotonic one.** `main`'s IO clause,
   `always io { specs.Own specs.Allowed io.log }`, says that after each
-  system call, every call so far was a read of descriptor 0 or a write to
-  descriptor 1 (`specs/Lib.antt`). Rattle's limit language can name the
-  descriptor of a write but not of a read, so this part rests on the IO
-  clause, which the threat model says is checked of the code, not of the
-  executable.
+  system call, every call so far was a read of descriptor 0, a write to
+  descriptor 1, a `poll` of one entry for descriptor 0 and `POLLIN`, or
+  `clock_gettime` of `CLOCK_MONOTONIC` (`specs/Lib.antt`). Rattle's limit
+  language can name the descriptor of a write but not of a read or a
+  `poll`, so this part rests on the IO clause, which the threat model says
+  is checked of the code, not of the executable.
+- **Its time limits.** Before each read it waits with `poll`: at most 10
+  seconds for the first byte of a request (`IDLE_MS`), and at most what is
+  left of 30 seconds from a request's first byte to its last
+  (`REQUEST_MS`), however slowly the bytes come. When the time is up it
+  answers `408` if part of a request came, and exits. The proofs cover
+  that it never panics on the clock's bytes or on the sums, and which
+  calls it makes; that the time is up when it says so rests on Linux and
+  on the clock.
 - **Requests are read, routed and answered by proven code.** Each request
   goes through `request::parse_request` (no ambiguous framing, chunked
   bodies, pipelining), `router::dispatch`, and the connection state machine
@@ -31,7 +41,7 @@ no axiom of ours:
 `proofs/Guarantee.antt` states the verdict's claim word for word, so the
 build fails if `main` ever loses its mark, its IO clause or its limit.
 Planted bugs are rejected by the build: a write to descriptor 2 in
-`write_all`, a slice one byte past the head in `closes`, and a digit off by
+`write_all`, a `poll` of descriptor 2 in `wait_in`, a slice one byte past the head in `closes`, and a digit off by
 one in `response::put_decimal`.
 
 ## What it does
@@ -55,6 +65,8 @@ Requests are routed by `router::dispatch` on this table:
 | a known path, another method | `405` |
 | bytes that can be no request | `400`, then it closes |
 | a request larger than 64 KiB | `413`, then it closes |
+| nothing for 10 s before a request | it exits, status 0 |
+| a request not complete 30 s after its first byte | `408`, then it closes |
 | the end of the input | it exits, status 0 |
 | a failed read or write | it exits, status 1 |
 
@@ -78,10 +90,15 @@ to `take` and `drop` of the buffer.
   calls of its own (`rt_sigaction`, `rt_sigprocmask`, `getrlimit`,
   `sysinfo`), and it ends the program with `exit_group`. The threat model
   leaves these out of every verdict. `strace -c` on one request shows them
-  and the program's own `read` and `write`, and nothing else.
-- **Time limits.** It makes no timer call, so a client that sends nothing
-  holds its copy open. Put the limit outside it, in systemd
-  (`RuntimeMaxSec=` on the service) or in a proxy in front.
+  and the program's own `poll`, `read` and `write`, and nothing else. A
+  reading of the clock does not show there: Rattle runs it in the vDSO,
+  Linux's code inside the process, which the threat model assumes acts as
+  the system call does.
+- **Time limits.** Its own limits bound a quiet client and a slow
+  request, not the time taken to send the answers to a client that reads
+  slowly (a write waits as long as it must) or the whole life of a
+  connection that keeps sending requests (at most 1,000). systemd's
+  `RuntimeMaxSec=` on the service bounds those.
 - **How many copies run.** One process per connection; systemd's
   `MaxConnections=` on the socket bounds them.
 - **The called crates' own limit.** To be called from `main`, `request`,

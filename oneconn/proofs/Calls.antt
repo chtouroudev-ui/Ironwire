@@ -13,18 +13,23 @@ from std.Bool use Bool, true, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ap, sym, ◌∙◌, ◌≡◌
 
+or_left : (a b : Bool) → a ≡ true → a || b ≡ true
+or_left _ b h = ap (◌|| b) h
+
+or_right : (a b : Bool) → b ≡ true → a || b ≡ true
+or_right a _ h = ap (a ||◌) h ∙ or_true a
+
 mod _ (io after : List Exchange) where
   pub after_read : {size : ℕ} → Allowed io → Reads 0 size io after → Allowed after
   after_read ok it =
       ap (all is_allowed) (sym it.is_next)
-      ∙ all_and_one_more is_allowed io it.call (ap (◌|| is_transfer "write" 1 it.call) (is_a_read it))
+      ∙ all_and_one_more is_allowed io it.call (or_left _ _ (or_left _ _ (is_a_read it)))
       ∙ ok
 
   pub after_write : {bytes : List ℕ} → Allowed io → Writes 1 bytes io after → Allowed after
   after_write ok it =
       ap (all is_allowed) (sym it.is_next)
-      ∙ all_and_one_more is_allowed io it.call
-          (ap (is_transfer "read" 0 it.call ||◌) (is_a_write it) ∙ or_true _)
+      ∙ all_and_one_more is_allowed io it.call (or_left _ _ (or_right _ _ (is_a_write it)))
       ∙ ok
 
 -- The same test, of a request alone.
@@ -42,6 +47,22 @@ after_raw_read _ _ zero h _ _ = absurd (omega only (h))
 after_raw_read io after (suc m) _ ok it =
     ap (all is_allowed) (sym it.is_next)
     ∙ all_and_one_more is_allowed io it.call (read_allowed it.call m it.is_call.0)
+    ∙ ok
+
+-- A wait for file 0 to have bytes: one entry, file 0, `POLLIN`.
+pub after_wait : (io after : List Exchange) (millis : ℕ)
+    → Allowed io → Appends (request "poll" [ 1, millis ] [ [ 0, 0, 0, 0, 1, 0, 0, 0 ] ]) io after → Allowed after
+after_wait io after millis ok it =
+    ap (all is_allowed) (sym it.is_next)
+    ∙ all_and_one_more is_allowed io it.call (ap allowed_request it.is_call.0)
+    ∙ ok
+
+-- A reading of the monotonic clock.
+pub after_clock : (io after : List Exchange)
+    → Allowed io → Appends (request "clock_gettime" [ 1 ] []) io after → Allowed after
+after_clock io after ok it =
+    ap (all is_allowed) (sym it.is_next)
+    ∙ all_and_one_more is_allowed io it.call (ap allowed_request it.is_call.0)
     ∙ ok
 
 -- How long the two parts of a split are.
