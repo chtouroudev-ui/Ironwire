@@ -66,7 +66,8 @@ ironwire/
 │   ├── ironwire-security/   # sign-in: access tokens, OpenID Connect, roles, CORS
 │   ├── ironwire-telemetry/  # traces and metrics with OpenTelemetry
 │   ├── ironwire-web/        # the web framework: server, router, arguments, errors
-│   └── ironwire-test/       # a client that tests an application without a network
+│   ├── ironwire-test/       # a client that tests an application without a network
+│   └── starter/             # what scripts/new-app.sh copies for a new application
 ├── bench/
 │   ├── rattle/              # Rattle measurement binary
 │   ├── rust/                # httparse and matchit; load, fuzz and conformance clients
