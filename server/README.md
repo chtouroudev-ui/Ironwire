@@ -18,6 +18,10 @@ is not.
 | Keep the connection open? (`Connection: close`, `keep-alive`, HTTP/1.0) | `connection::persistent` | yes |
 | What to do next: answer, read, 400, 413, stop writing, close | `lifecycle::action`, `next`, `served`, the same machine in both modes | yes: an answer only for a complete request while open, nothing after the last answer, at most 1,000 requests per connection |
 | Status line, header fields, `Content-Length`, numbers in bodies | `response::push_status`, `push_field`, `push_content_length`, `push_decimal` | yes: no CR or LF can get into a field, and lengths read back as written |
+| Settings file | `config::check`, `config::get` | yes: the format; turning values into an address or a number is not |
+| Access log fields | `accesslog::push_escaped` | yes: no LF, CR or quote can get into a line |
+| May this path name a static file? | `paths::safe` | yes: no `.` or `..` segment, no hidden file |
+| `Host` count, absolute-form targets, `HEAD`, CORS, `/metrics`, `/ready` | `server/src/main.rt` | no |
 | The handlers, and which response they choose | `server/src/app.rt`, written against `crates/ironwire` | no |
 
 ## Configuration
@@ -103,11 +107,11 @@ begun, so that a load balancer can take the server out first
 
 ## Behaviour
 
-- Two modes. `threads` (the default): one thread per connection, with 10 s
-  read and write time limits (reads wait 1 s at a time, so that a stop
+- Two modes. `threads` (the default): one thread per connection, with
+  `idle_seconds` (10 s by default) as read and write time limits (reads wait 1 s at a time, so that a stop
   is seen quickly). `epoll WORKERS` (`src/events.rt`): WORKERS
   event loops on nonblocking sockets, at most 4,096 connections each, idle
-  connections closed after 10 s.
+  connections closed after `idle_seconds` (10 s by default).
 - Keep-alive, pipelined requests (the bytes after `end` are kept for the
   next request). A connection carries at most 1,000 requests; the
   1,000th is answered with `Connection: close` (`lifecycle::MAX_REQUESTS`),
@@ -166,7 +170,12 @@ and nothing else.
     curl -i http://127.0.0.1:8080/users/42
     curl -i -X POST -H 'Transfer-Encoding: chunked' --data-binary hello http://127.0.0.1:8080/echo
 
-`scripts/load.sh` runs it under load; see `docs/benchmarks.md`.
+    bazel run -c opt //server -- --config $PWD/server/ironwire.conf
+
+`scripts/load.sh` runs it under load, `scripts/fuzz.sh` sends it mutated
+requests and `scripts/conform.sh` checks it against RFC 9112; see
+`docs/benchmarks.md`. [`deploy/`](../deploy/README.md) runs it in a
+container behind HTTPS.
 
 ## Known limits
 

@@ -34,42 +34,46 @@ ironwire/
 ├── .bazelversion            # Bazel 9.3.1, same as Rattle
 ├── .bazelrc                 # imports user.bazelrc
 ├── user.bazelrc.example     # where your Rattle checkout is
-├── crates/
+├── crates/                  # PROVEN: each crate has src/, specs/, proofs/
 │   ├── request_line/        # milestone 1: the request line
 │   ├── headers/             # milestone 2: header fields
-│   ├── request/             # milestone 2: the whole request head
-│   └── body/                # phase 3: the request body
+│   ├── request/             # milestone 2: the whole request, head and body
+│   ├── body/                # milestone 3: framing and chunked bodies
+│   ├── router/              # milestone 4: routes, parameters, queries
+│   ├── response/            # phase 7: status line, fields, lengths
+│   ├── connection/          # phase 7: keep-alive or close
+│   ├── ironwire/            # phase 7: the handler API (thin glue)
+│   ├── json/                # phase 8: JSON validation
+│   ├── lifecycle/           # phase 9: what a connection does next
+│   ├── config/              # phase 9: the settings file
+│   ├── accesslog/           # phase 9: access log lines
+│   └── paths/               # phase 12: safe static file paths
 │       ├── BUILD.bazel      # rattle_library + tests
-│       ├── src/lib.rt       # the parser
-│       ├── specs/Lib.antt   # what a valid request line is
-│       ├── proofs/
-│       │   ├── Invariants.antt   # loop invariants
-│       │   └── Lib.antt          # proofs the default tactic cannot close
-│       └── tests/           # valid, invalid and edge cases
+│       ├── src/lib.rt       # the code
+│       ├── src/tests.rt     # the tests
+│       ├── specs/Lib.antt   # what the code must compute
+│       └── proofs/          # loop invariants and theorems
 ├── corpus/                  # inputs shared by tests and benchmarks
-│   ├── valid/
-│   └── invalid/
-├── server/                  # phase 5: experimental server, UNPROVEN I/O layer
+├── server/                  # phase 5 on: experimental server, UNPROVEN I/O layer
+├── deploy/                  # phase 12: container image, Caddy for HTTPS
 ├── ffi/                     # the crates as a shared library, UNPROVEN glue
 ├── framework/               # Rust that calls that library, UNPROVEN
 │   └── ironwire-core/       # the safe wrapper, its tests and load test
 ├── bench/
 │   ├── rattle/              # Rattle measurement binary
-│   └── rust/                # same measurement with httparse
+│   ├── rust/                # httparse and matchit; load, fuzz and conformance clients
+│   └── crud/                # CRUD services in other stacks, for comparison
 ├── docs/
 │   ├── architecture.md      # this file
 │   ├── setup.md             # install and build Rattle
-│   ├── spec-request-line.md # the spec explained in plain English
+│   ├── spec-*.md            # the specs explained in plain English
 │   ├── trust.md             # what is proven, tested, assumed
+│   ├── findings.md          # the research questions, answered so far
 │   └── benchmarks.md        # method and raw results
-├── scripts/
-│   ├── bench.sh
-│   └── check-all.sh         # build + proofs + tests
-└── .github/workflows/       # CI (see "Continuous integration")
+└── scripts/                 # build, benchmark, load, fuzz and conformance scripts; see scripts/README.md
 ```
 
-Directories for later phases (`router/`, `json/`, `validation/`, ...) are
-created only when their phase starts.
+A crate is created only when its phase starts.
 
 ## Anatomy of a crate
 
@@ -102,4 +106,5 @@ Rattle repository. Do not guess syntax or APIs.
 Building the Rattle compiler needs 32 GiB of RAM and several hours, which free
 GitHub Actions runners do not offer. The options are to build the toolchain
 once and cache it in a Docker image, or to run CI on a self-hosted runner.
-The choice is made in phase 0; until then there is no CI.
+There is no CI yet: proofs, tests, load, fuzzing and conformance checks are
+run by hand on a build machine, with the scripts of `scripts/`.
