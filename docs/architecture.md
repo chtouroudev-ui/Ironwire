@@ -50,7 +50,7 @@ ironwire/
 │   ├── valid/
 │   └── invalid/
 ├── server/                  # phase 5: experimental server, UNPROVEN I/O layer
-├── ffi/                     # the head parser as a shared library, UNPROVEN
+├── ffi/                     # the crates as a shared library, UNPROVEN glue
 ├── framework/               # Rust that calls that library, UNPROVEN
 │   └── ironwire-core/       # the safe wrapper, its tests and load test
 ├── bench/

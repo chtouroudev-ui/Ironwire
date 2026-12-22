@@ -14,8 +14,9 @@
   mutated requests to the experimental server, checks that every answer
   is whole and well framed and that the server never hangs or dies, and
   compares the first head with httparse; see `docs/benchmarks.md`.
-- `build-core.sh`: builds `ffi/` and copies `libironwire_core.so` to
-  `framework/core-lib/`, so that cargo needs no bazel.
+- `build-core.sh`: builds `ffi/` and copies `libironwire_core.so`, and what
+  native Rattle answers on the corpus, to `framework/core-lib/`, so that
+  cargo needs no bazel.
 - `load-core.sh [CONNECTIONS] [REQUESTS] [PASSES]`: runs that library in a
   Tokio server under load and checks every answer.
 - `bench-core.sh [ROUNDS]`: what a call through that library costs, against
