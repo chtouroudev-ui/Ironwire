@@ -10,6 +10,10 @@
   bazel, cargo and awk.
 - `load.sh [CONNECTIONS] [REQUESTS]`: runs the experimental server under
   load and checks its answers; see `docs/benchmarks.md`.
+- `fuzz.sh [CASES] [THREADS] [threads | epoll WORKERS] [SEED]`: sends
+  mutated requests to the experimental server, checks that every answer
+  is whole and well framed and that the server never hangs or dies, and
+  compares the first head with httparse; see `docs/benchmarks.md`.
 - `build-core.sh`: builds `ffi/` and copies `libironwire_core.so`, and what
   native Rattle answers on the corpus, to `framework/core-lib/`, so that
   cargo needs no bazel.
