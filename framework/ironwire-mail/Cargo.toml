@@ -1,0 +1,23 @@
+[package]
+name = "ironwire-mail"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "E-mail from ironwire-web applications, over SMTP"
+license = "Apache-2.0"
+
+[features]
+# `testing::TestMailbox`, for the tests of an application.
+testing = ["tokio/io-util", "tokio/net"]
+
+[dependencies]
+ironwire-web = { path = "../ironwire-web" }
+# Without its pool, which keeps a connection whose sender gave up in the middle.
+lettre = { version = "0.11.26", default-features = false, features = ["aws-lc-rs", "builder", "rustls-native-certs", "smtp-transport", "tokio1-rustls"] }
+rand = "0.10"
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+ironwire-mail = { path = ".", features = ["testing"] }
+serde_json = "1"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "test-util", "time"] }

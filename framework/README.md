@@ -20,6 +20,7 @@ Rust code that uses Ironwire's proven crates through the shared library of
 - `ironwire-config`: settings from files, with profiles.
 - `ironwire-cache`: values in memory, each loaded once.
 - `ironwire-redis`: Redis, and a cache that all instances share.
+- `ironwire-mail`: e-mail over SMTP.
 - `ironwire-test`: a client for the tests of an application, without a network.
 - `starter`: what `scripts/new-app.sh` makes a new application of. **To begin,
   follow [docs/getting-started.md](../docs/getting-started.md).**
@@ -781,6 +782,45 @@ one. Version 5.1.0 has the fix, and `ironwire-security` uses that one; but
 `async-nats` 0.53, the newest, needs `nkeys` 0.4, which needs 4.1.3. It also names
 `chrono`, which SeaORM, SQLx and `openidconnect` use, as no longer maintained
 (RUSTSEC-2026-0543): that names no fault, and no version without the notice.
+
+## E-mail
+
+`ironwire-mail` sends mails over SMTP, with `lettre` (0.11.26 of 2026-12-09). An
+application without this crate compiles none of it.
+
+```rust
+let mailer = Mailer::new(&MailConfig::from_env()?)?;        // SMTP_HOST, MAIL_FROM
+
+let mail = Mail::to((&*user.name, &*user.address))
+    .subject("Your order")
+    .text("It is on its way.")
+    .html("<p>It is on its way.</p>")
+    .attach("bill.pdf", "application/pdf", bill);
+mailer.send(&mail).await?;
+```
+
+- **Encrypted** from the first byte, or after a greeting with `SMTP_TLS=starttls`. If the
+  server cannot, or its certificate is not good, it gets nothing. `none` is possible, but
+  not with a password, except to this machine. `SMTP_CA_FILE` is for a certificate of
+  your own.
+- **What a client sent stays where you put it**: no name, subject or file name makes
+  another header or recipient, and an address is one address or a 400. In `html`,
+  escaping is up to you.
+- **One try.** An error says what is known: `Later`, `Busy` and `Unreachable` are a 503,
+  and the same mail can be sent again. After `Unsure`, **it may have arrived**, and to
+  send it again can make two of it.
+- All recipients get a mail or none. That the server accepted it does not say that
+  somebody got it: who cannot be reached is told to `MAIL_FROM` later, by mail.
+- What has begun goes on if the client hangs up. `SMTP_CONNECTIONS` (4) are on their way
+  at once, each for `SMTP_TIMEOUT_SECONDS` (30) at most, with the wait for its turn.
+- **Not inside a transaction**, which can be undone when a mail cannot. If it must not be
+  lost either, publish an event in the transaction, and send it in the handler of the
+  event ("Events between services"); it can arrive twice then.
+- `testing::TestMailbox` is a server for the tests of an application, which delivers
+  nothing.
+
+What it does not do: signatures (DKIM: leave them to the mail server), OAuth2 as the
+login, templates, pictures inside the text, and reading mails.
 
 ## Traces and metrics
 

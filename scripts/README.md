@@ -47,6 +47,9 @@
   and `test-mongo.sh`, which runs the tests of `ironwire-mongo` against it.
 - `redis.sh start|remove`: a Redis in a container of its own, on 127.0.0.1 only, and
   `test-redis.sh`, which runs the tests that need it.
+- `mail.sh start|remove`: two mail servers in containers of their own, on 127.0.0.1
+  only, which deliver nothing, and `test-mail.sh`, which runs the tests of
+  `ironwire-mail` against them.
 - `nats-server.sh`: copies the NATS server for the tests out of its image to
   `framework/target/`.
 - `shop.sh stock|orders`: runs one of the two sample services.
