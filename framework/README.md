@@ -8,8 +8,16 @@ Rust code that uses Ironwire's proven crates through the shared library of
   generator that only serve to test them (`examples/`).
 - `ironwire-web`: the web framework.
 - `ironwire-data`: PostgreSQL for its applications.
+- `ironwire-security`: who sends a request, and what they may do.
+- `ironwire-client`: HTTP calls to other services.
+- `ironwire-messaging`: events between services, with NATS JetStream and
+  PostgreSQL.
+- `ironwire-telemetry`: traces and metrics, with OpenTelemetry.
 - `ironwire-test`: a client for the tests of an application, without a network.
-- `examples/crud`: a sample application, to start from. `examples/bench-crud`:
+- `starter`: what `scripts/new-app.sh` makes a new application of. **To begin,
+  follow [docs/getting-started.md](../docs/getting-started.md).**
+- `examples/crud`: a sample application. `examples/shop`: two
+  services that talk to each other. `examples/bench-crud`:
   the service of `bench/crud/SPEC.md`, to compare with other stacks.
 
 ## An application
@@ -49,6 +57,7 @@ async fn main() -> std::io::Result<()> {
   `REQUEST_TIMEOUT_SECONDS` and `WRITE_TIMEOUT_SECONDS` (30),
   `SHUTDOWN_DELAY_SECONDS` (0), `SHUTDOWN_TIMEOUT_SECONDS` (30),
   `ACCESS_LOG` (true). `RUST_LOG` and `LOG_FORMAT=json` set the log.
+  `ironwire_web::settings` reads those of your own.
 - SIGTERM stops it: requests in flight are answered first.
 
 A test talks to the same connection code through a pipe in memory:
@@ -108,11 +117,204 @@ async fn move_stock(State(db): State<Database>, ...) -> Result<StatusCode, AppEr
 What it does not do: other databases, read replicas, or a retry of a transaction
 that PostgreSQL gave up on (a 503, which the client may retry).
 
+## Sign-in
+
+`ironwire-security` says who sends a request, and what they may do. **It has
+had no outside security review.** The cryptography is that of maintained crates
+(`jsonwebtoken` on `aws-lc-rs`, `openidconnect`), and none is written here.
+
+```rust
+let auth = Auth::new().with_jwt(JwtVerifier::new(JwtConfig::from_env()?)?);
+let admin = Router::new().route("/items", delete(clear)).route_layer(auth.require_role("ADMIN"));
+let app = Router::new()
+    .route("/me", get(async |user: AuthUser| user.subject().to_string()))
+    .nest("/admin", admin)
+    .layer(Cors::from_env()?.layer())
+    .with_state(auth);      // or a state of which `Auth` is a part, by `FromRef`
+```
+
+- **`AuthUser`** as an argument is a 401 if nobody is signed in.
+  `auth.require_user()` and `auth.require_role("ADMIN")` are middleware for
+  routes: 401, and 403 without the role. `user.require_role(...)?` is for a rule
+  inside of a handler.
+- **Access tokens** (`JWT_ISSUER`, `JWT_AUDIENCE`, `JWT_JWKS_URL`): signed JWTs
+  with this exact issuer, one of these audiences, a subject and an end.
+  `JWT_ALGORITHMS` (RS256) is the list of what is allowed; a token has no say in
+  it, and neither `none` nor HMAC can be on it. `JWT_ROLES_CLAIM` says where the
+  roles are (`roles`; for Keycloak, `realm_access.roles`), `JWT_LEEWAY_SECONDS`
+  (30) how far apart clocks may be.
+- **Keys** are read from the JWKS URL, over HTTPS (HTTP only to localhost), kept
+  10 minutes, and read again when a token names an unknown one, at most every 30
+  seconds. If the issuer is away, they are used for up to an hour; then the
+  answer is 503.
+- **Browsers** sign in with OpenID Connect: authorization code, PKCE, `state` and
+  `nonce`, each used once. `Oidc::discover(OidcConfig::from_env()?,
+  MemoryStore::default())` has `routes()` (`/login`, the path of
+  `OIDC_REDIRECT_URL`, and `POST /logout`) and the `sessions()` for
+  `Auth::with_sessions`. Its settings: `OIDC_ISSUER`, `OIDC_CLIENT_ID`,
+  `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL`, `OIDC_SCOPES`, `OIDC_ALGORITHMS`,
+  `OIDC_ROLES_CLAIM`, `SESSION_SECONDS` (8 hours).
+- **Sessions** are kept by the application, and the cookie only has a random ID:
+  `__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`. A request that changes
+  something is a 403 if a page of another site sent it. `MemoryStore` is for one
+  instance, and forgets everybody when it stops; for several, implement
+  `SessionStore` on a database.
+- **`ClientCredentials`** (`CLIENT_TOKEN_URL`, `CLIENT_ID`, `CLIENT_SECRET`,
+  `CLIENT_SCOPES`, `CLIENT_AUDIENCE`) gets tokens for the application itself, and
+  keeps each until shortly before its end.
+- **CORS** is closed: no page of another site can read an answer, unless
+  `CORS_ORIGINS` names its origin. Such pages send an access token; the session
+  cookie is not for them.
+- The log says why a token or a sign-in was refused, and never has the token.
+
+What it does not do: passwords (that is the provider's work), refresh tokens,
+a sign-out at the provider, encrypted tokens, or tokens that only the issuer can
+check (introspection). An access token is good until its end, even if the
+issuer takes it back, and a session keeps its roles until its own.
+
+## Calls to other services
+
+`ironwire-client` sends HTTP requests, through `reqwest`:
+
+```rust
+let stock = Client::new(ClientConfig::from_env()?.with_base_url("http://stock:8080"))?;
+
+async fn show(State(stock): State<Client>, caller: Caller, Path(id): Path<i64>) -> Result<Json<Item>, AppError> {
+    let answer = stock.get(&format!("/items/{id}")).caller(&caller).send().await?;
+    if answer.status() == StatusCode::NOT_FOUND {
+        return Err(AppError::not_found());
+    }
+    Ok(Json(answer.json()?))       // an error unless it is a 2xx with this JSON
+}
+```
+
+- **Time limits**, always: `HTTP_CLIENT_CONNECT_TIMEOUT_SECONDS` (2),
+  `HTTP_CLIENT_TRY_TIMEOUT_SECONDS` (5) for one try, and
+  `HTTP_CLIENT_TIMEOUT_SECONDS` (10) for all of them with the pauses.
+- **Retries** (`HTTP_CLIENT_RETRIES`, 2), after a random pause that grows, or the
+  time in `Retry-After`: if there is no connection or no whole answer, and for
+  429, 502, 503 and 504. Only GET, HEAD, OPTIONS, TRACE, PUT and DELETE. A POST or
+  a PATCH is sent once, unless the call says `safe_to_repeat()`.
+- **A circuit breaker** for each service: after `HTTP_CLIENT_MAX_FAILURES` (5) in a
+  row, it is left alone for `HTTP_CLIENT_LEFT_ALONE_SECONDS` (10), and calls
+  fail at once. Then one request tries it.
+- **`Caller`** passes on the trace context (`traceparent`, `tracestate`) and
+  `X-Request-Id`. The caller's `Authorization` only goes to the origins in
+  `HTTP_CLIENT_FORWARD_AUTH_TO`, which is empty; cookies go nowhere.
+- **A redirect** is followed on the same scheme, host and port only. One to
+  elsewhere is the answer that you get.
+- **Errors**, with `?`: 504 if the service took too long, 503 if it is away or left
+  alone, 502 if its answer is no good. The log names the service, and has neither
+  the path nor a header or a body.
+- An answer is read whole, up to `HTTP_CLIENT_MAX_ANSWER_BYTES` (10 MiB).
+- For a program without async code, the feature `blocking` has a
+  `BlockingClient`. **It panics in async code**, such as a handler.
+
+What it does not do: HTTP/2, bodies as a stream, or finding and balancing
+services, which is the work of Docker Compose or Kubernetes. The URL of a call is
+yours to check: one that comes from outside can name any machine of your network.
+
+## Events between services
+
+`ironwire-messaging` tells other services what happened, through NATS JetStream:
+
+```rust
+// In a handler: the order and its event, or neither.
+let transaction = db.begin().await?;
+let order = ORDERS.save(&transaction, order).await?;
+publish(&transaction, "orders.placed", &OrderPlaced { order: order.id }).await?;
+transaction.commit().await?;
+
+// In another service: `db` is a transaction, committed if this succeeds.
+impl Handler for TakeOut {
+    async fn handle(&self, event: &Event, db: &DatabaseTransaction) -> Result<(), AppError> {
+        let OrderPlaced { order } = event.json()?;
+        ...
+    }
+}
+```
+
+`Migrator::migrations` of both needs `Box::new(EventTables)`, and `main` starts
+the work next to the server, and stops it after the server:
+
+```rust
+let messaging = Messaging::connect(&MessagingConfig::from_env()?).await?;
+let relay = messaging.start_relay(db.clone());                                             // sends
+let orders = messaging.start_consumer("stock", "orders.placed", db.clone(), TakeOut);      // receives
+Server::new(app, config).run().await?;
+orders.stop().await;
+relay.stop().await;
+```
+
+- **Nothing is lost:** `publish` writes into the table `outbox`, and the relay
+  deletes an event once NATS has stored it. If NATS is away, events wait there,
+  and the service goes on.
+- **Nothing is done twice:** NATS delivers an event again until it hears that it
+  was handled. The ID of each event goes into the table `inbox` in the handler's
+  transaction, so that the second time is noticed. **This holds for what is done
+  with `db` only**: a mail or an HTTP call can happen twice.
+- **Tries:** if a handler fails, panics or takes longer than
+  `EVENT_TIMEOUT_SECONDS` (20), its changes are undone, and the event comes again
+  after a pause that grows. After `NATS_MAX_DELIVERIES` (10) it goes to the stream
+  `EVENTS_DEAD`, with an error in the log, and stays there until you deal with it.
+  A database that is away is no failure of the event.
+- **No order:** events can come in another order than they were published in.
+- `NATS_URL` has to be set. `NATS_CREDENTIALS_FILE`, `NATS_STREAM` (`EVENTS`, shared
+  by services that talk to each other), `NATS_REPLICAS` (1), `NATS_MAX_AGE_DAYS`
+  (30: a consumer that is away for longer misses events).
+
+NATS answers before its disk has the event: a process that is killed loses
+nothing, but a machine without power can lose the last 2 minutes. If that
+matters, use 3 replicas, or `sync_interval: always` in the settings of NATS.
+
+## Traces and metrics
+
+`ironwire-telemetry` takes the place of `init_logging`:
+
+```rust
+let telemetry = Telemetry::start("orders")?;
+let app = Router::new().route("/orders", post(create)).layer(HttpLayer::new()).with_state(state);
+Server::new(app, Config::from_env()?).run().await?;
+telemetry.stop().await;
+```
+
+- Each request, each try of a call with `ironwire-client`, and each event
+  published or handled is a span, in one trace across all services (W3C Trace
+  Context). What a handler logs has the `trace_id` with it.
+- `http.server.request.duration` is a histogram by method, route and status.
+- They go to a collector over OTLP (protobuf on HTTP) if
+  `OTEL_EXPORTER_OTLP_ENDPOINT` is set, such as `http://collector:4318`. The other
+  variables of OpenTelemetry work too: `OTEL_SERVICE_NAME`,
+  `OTEL_TRACES_SAMPLER`, `OTEL_EXPORTER_OTLP_HEADERS`.
+- A span has the path of a request, and neither its query, a header nor a body.
+
+There are no metrics yet of the pool of connections, of calls or of events.
+
+## Two services
+
+`examples/shop` has the service `orders`, which asks the service `stock` over
+HTTP and then publishes an event for it. To run it, after `scripts/build-core.sh`,
+each in its own terminal:
+
+    scripts/postgres.sh start && scripts/nats-server.sh
+    framework/target/nats-server --addr 127.0.0.1 --jetstream --store_dir /tmp/shop-nats
+
+    scripts/shop.sh stock
+    scripts/shop.sh orders
+
+    curl -X PUT -H 'Content-Type: application/json' -d '{"quantity": 10}' http://127.0.0.1:8082/stock/tea
+    curl -H 'Content-Type: application/json' -d '{"sku": "tea", "quantity": 3}' http://127.0.0.1:8081/orders
+    curl http://127.0.0.1:8082/stock/tea        # 7, once the event has come
+
+Its tests kill both services and NATS, over and over, while clients order, and
+then compare the two databases.
+
 ## Build
 
     scripts/build-core.sh        # once, and after a change in ffi/ or crates/: needs bazel
     cd framework && cargo test   # needs no bazel, and skips the tests with a database
-    scripts/test-data.sh         # those, and the load test of examples/crud
+    scripts/test-guide.sh        # follows docs/getting-started.md from a clean clone
+    scripts/test-data.sh         # those with PostgreSQL or NATS, and the load test of examples/crud
 
 The build script of `ironwire-core` links the library from the directory in
 `IRONWIRE_CORE_LIB_DIR`. By default that is `framework/core-lib/`

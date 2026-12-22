@@ -1,0 +1,29 @@
+[package]
+name = "ironwire-messaging"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Events between ironwire-web applications, with NATS JetStream and PostgreSQL"
+license = "Apache-2.0"
+
+[features]
+# `testing::TestNats`, for the tests of an application.
+testing = ["tokio/net", "tokio/process"]
+
+[dependencies]
+async-trait = "0.1"
+async-nats = { version = "0.53", default-features = false, features = ["aws-lc-rs", "jetstream", "nkeys", "nuid", "server_2_10"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+ironwire-data = { path = "../ironwire-data" }
+ironwire-web = { path = "../ironwire-web" }
+rand = "0.10"
+serde = "1"
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+tracing = "0.1"
+
+[dev-dependencies]
+ironwire-data = { path = "../ironwire-data", features = ["testing"] }
+ironwire-messaging = { path = ".", features = ["testing"] }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["rt-multi-thread"] }

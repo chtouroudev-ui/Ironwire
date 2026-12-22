@@ -1,6 +1,10 @@
 //! Logs.
 
-use tracing_subscriber::EnvFilter;
+use tracing::Subscriber;
+use tracing_subscriber::layer::{Layer, SubscriberExt};
+use tracing_subscriber::registry::LookupSpan;
+use tracing_subscriber::util::SubscriberInitExt;
+use tracing_subscriber::{EnvFilter, Registry, fmt};
 
 /// Sends the logs of `tracing` to standard error.
 ///
@@ -9,16 +13,23 @@ use tracing_subscriber::EnvFilter;
 /// carries the ID of its request.
 ///
 /// Call it once, at the start of `main`. A program with its own subscriber
-/// does not need it.
+/// does not need it, and neither does one with `ironwire-telemetry`.
 pub fn init_logging() {
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    let builder = tracing_subscriber::fmt().with_env_filter(filter).with_writer(std::io::stderr);
-    let result = if std::env::var("LOG_FORMAT").is_ok_and(|it| it == "json") {
-        builder.json().flatten_event(true).try_init()
-    } else {
-        builder.try_init()
-    };
-    if result.is_err() {
+    if Registry::default().with(log_layer()).try_init().is_err() {
         tracing::warn!("logging was already set up");
+    }
+}
+
+/// What `init_logging` sets up, for a program that adds other layers.
+pub fn log_layer<S>() -> Box<dyn Layer<S> + Send + Sync>
+where
+    S: Subscriber + for<'a> LookupSpan<'a>,
+{
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let layer = fmt::layer().with_writer(std::io::stderr);
+    if std::env::var("LOG_FORMAT").is_ok_and(|it| it == "json") {
+        layer.json().flatten_event(true).with_filter(filter).boxed()
+    } else {
+        layer.with_filter(filter).boxed()
     }
 }

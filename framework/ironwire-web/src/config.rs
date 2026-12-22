@@ -1,9 +1,8 @@
 //! The settings of a server.
 
-use std::fmt::Display;
+use crate::settings::{invalid, optional};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::str::FromStr;
 use std::time::Duration;
 
 /// The settings of a server. `Config::default()` has the defaults below, and
@@ -70,38 +69,25 @@ impl Config {
     /// As `from_env`, with the variables from somewhere else.
     pub fn from_variables(variable: impl Fn(&str) -> Option<String>) -> io::Result<Config> {
         let default = Config::default();
-        let host: IpAddr = read(&variable, "HOST", default.address.ip())?;
-        let port: u16 = read(&variable, "PORT", default.address.port())?;
-        let seconds = |name, value: Duration| read(&variable, name, value.as_secs()).map(Duration::from_secs);
+        let host: IpAddr = optional(&variable, "HOST")?.unwrap_or(default.address.ip());
+        let port: u16 = optional(&variable, "PORT")?.unwrap_or(default.address.port());
+        let seconds = |name, value| Ok::<_, io::Error>(optional(&variable, name)?.map_or(value, Duration::from_secs));
         let config = Config {
             address: (host, port).into(),
-            max_body: read(&variable, "MAX_BODY_BYTES", default.max_body)?,
-            max_connections: read(&variable, "MAX_CONNECTIONS", default.max_connections)?,
+            max_body: optional(&variable, "MAX_BODY_BYTES")?.unwrap_or(default.max_body),
+            max_connections: optional(&variable, "MAX_CONNECTIONS")?.unwrap_or(default.max_connections),
             idle_timeout: seconds("IDLE_TIMEOUT_SECONDS", default.idle_timeout)?,
             read_timeout: seconds("READ_TIMEOUT_SECONDS", default.read_timeout)?,
             request_timeout: seconds("REQUEST_TIMEOUT_SECONDS", default.request_timeout)?,
             write_timeout: seconds("WRITE_TIMEOUT_SECONDS", default.write_timeout)?,
             shutdown_delay: seconds("SHUTDOWN_DELAY_SECONDS", default.shutdown_delay)?,
             shutdown_timeout: seconds("SHUTDOWN_TIMEOUT_SECONDS", default.shutdown_timeout)?,
-            access_log: read(&variable, "ACCESS_LOG", default.access_log)?,
+            access_log: optional(&variable, "ACCESS_LOG")?.unwrap_or(default.access_log),
         };
         if config.max_connections == 0 {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "MAX_CONNECTIONS must be at least 1"));
+            return Err(invalid("MAX_CONNECTIONS must be at least 1"));
         }
         Ok(config)
-    }
-}
-
-fn read<T: FromStr>(variable: &impl Fn(&str) -> Option<String>, name: &str, default: T) -> io::Result<T>
-where
-    T::Err: Display,
-{
-    match variable(name) {
-        None => Ok(default),
-        Some(value) => value.trim().parse().map_err(|error| {
-            // Not the value: a secret may have been put in the wrong place.
-            io::Error::new(io::ErrorKind::InvalidInput, format!("the variable {name} is not valid: {error}"))
-        }),
     }
 }
 

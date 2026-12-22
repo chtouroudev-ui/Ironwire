@@ -1,0 +1,44 @@
+//! Sign-in for `ironwire-web` applications.
+//!
+//! UNPROVEN, and it has had NO OUTSIDE SECURITY REVIEW. The cryptography is
+//! that of maintained crates (`jsonwebtoken` on `aws-lc-rs`, `openidconnect`);
+//! this crate decides when to call it and what to do with the answer.
+//!
+//! ```no_run
+//! use ironwire_security::{Auth, AuthUser, JwtConfig, JwtVerifier};
+//! use ironwire_web::{Config, Router, Server, delete, get};
+//!
+//! async fn me(user: AuthUser) -> String {
+//!     user.subject().to_string()
+//! }
+//!
+//! async fn reset() -> &'static str {
+//!     "done"
+//! }
+//!
+//! #[tokio::main]
+//! async fn main() -> std::io::Result<()> {
+//!     ironwire_web::init_logging();
+//!     let auth = Auth::new().with_jwt(JwtVerifier::new(JwtConfig::from_env()?)?);
+//!     let admin = Router::new().route("/all", delete(reset)).route_layer(auth.require_role("ADMIN"));
+//!     let app = Router::new().route("/me", get(me)).nest("/admin", admin).with_state(auth);
+//!     Server::new(app, Config::from_env()?).run().await
+//! }
+//! ```
+
+mod cors;
+mod credentials;
+mod fetch;
+mod jwks;
+mod jwt;
+mod oidc;
+mod session;
+mod user;
+
+pub use cors::Cors;
+pub use credentials::{AccessToken, ClientCredentials, CredentialsConfig};
+pub use jwks::KeyCache;
+pub use jwt::{Algorithm, JwtConfig, JwtVerifier};
+pub use oidc::{Oidc, OidcConfig};
+pub use session::{MemoryStore, SessionStore, Sessions, Stored};
+pub use user::{Auth, AuthUser, Guarded, RequireRole};

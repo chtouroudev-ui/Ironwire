@@ -51,8 +51,10 @@ end.
 headers, and is proven to accept a length or `chunked` only when the request
 has exactly one framing field: requests that could be read two ways, the
 basis of request smuggling, are always rejected. Chunked bodies are read by
-proven code too, and `parse_request` reads a whole request, head and body,
-and says where the next one starts.
+proven code too, chunk extensions included: they are skipped as RFC 9112
+asks, but only as visible bytes up to CRLF, so a bare CR or LF hidden in
+one (a known smuggling trick) is refused. `parse_request` reads a whole
+request, head and body, and says where the next one starts.
 
 This table is the heart of the project. It is updated with every module,
 and a row only says "proven" once `bazel build` has checked the proof.
@@ -74,7 +76,7 @@ and a row only says "proven" once `bazel build` has checked the proof.
 | `ironwire` | the handler API: `Request` and `Response` (phase 7) | not proven itself: thin glue over `router` (parameters, queries) and `response` (every byte written); `header` refuses a field that `push_field` refuses, and `write` falls back to 500 for a bad status or type | 2 tests | the crates it calls |
 | `server/` (not a crate) | experimental server (milestone 5) | **nothing**: the socket loop, threads and handlers are unproven; they call the proven crates above | `scripts/load.sh`: 56 million requests checked, abusive clients; `scripts/fuzz.sh`: 4 million mutated requests; `scripts/conform.sh`: 42 RFC cases, every MUST met | Rattle's `std::net` and threads, Linux |
 | `ffi/` (not a crate) | the parsers, the router, the connection machine and the response writers as a shared library, for Rust | **nothing**: the exported functions are glue, and the joined library has no verdict | through `framework/`, below | Rattle's FFI adapters and linker, libc |
-| `framework/` (Rust, not a crate) | safe Rust calls to that library (`ironwire-core`), and a web framework on Tokio on top of it (`ironwire-web`, tested through `ironwire-test`), with PostgreSQL (`ironwire-data`) and a sample application (`examples/crud`) | **nothing** | every function of the library agrees with native Rattle on the corpus (376 files and all their prefixes, 200 routed requests, 13,200 connection events); `ironwire-web`: tests on the bytes of a connection, the RFC cases of `scripts/conform.sh`, 400,000 mutated requests; `scripts/load-core.sh` and `scripts/load-web.sh`: over 200 million requests checked, abusive clients; `ironwire-data`: tests and 3.7 million checked requests on a real PostgreSQL (`scripts/test-data.sh`) | rustc, Tokio, SeaORM, SQLx, PostgreSQL, everything `ffi/` assumes |
+| `framework/` (Rust, not a crate) | safe Rust calls to that library (`ironwire-core`), and a web framework on Tokio on top of it (`ironwire-web`, tested through `ironwire-test`), with PostgreSQL (`ironwire-data`), sign-in (`ironwire-security`, no outside security review), HTTP calls (`ironwire-client`) and events (`ironwire-messaging`) between services, traces and metrics (`ironwire-telemetry`), and sample applications (`examples/`) | **nothing** | every function of the library agrees with native Rattle on the corpus (376 files and all their prefixes, 200 routed requests, 13,200 connection events); `ironwire-web`: tests on the bytes of a connection, the RFC cases of `scripts/conform.sh`, 400,000 mutated requests; `scripts/load-core.sh` and `scripts/load-web.sh`: over 200 million requests checked, abusive clients; `ironwire-data`: tests and 3.7 million checked requests on a real PostgreSQL (`scripts/test-data.sh`); `ironwire-security`: tests against a fake identity provider; `ironwire-client`: tests against a service that fails in every way it can; `ironwire-messaging`: two services and a real NATS that are killed 15 times under load, with no accepted order lost or counted twice | rustc, Tokio, SeaORM, SQLx, PostgreSQL, `jsonwebtoken`, `openidconnect`, aws-lc, `reqwest`, NATS and `async-nats`, OpenTelemetry, everything `ffi/` assumes |
 
 A proof only covers what its specification says. If the specification is
 wrong, the proven code is wrong too. Read the spec in
@@ -82,6 +84,75 @@ wrong, the proven code is wrong too. Read the spec in
 between proven, tested and assumed is in [docs/trust.md](docs/trust.md),
 with the [known Rattle limitations](docs/trust.md#known-rattle-limitations-and-what-ironwire-does-about-them)
 and how Ironwire handles each.
+
+## The framework
+
+`framework/` is a backend framework in Rust, on Tokio, around the proven core:
+the core decides where a request ends, which route it goes to, whether the
+connection stays open and what may be in the head of a response. **The
+framework itself is unproven**, like every crate that it depends on, and
+it has no release of its own yet.
+
+```rust
+use ironwire_web::{AppError, Config, Json, Path, Router, Server, State, get};
+
+#[derive(Clone)]
+struct Greeting(&'static str);
+
+async fn hello(State(greeting): State<Greeting>, Path(name): Path<String>) -> Result<Json<String>, AppError> {
+    if name == "nobody" {
+        return Err(AppError::not_found());
+    }
+    Ok(Json(format!("{} {name}", greeting.0)))
+}
+
+#[tokio::main]
+async fn main() -> std::io::Result<()> {
+    ironwire_web::init_logging();
+    let app = Router::new().route("/hello/:name", get(hello)).with_state(Greeting("Hello"));
+    Server::new(app, Config::from_env()?).run().await
+}
+```
+
+| Crate | What it is for |
+|---|---|
+| `ironwire-core` | safe Rust calls to the proven crates |
+| `ironwire-web` | server, routes, typed arguments, validation, middleware, errors, health checks |
+| `ironwire-data` | PostgreSQL with SeaORM and SQLx: pool, repositories, transactions, migrations |
+| `ironwire-security` | access tokens (JWT), roles, sign-in with OpenID Connect, CORS; **no outside security review** |
+| `ironwire-client` | HTTP calls to other services: time limits, retries, a circuit breaker |
+| `ironwire-messaging` | events between services with NATS JetStream: none lost, none applied twice |
+| `ironwire-telemetry` | traces across services and metrics, with OpenTelemetry |
+| `ironwire-test` | a client that tests an application without a network |
+
+**To start a service of your own**, with a database, tests and a container
+image: [docs/getting-started.md](docs/getting-started.md). In short, once the
+core is built:
+
+    scripts/new-app.sh ../notes && cd ../notes
+    docker compose up --wait db && set -a && . ./.env && set +a
+    cargo test && cargo run
+
+The sample application, `framework/examples/crud`, needs Docker for its
+PostgreSQL and, once, Bazel and Rattle for the core:
+
+    scripts/build-core.sh         # the proven core as a shared library
+    scripts/postgres.sh start     # a container on 127.0.0.1
+    cd framework
+    (. ./.postgres.env && DATABASE_URL=$TEST_DATABASE_URL cargo run --release -p crud)
+    curl http://127.0.0.1:8080/items      # in another terminal
+
+`framework/examples/shop` is two services that call each other and share
+events: see [framework/README.md](framework/README.md#two-services).
+
+Speed, on 12 threads shared with the load generator, with every answer checked:
+about 500,000 small requests per second without a database, which is **about
+half of what the experimental Rattle server does (920,000), for nearly twice the
+processor time** (11.0 against 6.8 us per request). The sample application
+answers about 25,000 requests per second, about half of them writes, but only
+761 when PostgreSQL waits for this machine's slow disk at each commit. See
+[docs/benchmarks.md](docs/benchmarks.md), and
+[framework/README.md](framework/README.md) for how to use all of it.
 
 ## Status
 
@@ -93,7 +164,8 @@ behind a real socket. Its I/O loop is not proven and is kept apart; what
 it does to the bytes (parsing, framing, routing, parameter checks) is.
 Under local load it answers with no wrong answer and keeps answering after
 abusive clients; a mutation fuzzer and 42 conformance cases from RFC 9112
-check it too (see [docs/benchmarks.md](docs/benchmarks.md)).
+and RFC 9110 check it too. It meets every MUST of those cases; two lesser
+points are left, and documented (see [docs/benchmarks.md](docs/benchmarks.md)).
 Phase 6 (`v0.7.0`) made it fast: an `epoll` mode, SIMD in the header
 parser and the router, and a proven route index (65 ns per request); the
 three research questions are written up in [docs/findings.md](docs/findings.md).
@@ -103,10 +175,13 @@ code (no header injection, lengths that read back as written), the
 (`server/src/app.rt`) uses only `Request` and `Response` from
 `crates/ironwire`. Phase 8 adds proven JSON validation, and phase 9
 (`v0.9.0`) a sturdy server: a proven connection state machine, a
-configuration file, an access log and a graceful stop. Phase 12 adds a
+configuration file, an access log and a graceful stop. Phase 12 (`v0.12.0`) adds a
 container image behind HTTPS, static files behind a proven path check,
 metrics and CORS. The database, sign-in, request validation and a sample
-application are built in Rust around the proven core, in `framework/`. See
+application are built in Rust around the proven core, in
+[`framework/`](#the-framework), with HTTP calls, events and traces between
+services, and a starter for new applications: the six steps that were planned
+are done. Neither it nor its dependencies have had an outside review. See
 [ROADMAP.md](ROADMAP.md).
 
 ## Repository layout

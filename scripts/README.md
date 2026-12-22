@@ -34,7 +34,13 @@
   time and memory.
 - `postgres.sh start|stop|remove`: a PostgreSQL in a container of its own, on
   127.0.0.1 only, for the tests of `framework/`.
-- `test-data.sh [CLIENTS] [ROUNDS]`: runs the tests that need it, and loads the
+- `new-app.sh DIRECTORY`: makes a new application out of `framework/starter`.
+- `test-guide.sh`: runs the commands of `docs/getting-started.md` as they are
+  written, from a clean clone.
+- `nats-server.sh`: copies the NATS server for the tests out of its image to
+  `framework/target/`.
+- `shop.sh stock|orders`: runs one of the two sample services.
+- `test-data.sh [CLIENTS] [ROUNDS]`: runs the tests that need them, and loads the
   sample application, checking every answer and the final state.
 
 Planned: `check-all.sh` (build, proofs, tests). Until then:

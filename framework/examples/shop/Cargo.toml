@@ -1,0 +1,25 @@
+[package]
+name = "shop"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Two sample services with ironwire-web: HTTP calls, events and traces"
+license = "Apache-2.0"
+
+[dependencies]
+ironwire-client = { path = "../../ironwire-client" }
+ironwire-data = { path = "../../ironwire-data" }
+ironwire-messaging = { path = "../../ironwire-messaging" }
+ironwire-telemetry = { path = "../../ironwire-telemetry" }
+ironwire-web = { path = "../../ironwire-web" }
+sea-orm = { version = "2.0", default-features = false, features = ["macros"] }
+sea-orm-migration = { version = "2.0", default-features = false }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[dev-dependencies]
+ironwire-data = { path = "../../ironwire-data", features = ["testing"] }
+ironwire-messaging = { path = "../../ironwire-messaging", features = ["testing"] }
+ironwire-telemetry = { path = "../../ironwire-telemetry", features = ["testing"] }
+serde_json = "1"
+tokio = { version = "1", features = ["process", "time"] }

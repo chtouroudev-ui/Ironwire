@@ -3,6 +3,7 @@
 use crate::extract::Pattern;
 use crate::handler::{Answer, Endpoint, Handler, WithState};
 use crate::server::{Context, settle};
+use crate::trace::RouteName;
 use crate::{AppError, Body, BoxError, IntoResponse, Json, Request, Response};
 use bytes::Bytes;
 use http::{HeaderValue, Method, StatusCode, header};
@@ -327,6 +328,9 @@ impl Endpoint for Routes {
         let error = match self.find(request.method(), request.uri().path()) {
             Dispatch::Found { route, .. } => {
                 let (pattern, endpoint) = &self.routes[route];
+                if let Some(name) = request.extensions().get::<RouteName>() {
+                    name.set(&pattern.0);
+                }
                 request.extensions_mut().insert(pattern.clone());
                 return endpoint.clone().call(request);
             }
@@ -433,7 +437,8 @@ where
                 service.call(request).await
             };
             match result.await {
-                Ok(response) => response.map(Body::new),
+                // A middleware can answer with an error of its own.
+                Ok(response) => settle(response.map(Body::new), context.as_ref()),
                 Err(error) => settle(AppError::internal(error).into_response(), context.as_ref()),
             }
         })

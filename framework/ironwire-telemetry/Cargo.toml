@@ -1,0 +1,34 @@
+[package]
+name = "ironwire-telemetry"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Traces and metrics of ironwire-web applications, with OpenTelemetry"
+license = "Apache-2.0"
+
+[features]
+# `testing::Collector`, for the tests of an application.
+testing = ["dep:opentelemetry-proto", "dep:prost", "tokio/net"]
+
+[dependencies]
+http = "1"
+ironwire-web = { path = "../ironwire-web" }
+opentelemetry = { version = "0.33", default-features = false, features = ["metrics", "trace"] }
+opentelemetry-http = { version = "0.33", default-features = false }
+# Protobuf over HTTP, from threads of its own.
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "metrics", "reqwest-blocking-client", "reqwest-rustls", "trace"] }
+opentelemetry-proto = { version = "0.33", optional = true, default-features = false, features = ["gen-tonic-messages", "metrics", "trace"] }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["metrics", "trace"] }
+prost = { version = "0.14", optional = true }
+tokio = { version = "1", features = ["rt"] }
+tower-layer = "0.3"
+tower-service = "0.3"
+tracing = "0.1"
+tracing-opentelemetry = { version = "0.34", default-features = false }
+tracing-subscriber = "0.3"
+
+[dev-dependencies]
+ironwire-client = { path = "../ironwire-client" }
+ironwire-telemetry = { path = ".", features = ["testing"] }
+ironwire-test = { path = "../ironwire-test" }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
