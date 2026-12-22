@@ -1,0 +1,13 @@
+-- What the functions of `config` may do besides computing, proven by the build.
+-- None does IO: no system call, no allocation, no wait. The tests may.
+
+mod Allows {𝓁} where
+from Prim.Native.String use String
+from RattleDescriptions.Mode {𝓁} use Allowance, no_more, unrestricted
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances : List (String × Allowance)
+allowances = [
+  ("", no_more),
+  ("tests", unrestricted),
+]

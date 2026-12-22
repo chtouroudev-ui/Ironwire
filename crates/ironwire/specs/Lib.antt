@@ -1,0 +1,4 @@
+-- `ironwire` states no contract of its own (see docs/trust.md); this
+-- folder only holds its module limit.
+
+pub mod Allows

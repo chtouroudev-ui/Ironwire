@@ -1,0 +1,15 @@
+-- What the functions of `accesslog` may do besides computing, proven by the build.
+-- Only the push_ functions allocate, to grow the line; none makes a system call. The tests may do anything.
+
+mod Allows {𝓁} where
+from Prim.Native.String use String
+from RattleDescriptions.Mode {𝓁} use Allowance, allocations, no_more, unrestricted
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances : List (String × Allowance)
+allowances = [
+  ("", no_more),
+  ("push_escaped", allocations),
+  ("push_line", allocations),
+  ("tests", unrestricted),
+]

@@ -7,6 +7,8 @@
 --
 -- The machine: 0 just after a "/", 1 inside a segment; 9 refused.
 
+pub mod Allows
+
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, leb, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌
 

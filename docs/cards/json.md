@@ -10,7 +10,7 @@ _Written by `scripts/cards.py` from the sources and the build's outputs; do not 
 | Verdicts made | `tests_harness.verdict`, `tests_io_harness.verdict` (the test programs, which hold the whole crate) |
 | Axioms | none: no verdict lists one (`*.verdict.axioms`) |
 | Admitted or postulated | none in `src/`, `specs/` or `proofs/` |
-| IO | not stated: no `specs/Allows.antt`, so a caller with a limit cannot call it |
+| IO | `specs/Allows.antt`, proven by the build: `tests`: `unrestricted`; every other function: `no_more` |
 | Tests | 6 `#[test]` functions, proven like the rest |
 
 ## Public functions

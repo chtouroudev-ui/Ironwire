@@ -430,8 +430,10 @@ copied into this repository.
    - Limits: a crate has no verdict of its own, so its card goes by its test
      programs' verdicts, which hold the whole crate; and the script reads
      the last successful build's outputs, so run it after a build that
-     passed. Five crates state no `Allows.antt` yet (accesslog, config,
-     ironwire, json, paths); their cards say so.
+     passed. Every module now states its `Allows.antt`: only `router`'s
+     `compile` and the `push_` writers of `response` and `accesslog`, and
+     `ironwire`'s `Response`, may allocate; nothing makes a system call
+     but `oneconn`'s `main`.
 3. **A prebuilt toolchain for contributors**, instead of hours of
    bootstrap. The one of segments.rs says it is built from the commit that
    we pin (`3237c14`); it also ships recorded proof results that are not
