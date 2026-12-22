@@ -2,6 +2,8 @@
 //! TEST_DATABASE_URL (`scripts/postgres.sh start`) and a NATS server
 //! (`scripts/nats-server.sh`), so they only run with `--include-ignored`.
 
+use async_nats::jetstream::Context;
+use async_nats::jetstream::consumer::PullConsumer;
 use ironwire_data::sea_orm::{ConnectionTrait, DatabaseTransaction};
 use ironwire_data::sea_orm_migration::prelude::*;
 use ironwire_data::testing::TestDatabase;
@@ -22,6 +24,19 @@ impl MigratorTrait for Migrator {
     }
 }
 
+/// Only so that a test that fails has an end. Longer than NATS waits before it
+/// delivers an event again, which is 30 s.
+const PATIENCE: Duration = Duration::from_secs(90);
+
+/// Waits until this is so.
+async fn until(what: &str, mut is_so: impl AsyncFnMut() -> bool) {
+    let start = Instant::now();
+    while !is_so().await {
+        assert!(start.elapsed() < PATIENCE, "not after {PATIENCE:?}: {what}");
+        tokio::time::sleep(milliseconds(20)).await;
+    }
+}
+
 fn milliseconds(count: u64) -> Duration {
     Duration::from_millis(count)
 }
@@ -35,17 +50,13 @@ struct World {
 
 impl World {
     async fn new() -> World {
-        let (nats, test) = (TestNats::new(), TestDatabase::create().await);
+        let (nats, mut test) = (TestNats::new(), TestDatabase::create().await);
+        test.config.pool_timeout = PATIENCE;
         let db = test.connect().await;
         db.migrate::<Migrator>().await.unwrap();
         // No key: a test sees what came twice.
         sqlx::query("CREATE TABLE seen (text text NOT NULL)").execute(db.pool()).await.unwrap();
-        let config = MessagingConfig {
-            pause: milliseconds(50),
-            timeout: milliseconds(500),
-            max_deliveries: 3,
-            ..MessagingConfig::new(&nats.url)
-        };
+        let config = MessagingConfig { pause: milliseconds(50), max_deliveries: 3, ..MessagingConfig::new(&nats.url) };
         World { nats, test, db, config }
     }
 
@@ -69,13 +80,17 @@ impl World {
         sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(self.db.pool()).await.unwrap()
     }
 
+    /// Sends what is in the outbox. `Messaging::connect` does not wait for NATS,
+    /// so a relay that is stopped at once can end before there is a connection.
+    async fn send(&self, messaging: &Messaging) {
+        let relay = messaging.start_relay(self.db.clone());
+        until("the outbox is empty", async || self.count("outbox").await == 0).await;
+        relay.stop().await;
+    }
+
     /// Waits until the handlers have seen exactly this, and looks again later.
     async fn expect(&self, texts: &[&str]) {
-        let start = Instant::now();
-        while self.seen().await != texts {
-            assert!(start.elapsed() < Duration::from_secs(30), "{:?} and not {texts:?}", self.seen().await);
-            tokio::time::sleep(milliseconds(20)).await;
-        }
+        until(&format!("{texts:?} were seen"), async || self.seen().await == texts).await;
         tokio::time::sleep(milliseconds(300)).await;
         assert_eq!(self.seen().await, texts);
     }
@@ -84,6 +99,19 @@ impl World {
         self.db.close().await;
         self.test.remove().await;
     }
+}
+
+/// How many events were given up.
+async fn given_up(nats: &Context) -> u64 {
+    nats.get_stream("EVENTS_DEAD").await.map_or(0, |it| it.cached_info().state.messages)
+}
+
+/// What NATS knows about the consumer "one": how many events it has delivered and
+/// heard nothing of, and how many it has not delivered yet.
+async fn waiting(nats: &Context) -> Option<(usize, u64)> {
+    let consumer: PullConsumer = nats.get_stream("EVENTS").await.ok()?.get_consumer("one").await.ok()?;
+    let info = consumer.cached_info();
+    Some((info.num_ack_pending, info.num_pending))
 }
 
 async fn write(db: &DatabaseTransaction, text: &str) -> Result<(), AppError> {
@@ -104,6 +132,8 @@ impl Handler for Write {
 /// Writes, and then fails in some way, for the first `times`.
 struct Fail {
     times: u32,
+    /// The time limit of the handler.
+    timeout: Duration,
     tries: Arc<AtomicU32>,
 }
 
@@ -119,7 +149,14 @@ impl Handler for Fail {
             _ if tries >= self.times => Ok(()),
             0 => Err(AppError::conflict("not now")),
             1 => panic!("no"),
-            _ => std::future::pending().await,
+            _ => {
+                // Too long: the clock of the test goes on, and nobody has to wait.
+                // So the limit can be one that no slow machine reaches.
+                tokio::time::pause();
+                tokio::time::advance(self.timeout).await;
+                tokio::time::resume();
+                std::future::pending().await
+            }
         }
     }
 }
@@ -152,9 +189,7 @@ async fn only_what_is_committed() {
     // The longest goes through.
     publish(&transaction, "long", &"x".repeat((900 << 10) - 2)).await.unwrap();
     transaction.commit().await.unwrap();
-    while world.count("seen").await < 4 {
-        tokio::time::sleep(milliseconds(20)).await;
-    }
+    until("the longest was seen", async || world.count("seen").await == 4).await;
     for background in [one, two, too, relay] {
         background.stop().await;
     }
@@ -171,7 +206,7 @@ async fn twice_in_nats_is_once_here() {
     let messaging = world.messaging().await;
     let id = world.publish("a", "x").await;
     sqlx::query("CREATE TABLE copy AS SELECT * FROM outbox").execute(world.db.pool()).await.unwrap();
-    messaging.start_relay(world.db.clone()).stop().await;
+    world.send(&messaging).await;
     let consumer = messaging.start_consumer("one", "a", world.db.clone(), Write(""));
     world.expect(&["x"]).await;
 
@@ -183,7 +218,7 @@ async fn twice_in_nats_is_once_here() {
     // And with the same ID, NATS itself drops it.
     let again = "INSERT INTO outbox (id, subject, data) SELECT id, subject, data FROM copy";
     sqlx::query(again).execute(world.db.pool()).await.unwrap();
-    messaging.start_relay(world.db.clone()).stop().await;
+    world.send(&messaging).await;
     let stream = async_nats::jetstream::new(client).get_stream("EVENTS").await.unwrap();
     assert_eq!(stream.cached_info().state.messages, 2);
     world.expect(&["x"]).await;
@@ -201,7 +236,7 @@ async fn a_failure_is_undone_and_tried_again() {
     let relay = messaging.start_relay(world.db.clone());
     let tries = Arc::new(AtomicU32::new(0));
     // An error, a panic, too long, and then all is well.
-    let handler = Fail { times: 3, tries: tries.clone() };
+    let handler = Fail { times: 3, timeout: world.config.timeout, tries: tries.clone() };
     let consumer = messaging.start_consumer("one", "a", world.db.clone(), handler);
     world.publish("a", "bad").await;
     world.publish("a", "good").await;
@@ -220,33 +255,23 @@ async fn gives_up_and_goes_on() {
     let messaging = world.messaging().await;
     let relay = messaging.start_relay(world.db.clone());
     let tries = Arc::new(AtomicU32::new(0));
-    let handler = Fail { times: 100, tries: tries.clone() };
+    let handler = Fail { times: 100, timeout: world.config.timeout, tries: tries.clone() };
     let consumer = messaging.start_consumer("one", "a", world.db.clone(), handler);
     let id = world.publish("a", "bad").await;
     // Somebody else's message is no reason to stop either.
     let nats = async_nats::jetstream::new(async_nats::connect(&world.nats.url).await.unwrap());
-    while tries.load(Ordering::SeqCst) == 0 {
-        tokio::time::sleep(milliseconds(5)).await;
-    }
+    until("the first try", async || tries.load(Ordering::SeqCst) > 0).await;
     nats.publish("EVENTS.a", "what is this".into()).await.unwrap().await.unwrap();
     world.publish("a", "good").await;
     world.expect(&["good"]).await;
 
-    let start = Instant::now();
-    loop {
-        if let Ok(dead) = nats.get_stream("EVENTS_DEAD").await
-            && dead.cached_info().state.messages == 2
-        {
-            let all = [dead.get_raw_message(1).await.unwrap(), dead.get_raw_message(2).await.unwrap()];
-            assert!(all.iter().all(|it| it.subject.as_str() == "EVENTS_DEAD.one.a"));
-            let bad = all.iter().find(|it| &it.payload[..] == b"\"bad\"").unwrap();
-            assert_eq!(bad.headers.get("Event-Id").unwrap().as_str(), id);
-            assert!(all.iter().any(|it| &it.payload[..] == b"what is this"));
-            break;
-        }
-        assert!(start.elapsed() < Duration::from_secs(20), "nothing was given up");
-        tokio::time::sleep(milliseconds(50)).await;
-    }
+    until("two were given up", async || given_up(&nats).await == 2).await;
+    let dead = nats.get_stream("EVENTS_DEAD").await.unwrap();
+    let all = [dead.get_raw_message(1).await.unwrap(), dead.get_raw_message(2).await.unwrap()];
+    assert!(all.iter().all(|it| it.subject.as_str() == "EVENTS_DEAD.one.a"));
+    let bad = all.iter().find(|it| &it.payload[..] == b"\"bad\"").unwrap();
+    assert_eq!(bad.headers.get("Event-Id").unwrap().as_str(), id);
+    assert!(all.iter().any(|it| &it.payload[..] == b"what is this"));
     tokio::time::sleep(milliseconds(500)).await;
     assert_eq!(tries.load(Ordering::SeqCst), 3);
     world.expect(&["good"]).await;
@@ -307,6 +332,7 @@ async fn a_full_stream() {
         world.publish("a", text).await;
     }
     let relay = messaging.start_relay(world.db.clone());
+    until("one was sent", async || world.count("outbox").await < 3).await;
     tokio::time::sleep(milliseconds(1500)).await;
     assert_eq!(world.count("outbox").await, 2);
     config.max_messages = -1;
@@ -322,26 +348,42 @@ async fn a_full_stream() {
 #[tokio::test]
 #[ignore = "needs PostgreSQL and NATS"]
 async fn the_database_goes_away() {
+    /// Has no work that could take too long.
+    struct Count(Arc<AtomicU32>);
+    impl Handler for Count {
+        async fn handle(&self, _: &Event, _: &DatabaseTransaction) -> Result<(), AppError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
     let mut world = World::new().await;
     world.nats.start().await;
     world.config.max_deliveries = 1;
+    // Only so that NATS believes sooner that a consumer is dead: after 10.5 s.
+    world.config.timeout = milliseconds(500);
     let messaging = world.messaging().await;
     let name = world.test.name.clone();
-    world.publish("a", "x").await;
-    messaging.start_relay(world.db.clone()).stop().await;
+    let id = world.publish("a", "x").await;
+    world.send(&messaging).await;
 
     let admin = TestDatabase::create().await;
     admin.admin(&format!("ALTER DATABASE {name} ALLOW_CONNECTIONS false")).await;
     let drop_all = format!("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{name}'");
     admin.admin(&drop_all).await;
-    // Two of them, so that one is free if NATS believes that the other is dead,
-    // which it would after 10.5 s.
-    let start = || messaging.start_consumer("one", "a", world.db.clone(), Write(""));
+    // Two of them, so that one is free if NATS believes that the other is dead.
+    let calls = Arc::new(AtomicU32::new(0));
+    let start = || messaging.start_consumer("one", "a", world.db.clone(), Count(calls.clone()));
     let (one, two) = (start(), start());
+    let nats = async_nats::jetstream::new(async_nats::connect(&world.nats.url).await.unwrap());
+    until("one of them has it", async || waiting(&nats).await == Some((1, 0))).await;
     tokio::time::sleep(Duration::from_secs(13)).await;
     admin.admin(&format!("ALTER DATABASE {name} ALLOW_CONNECTIONS true")).await;
-    world.expect(&["x"]).await;
-    let nats = async_nats::jetstream::new(async_nats::connect(&world.nats.url).await.unwrap());
+    // The inbox has it once it was handled, and the transaction committed.
+    until("it was handled", async || world.count("inbox").await == 1).await;
+    tokio::time::sleep(milliseconds(300)).await;
+    let handled: Vec<String> =
+        sqlx::query_scalar("SELECT event_id FROM inbox").fetch_all(world.db.pool()).await.unwrap();
+    assert_eq!((handled, calls.load(Ordering::SeqCst)), (vec![id], 1));
     assert!(nats.get_stream("EVENTS_DEAD").await.is_err(), "it was given up");
     one.stop().await;
     two.stop().await;
@@ -357,11 +399,12 @@ async fn a_stop_while_the_database_is_away() {
     world.nats.start().await;
     let messaging = world.messaging().await;
     world.publish("a", "x").await;
-    messaging.start_relay(world.db.clone()).stop().await;
+    world.send(&messaging).await;
     let gone = world.test.connect().await;
     gone.close().await;
     let consumer = messaging.start_consumer("one", "a", gone, Write(""));
-    tokio::time::sleep(milliseconds(500)).await;
+    let nats = async_nats::jetstream::new(async_nats::connect(&world.nats.url).await.unwrap());
+    until("it has the event", async || waiting(&nats).await == Some((1, 0))).await;
     consumer.stop().await;
     assert!(world.seen().await.is_empty());
     let consumer = messaging.start_consumer("one", "a", world.db.clone(), Write(""));
@@ -375,7 +418,6 @@ async fn a_stop_while_the_database_is_away() {
 #[ignore = "needs PostgreSQL and NATS"]
 async fn an_event_that_nobody_survives() {
     use async_nats::jetstream::AckKind;
-    use async_nats::jetstream::consumer::PullConsumer;
     use futures_util::StreamExt;
     let mut world = World::new().await;
     world.nats.start().await;
@@ -383,27 +425,17 @@ async fn an_event_that_nobody_survives() {
     let nats = async_nats::jetstream::new(async_nats::connect(&world.nats.url).await.unwrap());
     // Only so that NATS knows it.
     let consumer = messaging.start_consumer("one", "a", world.db.clone(), Write(""));
-    let there: PullConsumer = loop {
-        if let Ok(stream) = nats.get_stream("EVENTS").await
-            && let Ok(there) = stream.get_consumer("one").await
-        {
-            break there;
-        }
-        tokio::time::sleep(milliseconds(20)).await;
-    };
+    until("NATS knows it", async || waiting(&nats).await.is_some()).await;
+    let there: PullConsumer = nats.get_stream("EVENTS").await.unwrap().get_consumer("one").await.unwrap();
     consumer.stop().await;
     world.publish("a", "x").await;
-    messaging.start_relay(world.db.clone()).stop().await;
+    world.send(&messaging).await;
     for _ in 0..3 {
         let mut messages = there.batch().max_messages(1).expires(Duration::from_secs(5)).messages().await.unwrap();
         messages.next().await.unwrap().unwrap().ack_with(AckKind::Nak(None)).await.unwrap();
     }
     let consumer = messaging.start_consumer("one", "a", world.db.clone(), Write(""));
-    let start = Instant::now();
-    while nats.get_stream("EVENTS_DEAD").await.map_or(0, |it| it.cached_info().state.messages) == 0 {
-        assert!(start.elapsed() < Duration::from_secs(20), "it was not given up");
-        tokio::time::sleep(milliseconds(50)).await;
-    }
+    until("it was given up", async || given_up(&nats).await == 1).await;
     world.expect(&[]).await;
     consumer.stop().await;
     world.end().await;
@@ -424,6 +456,9 @@ async fn a_stop_waits_for_the_handler() {
     let mut world = World::new().await;
     world.nats.start().await;
     let messaging = world.messaging().await;
+    // For somebody else, and so that there is a connection.
+    world.publish("b", "0").await;
+    world.send(&messaging).await;
     for text in ["1", "2", "3"] {
         world.publish("a", text).await;
     }
@@ -432,16 +467,17 @@ async fn a_stop_waits_for_the_handler() {
     assert_eq!(world.count("outbox").await, 0);
     let begun = Arc::new(AtomicU32::new(0));
     let consumer = messaging.start_consumer("one", "a", world.db.clone(), Slow(begun.clone()));
-    while begun.load(Ordering::SeqCst) == 0 {
-        tokio::time::sleep(milliseconds(5)).await;
-    }
+    until("the handler has begun", async || begun.load(Ordering::SeqCst) > 0).await;
     consumer.stop().await;
     assert_eq!((world.count("seen").await, begun.load(Ordering::SeqCst)), (1, 1));
-    // It was acknowledged, so the next instance goes on at once.
-    let consumer = messaging.start_consumer("one", "a", world.db.clone(), Write(""));
+    // It was acknowledged and the others are still in NATS, so the next instance
+    // goes on at once, and not when NATS gives up waiting for this one.
+    let nats = async_nats::jetstream::new(async_nats::connect(&world.nats.url).await.unwrap());
+    assert_eq!(waiting(&nats).await, Some((0, 2)));
     let start = Instant::now();
+    let consumer = messaging.start_consumer("one", "a", world.db.clone(), Write(""));
     world.expect(&["1", "2", "3"]).await;
-    assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+    assert!(start.elapsed() < world.config.timeout, "{:?}", start.elapsed());
     consumer.stop().await;
     world.end().await;
 }
