@@ -262,6 +262,26 @@ that pass the old test share their first segment (`/users`, `/orgs`), and
 the loop still reads every line of the index. A tree that jumps over the
 routes of another first segment would remove that walk.
 
+**The second level: jumps (2026-12-23).** The index now has eight numbers
+per line: also how many lines in a row, from this one, share its key, and
+how many bytes they take. When the key is a literal that the path's first
+segment cannot equal, `dispatch_indexed` jumps over the whole group in one
+step. `proofs/Jump.antt` proves that the spec goes past such a group
+without a change (`lookup-jump`), and that the index after the jump is the
+index of the rest of the table (`index-jump`). The tactic does not chain
+these through the loop, so two goals of `dispatch_indexed` are answered by
+hand in `proofs/Lib.antt`. A planted bug, a jump that forgot that a key of
+0 is a parameter, was rejected. `compile` now takes a time that grows with
+the square of the routes that share a key, once at start.
+
+On the benchmark table it changes nothing measurable: the new and the old
+build were within 2 ns of each other (the server was busy with other work
+that evening, so both were slower than above: 62 to 64 ns, matchit 30 ns).
+The 25 routes have only two big groups, and the walk was already cheap. On
+a larger table, generated for this test by `scripts/gen_routes_big.py` (110 routes, 12 resources of 9
+routes each, 200 requests, 1 in 5 that match nothing), it is **56 ns
+against 89 ns** before, twice each, about 37% faster.
+
 ## 2026-12-21, the server under load
 
 `scripts/load.sh CONNECTIONS REQUESTS` starts the experimental server
