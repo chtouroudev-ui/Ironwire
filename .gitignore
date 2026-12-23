@@ -10,6 +10,7 @@ MODULE.bazel.lock.tmp
 # The framework's build, and the library that scripts/build-core.sh makes
 /framework/target/
 /framework/core-lib/
+/framework/ironwire-core/prebuilt/
 
 # Benchmark output (raw results that are published go in docs/)
 /bench/results/

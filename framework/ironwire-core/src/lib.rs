@@ -25,7 +25,7 @@ use std::sync::OnceLock;
 
 /// The text of `ffi/src/lib.rt` that this crate was built with, which the
 /// library has to have been built with too.
-const INTERFACE: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../ffi/src/lib.rt"));
+const INTERFACE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/interface.rt"));
 
 /// The library was built from another `ffi/src/lib.rt` than this crate.
 ///
