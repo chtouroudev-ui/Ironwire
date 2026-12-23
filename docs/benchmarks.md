@@ -764,6 +764,8 @@ are in [`benchmarks/2026-12-23-tls/`](benchmarks/2026-12-23-tls/).
   why. In runs by hand, a server with 2 threads got slower too when only the client had more, so
   a lock in the server does not explain it, and to tell aws-lc to leave out the random generator
   of the processor changed nothing.
+  On another machine (4 cores, 32 connections, one run each), it did not happen: 622 µs with a
+  client of one thread and 368 µs with one of four.
 - Client and server share the machine, and the client does a handshake too: requests per second
   say what both can do together. The machine runs other services, and rounds differ by up to 18%.
 - Each handshake is a whole one: the client does not resume sessions, which browsers do.

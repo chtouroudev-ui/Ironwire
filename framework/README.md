@@ -138,6 +138,8 @@ match TlsConfig::from_env()? {
 - The server looks at the files each `TLS_RELOAD_SECONDS` (60). A renewed certificate is for new
   connections, and those that are open go on. If the new files are not good, that is an error in
   the log, and the last good ones stay in use, **also once they have expired**.
+  Write the new files under other names and rename them into place: a look in the middle of a
+  write can take a chain without its upper certificates, until the next look.
 - TLS 1.3 and 1.2, and HTTP/1.1 only.
 - A handshake has `TLS_HANDSHAKE_TIMEOUT_SECONDS` (10) and counts as a connection: for
   `MAX_CONNECTIONS`, and for those of its address. A slow one holds up no other.
