@@ -1,6 +1,6 @@
 //! The library was built from the same `ffi/src/lib.rt` as this crate. With
 //! a library from another version, this test fails and every call panics;
-//! docs/findings.md says how that was tried.
+//! ffi/README.md says how that was tried.
 
 use ironwire_core::check_library;
 
