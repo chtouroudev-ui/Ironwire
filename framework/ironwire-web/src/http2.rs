@@ -614,7 +614,7 @@ impl Stream {
         let mut response = match request {
             Ok(Some((request, turn))) => {
                 let response = answer(request, self.peer, self.shared.clone()).await;
-                _place = Some(turn).filter(|_| response.body().full().is_none());
+                _place = response.body().full().is_none().then_some(turn);
                 response
             }
             Ok(None) => return,

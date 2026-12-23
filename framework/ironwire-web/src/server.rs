@@ -186,7 +186,9 @@ async fn make_room(places: &Arc<Semaphore>, seats: &[Weak<Seat>]) -> OwnedSemaph
 
 /// What each address has: its connections, and what they share.
 #[derive(Clone, Default)]
-struct Addresses(Arc<Mutex<HashMap<IpAddr, (usize, Arc<Share>)>>>);
+struct Addresses(Arc<Mutex<ByAddress>>);
+
+type ByAddress = HashMap<IpAddr, (usize, Arc<Share>)>;
 
 /// The place of one connection among those of its address, until it is dropped.
 struct AddressPlace {
