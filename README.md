@@ -62,7 +62,8 @@ The rules that no proof checks where Rust calls the core are in
   HTTP/1.1 to the server behind it by default.
 - **The rest would cost more than it gives here.** The
   [HTTP/2 study](docs/study-http2.md) estimates about as much work as all the
-  proven crates together, for almost no gain behind a proxy.
+  proven crates together, for almost no gain behind a proxy. The Rust framework
+  [has it as an option](framework/README.md#http2), unproven.
 
 The proofs cover how Ironwire reads a request, not how the proxy does. Ironwire
 does its half by refusing what could be read in two ways.

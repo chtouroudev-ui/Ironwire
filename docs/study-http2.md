@@ -12,6 +12,12 @@ the server do, from a proxy that is maintained and patched for exactly that
 into this project. The conditions under which this should be reopened are
 at the end.
 
+**Since 2026-12-23, the Rust framework has HTTP/2 as an option**, with the
+crate `h2` instead of anything proven:
+[framework/README.md](../framework/README.md#http2). That is for servers that
+have no proxy in front. It does not change the recommendation, which is about
+HTTP/2 written and proven in Rattle: it stays "not now".
+
 ## Where HTTP/2 would sit
 
 Today a browser speaks HTTP/2 (or HTTP/3) over TLS to Caddy

@@ -28,9 +28,9 @@ use tokio::time::{Instant, Sleep, sleep_until, timeout, timeout_at};
 /// How much room to have before a read.
 const READ: usize = 8 << 10;
 /// How much of each body does not count for `max_bodies`.
-const FREE: usize = 8 << 10;
+pub(crate) const FREE: usize = 8 << 10;
 /// How much to write at once. A longer body is written in pieces.
-const WRITE: usize = 64 << 10;
+pub(crate) const WRITE: usize = 64 << 10;
 /// The most fields of a head that the parser accepts, and of trailers.
 const MOST_FIELDS: usize = 100;
 /// The longest trailers that are accepted, as for a head.
@@ -41,18 +41,18 @@ const MOST_TRAILERS: usize = 16 << 10;
 const MOST_EXTRA: usize = 16 << 10;
 /// How long, and how many bytes, to wait for a client to hang up after the
 /// last answer.
-const DRAIN: (Duration, usize) = (Duration::from_secs(1), 1 << 20);
+pub(crate) const DRAIN: (Duration, usize) = (Duration::from_secs(1), 1 << 20);
 
 /// What is left to read of a request whose head was read.
-struct Pending {
-    request: Request<()>,
+pub(crate) struct Pending {
+    pub request: Request<()>,
     version: Version,
     close: bool,
-    expects_continue: bool,
-    body: Unread,
+    pub expects_continue: bool,
+    pub body: Unread,
 }
 
-enum Unread {
+pub(crate) enum Unread {
     /// So many bytes.
     Sized(usize),
     /// Chunks, after those whose data is here, and how many bytes of their
@@ -71,15 +71,19 @@ struct Ready {
 }
 
 /// Why a request gets no further.
-enum Refusal {
+pub(crate) enum Refusal {
     TooLarge,
     Invalid(AppError),
 }
 
 /// All bodies together are too long. The client may try again.
 fn busy() -> Refusal {
-    let error = AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause("MAX_BODIES_BYTES is reached");
-    Refusal::Invalid(error.with_header(header::RETRY_AFTER, HeaderValue::from_static("1")))
+    Refusal::Invalid(try_later("MAX_BODIES_BYTES is reached"))
+}
+
+pub(crate) fn try_later(cause: &'static str) -> AppError {
+    let error = AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause(cause);
+    error.with_header(header::RETRY_AFTER, HeaderValue::from_static("1"))
 }
 
 struct Connection<I> {
@@ -335,7 +339,7 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                         return Ok(None);
                     }
                 }
-                match self.read_head()? {
+                match read_head(&mut self.input, self.shared.config.max_body)? {
                     Some(it) if self.shared.app.before_body.is_some() && !matches!(it.body, Unread::Sized(0)) => {
                         self.pending = Some(it);
                         self.unasked = true;
@@ -397,83 +401,6 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
         }
     }
 
-    /// Takes a head from the input, once it is complete.
-    fn read_head(&mut self) -> Result<Option<Pending>, Refusal> {
-        let invalid = |detail| Refusal::Invalid(AppError::bad_request(detail));
-        let head = match parse_head(&self.input) {
-            Head::Complete(it) => it,
-            Head::Partial => return Ok(None),
-            Head::Invalid(error) => {
-                let too_long = |status| Refusal::Invalid(AppError::new(status));
-                return Err(match error {
-                    HeadError::BadMethod => invalid("The method is not valid."),
-                    HeadError::BadTarget => invalid("The request target is not valid."),
-                    HeadError::BadVersion if is_other_major(&self.input) => Refusal::Invalid(
-                        AppError::new(StatusCode::HTTP_VERSION_NOT_SUPPORTED)
-                            .with_detail("The HTTP version is not 1.0 or 1.1."),
-                    ),
-                    HeadError::BadVersion => invalid("The HTTP version is not 1.0 or 1.1."),
-                    HeadError::BadField => invalid("A header field is not valid."),
-                    HeadError::LineTooLong => too_long(StatusCode::URI_TOO_LONG),
-                    HeadError::TooManyFields | HeadError::BlockTooLong => {
-                        too_long(StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE)
-                    }
-                });
-            }
-        };
-        let bytes = self.input.split_to(head.end).freeze();
-        // The line is the method, a space, the target, a space, 8 bytes of
-        // version, and CRLF.
-        let target = head.method_len + 1..head.method_len + 1 + head.target_len;
-        let block_start = target.end + 11;
-        let block = bytes.slice(block_start..);
-
-        let mut request = Request::new(());
-        *request.method_mut() =
-            Method::from_bytes(&bytes[..head.method_len]).map_err(|_| invalid("The method is not valid."))?;
-        *request.uri_mut() =
-            Uri::from_maybe_shared(bytes.slice(target)).map_err(|_| invalid("The request target is not valid."))?;
-        *request.version_mut() = match head.version {
-            Version::Http10 => http::Version::HTTP_10,
-            Version::Http11 => http::Version::HTTP_11,
-        };
-        let mut fields = [FieldAt::default(); MOST_FIELDS];
-        let count = read_fields(&block, &mut fields);
-        debug_assert_eq!(count, head.field_count);
-        let headers = request.headers_mut();
-        headers.reserve(count);
-        for field in &fields[..count] {
-            let name = HeaderName::from_bytes(field.name(&block));
-            let value = HeaderValue::from_maybe_shared(block.slice_ref(field.value(&block)));
-            let (Ok(name), Ok(value)) = (name, value) else { return Err(invalid("A header field is not valid.")) };
-            headers.append(name, value);
-        }
-
-        // RFC 9112, section 3.2.
-        let hosts = headers.get_all(header::HOST).iter().count();
-        if hosts > 1 || (hosts == 0 && head.version == Version::Http11) {
-            return Err(invalid("A request needs exactly one Host field."));
-        }
-        if !headers.get(header::HOST).is_none_or(|it| is_host(it.as_bytes())) {
-            return Err(invalid("The Host field is not valid."));
-        }
-        let body = match framing(&block, head.field_count) {
-            Framing::NoBody => Unread::Sized(0),
-            Framing::Sized(length) if length > self.shared.config.max_body => return Err(Refusal::TooLarge),
-            Framing::Sized(length) => Unread::Sized(length),
-            Framing::Chunked if head.version == Version::Http11 => Unread::Chunks(BytesMut::new(), 0),
-            Framing::Chunked | Framing::Invalid => return Err(invalid("The length of the body is not clear.")),
-        };
-        let expects = headers.get(header::EXPECT).is_some_and(|it| it.as_bytes().eq_ignore_ascii_case(b"100-continue"));
-        Ok(Some(Pending {
-            version: head.version,
-            close: !persistent(head.version, &block, head.field_count),
-            expects_continue: expects && head.version == Version::Http11,
-            body,
-            request,
-        }))
-    }
-
     /// Runs the application, and writes what it answers. False if the
     /// connection has to end with this body, or if `switched` has who goes on with it.
     async fn respond(
@@ -515,12 +442,7 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
         is_head: bool,
         close: bool,
     ) -> io::Result<bool> {
-        let mut length = http_body::Body::size_hint(response.body()).exact().map(|it| it as usize);
-        if (is_head || response.status() == StatusCode::NOT_MODIFIED) && length == Some(0) {
-            // A middleware or a handler can know the length without the body.
-            let given = response.headers().get(header::CONTENT_LENGTH).and_then(|it| it.to_str().ok()?.parse().ok());
-            length = given.or(if is_head { length } else { None });
-        }
+        let mut length = length_of(&response, is_head);
         let mut is_bare = is_head || has_no_body(response.status());
         // HTTP/1.0 has no chunks: there, the end of the connection ends a body
         // of unknown length.
@@ -612,6 +534,83 @@ pub(crate) async fn asked_to_leave(seat: &Option<Arc<Seat>>) {
     }
 }
 
+/// Takes a head from the input, once it is complete.
+pub(crate) fn read_head(input: &mut BytesMut, max_body: usize) -> Result<Option<Pending>, Refusal> {
+    let invalid = |detail| Refusal::Invalid(AppError::bad_request(detail));
+    let head = match parse_head(input) {
+        Head::Complete(it) => it,
+        Head::Partial => return Ok(None),
+        Head::Invalid(error) => {
+            let too_long = |status| Refusal::Invalid(AppError::new(status));
+            return Err(match error {
+                HeadError::BadMethod => invalid("The method is not valid."),
+                HeadError::BadTarget => invalid("The request target is not valid."),
+                HeadError::BadVersion if is_other_major(input) => Refusal::Invalid(
+                    AppError::new(StatusCode::HTTP_VERSION_NOT_SUPPORTED)
+                        .with_detail("The HTTP version is not 1.0 or 1.1."),
+                ),
+                HeadError::BadVersion => invalid("The HTTP version is not 1.0 or 1.1."),
+                HeadError::BadField => invalid("A header field is not valid."),
+                HeadError::LineTooLong => too_long(StatusCode::URI_TOO_LONG),
+                HeadError::TooManyFields | HeadError::BlockTooLong => {
+                    too_long(StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE)
+                }
+            });
+        }
+    };
+    let bytes = input.split_to(head.end).freeze();
+    // The line is the method, a space, the target, a space, 8 bytes of
+    // version, and CRLF.
+    let target = head.method_len + 1..head.method_len + 1 + head.target_len;
+    let block_start = target.end + 11;
+    let block = bytes.slice(block_start..);
+
+    let mut request = Request::new(());
+    *request.method_mut() =
+        Method::from_bytes(&bytes[..head.method_len]).map_err(|_| invalid("The method is not valid."))?;
+    *request.uri_mut() =
+        Uri::from_maybe_shared(bytes.slice(target)).map_err(|_| invalid("The request target is not valid."))?;
+    *request.version_mut() = match head.version {
+        Version::Http10 => http::Version::HTTP_10,
+        Version::Http11 => http::Version::HTTP_11,
+    };
+    let mut fields = [FieldAt::default(); MOST_FIELDS];
+    let count = read_fields(&block, &mut fields);
+    debug_assert_eq!(count, head.field_count);
+    let headers = request.headers_mut();
+    headers.reserve(count);
+    for field in &fields[..count] {
+        let name = HeaderName::from_bytes(field.name(&block));
+        let value = HeaderValue::from_maybe_shared(block.slice_ref(field.value(&block)));
+        let (Ok(name), Ok(value)) = (name, value) else { return Err(invalid("A header field is not valid.")) };
+        headers.append(name, value);
+    }
+
+    // RFC 9112, section 3.2.
+    let hosts = headers.get_all(header::HOST).iter().count();
+    if hosts > 1 || (hosts == 0 && head.version == Version::Http11) {
+        return Err(invalid("A request needs exactly one Host field."));
+    }
+    if !headers.get(header::HOST).is_none_or(|it| is_host(it.as_bytes())) {
+        return Err(invalid("The Host field is not valid."));
+    }
+    let body = match framing(&block, head.field_count) {
+        Framing::NoBody => Unread::Sized(0),
+        Framing::Sized(length) if length > max_body => return Err(Refusal::TooLarge),
+        Framing::Sized(length) => Unread::Sized(length),
+        Framing::Chunked if head.version == Version::Http11 => Unread::Chunks(BytesMut::new(), 0),
+        Framing::Chunked | Framing::Invalid => return Err(invalid("The length of the body is not clear.")),
+    };
+    let expects = headers.get(header::EXPECT).is_some_and(|it| it.as_bytes().eq_ignore_ascii_case(b"100-continue"));
+    Ok(Some(Pending {
+        version: head.version,
+        close: !persistent(head.version, &block, head.field_count),
+        expects_continue: expects && head.version == Version::Http11,
+        body,
+        request,
+    }))
+}
+
 /// Takes the body from the input, once it is complete.
 fn read_body(input: &mut BytesMut, body: &mut Unread, limit: usize) -> Result<Option<Bytes>, Refusal> {
     let invalid = || Refusal::Invalid(AppError::bad_request("The chunks of the body are not valid."));
@@ -686,12 +685,23 @@ fn is_host(value: &[u8]) -> bool {
     value.iter().all(|it| it.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=%:[]".contains(it))
 }
 
-fn has_no_body(status: StatusCode) -> bool {
+/// How long the body is, or would be if this were not the answer to a HEAD. None if nobody knows.
+pub(crate) fn length_of(response: &Response, is_head: bool) -> Option<usize> {
+    let length = http_body::Body::size_hint(response.body()).exact().map(|it| it as usize);
+    if (is_head || response.status() == StatusCode::NOT_MODIFIED) && length == Some(0) {
+        // A middleware or a handler can know the length without the body.
+        let given = response.headers().get(header::CONTENT_LENGTH).and_then(|it| it.to_str().ok()?.parse().ok());
+        return given.or(if is_head { length } else { None });
+    }
+    length
+}
+
+pub(crate) fn has_no_body(status: StatusCode) -> bool {
     status.is_informational() || status == StatusCode::NO_CONTENT || status == StatusCode::NOT_MODIFIED
 }
 
 /// Appends the head. False if a part of it is not valid.
-fn write_head(
+pub(crate) fn write_head(
     out: &mut Vec<u8>,
     response: &Response,
     version: Version,
@@ -750,7 +760,7 @@ fn write_switch(out: &mut Vec<u8>, response: &Response) -> bool {
 }
 
 /// The date of now for a header, which is made once per second and thread.
-fn with_date<T>(call: impl FnOnce(&[u8]) -> T) -> T {
+pub(crate) fn with_date<T>(call: impl FnOnce(&[u8]) -> T) -> T {
     thread_local!(static DATE: RefCell<(u64, String)> = const { RefCell::new((0, String::new())) });
     let now = SystemTime::now();
     let second = now.duration_since(UNIX_EPOCH).map_or(0, |it| it.as_secs());
