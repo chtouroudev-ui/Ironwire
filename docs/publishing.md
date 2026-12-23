@@ -34,7 +34,7 @@ The library needs glibc 2.34 or later, and nothing but libc.
    `scripts/build-core.sh`. Put `framework/core-lib/libironwire_core.so`,
    `native.tsv` and `calls.tsv` in `ironwire-core-<version>-x86_64-linux.tar.gz`,
    attach it to the release, and pin its SHA-256 in `scripts/fetch-core.sh`.
-2. On a clean clone of the tag, put the two files in place, from the
+2. On a clean clone of the tag (`git -c core.autocrlf=false clone --branch v<version> ...`), put the two files in place, from the
    release asset (check its SHA-256 against the release notes first):
 
    ```sh
@@ -58,8 +58,14 @@ The library needs glibc 2.34 or later, and nothing but libc.
    since cargo cannot build `ironwire-core` there:
 
    ```sh
-   cargo publish -p ironwire-core -p ironwire-web -p ironwire-test
+   cargo publish --allow-dirty -p ironwire-core -p ironwire-web -p ironwire-test
    ```
+
+   `--allow-dirty` is needed because the two prebuilt files are not in git.
+   On Windows, clone with `git -c core.autocrlf=false`: a `lib.rt` with CRLF
+   line ends would differ from the library's, and every call would refuse it.
+   v0.14.0 was published this way from Windows, with `--no-verify`, after the
+   dry run of step 3 passed on Linux.
 
 A published version cannot be deleted, only yanked, so check the names and
 the version before step 4.

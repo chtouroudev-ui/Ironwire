@@ -13,8 +13,8 @@
 # Needs curl, sha256sum and tar. Linux x86-64 with glibc 2.34 or later.
 
 set -euo pipefail
-version=0.13.0
-sha256=c90ddf3f3bc4de422b51031c2aea975138128d09a2b131be335264b38453ac67
+version=0.14.0
+sha256=d84f204d2a9cbc42f4e214bbe7a8d687bad87adf06d192482ab2a9003d73e8a6
 name=ironwire-core-$version-x86_64-linux.tar.gz
 url=https://github.com/chtouroudev-ui/Ironwire/releases/download/v$version/$name
 
