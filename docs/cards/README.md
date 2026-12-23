@@ -16,6 +16,6 @@ _Written by `scripts/cards.py`; do not edit. Each card states what the build pro
 | [`crates/request`](request.md) | `rattle_library` | none | no_more | 2 |
 | [`crates/request_line`](request_line.md) | `rattle_library` | none | no_more | 9 |
 | [`crates/response`](response.md) | `rattle_library` | none | allocations, no_more | 15 |
-| [`crates/router`](router.md) | `rattle_library` | none | allocations, no_more | 21 |
+| [`crates/router`](router.md) | `rattle_library` | none | allocations, no_more | 24 |
 | [`oneconn`](oneconn.md) | `rattle_binary` | none | no_more | 10 |
-| [`manyconn`](manyconn.md) | `rattle_binary` | none | no_more, unrestricted | 15 |
+| [`manyconn`](manyconn.md) | `rattle_binary` | none | no_more | 30 |
