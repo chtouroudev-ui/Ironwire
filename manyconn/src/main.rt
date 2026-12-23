@@ -1,0 +1,520 @@
+//! Serves many HTTP/1.1 connections on one thread: it listens on
+//! 127.0.0.1:PORT, waits with epoll, and keeps up to `SLOTS` connections in
+//! a fixed table, with no heap. Proven never to panic, and to make no system
+//! call outside a fixed list (`main`'s limit). Each request is read by
+//! `parse_request`, routed by `router::dispatch`, and what its connection
+//! does next is decided by the proven state machine of `lifecycle`, as in
+//! `oneconn`, whose answers and pure functions it shares.
+
+#![never_panics]
+
+use std::os::linux;
+use connection::persistent;
+use lifecycle::{action, next, served, Action, Event, Phase, MAX_REQUESTS};
+use request::{parse_head, parse_request, Head, Request};
+use request_line::{path_len, Version};
+use response::{put_all, put_content_length, put_decimal, put_field, put_status};
+use router::{dispatch, param, parse_number, Digits, Dispatch, Param};
+
+/// The port, on 127.0.0.1 only.
+const PORT: u16 = 18192;
+/// How many connections at once; one more is closed at once.
+const SLOTS: usize = 256;
+/// The buffer of each connection.
+const SIZE: usize = 16384;
+/// Linux's numbers.
+const AF_INET: u32 = 2;
+const SOCK_STREAM: u32 = 1;
+const SOCK_CLOEXEC: u32 = 0x80000;
+const SOL_SOCKET: u32 = 1;
+const SO_REUSEADDR: u32 = 2;
+const SO_SNDTIMEO: u32 = 21;
+const EPOLL_CLOEXEC: u32 = 0x80000;
+const EPOLLIN: u8 = 1;
+/// Linux's `CLOCK_MONOTONIC`.
+const MONOTONIC: u32 = 1;
+/// How long a connection may wait, in milliseconds, for the first byte of a
+/// request, and how long a request may take from its first byte to its last.
+const IDLE_MS: u64 = 10000;
+const REQUEST_MS: u64 = 30000;
+/// How long `epoll_wait` waits at most, so that time limits are checked.
+const TICK_MS: u32 = 500;
+/// The most events that one `epoll_wait` gives.
+const EVENTS: usize = 64;
+
+/// The routes, one per line, in the format of `router::dispatch`.
+const ROUTES: &[u8] = b"GET /\nGET /health\nGET /users/:id";
+
+/// What to answer to a complete request.
+#[derive(Copy, Clone, Drop)]
+enum Answer {
+    Home,
+    Health,
+    User(usize),
+    BadId,
+    NotFound,
+    NotAllowed,
+}
+
+// Each answer, to keep the connection open and to close it. The bodies are
+// fixed, so their lengths are written here.
+const HOME: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 47\r\n\r\nIronwire: one connection, with its I/O proven.\n";
+const HOME_LAST: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 47\r\nConnection: close\r\n\r\nIronwire: one connection, with its I/O proven.\n";
+const HEALTH: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 3\r\n\r\nok\n";
+const HEALTH_LAST: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 3\r\nConnection: close\r\n\r\nok\n";
+/// If an answer does not fit its buffer, which the sizes here rule out.
+const FAILED: &[u8] = b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+const BAD_ID: &[u8] = b"HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 23\r\n\r\nthe id is not a number\n";
+const BAD_ID_LAST: &[u8] = b"HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 23\r\nConnection: close\r\n\r\nthe id is not a number\n";
+const NOT_FOUND: &[u8] = b"HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 10\r\n\r\nnot found\n";
+const NOT_FOUND_LAST: &[u8] = b"HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 10\r\nConnection: close\r\n\r\nnot found\n";
+const NOT_ALLOWED: &[u8] = b"HTTP/1.1 405 Method Not Allowed\r\nContent-Type: text/plain\r\nContent-Length: 19\r\n\r\nmethod not allowed\n";
+const NOT_ALLOWED_LAST: &[u8] = b"HTTP/1.1 405 Method Not Allowed\r\nContent-Type: text/plain\r\nContent-Length: 19\r\nConnection: close\r\n\r\nmethod not allowed\n";
+/// The answer to bytes that are no request.
+const BAD: &[u8] = b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+/// The answer to a request not complete within `REQUEST_MS`.
+const TIMED_OUT: &[u8] = b"HTTP/1.1 408 Request Timeout\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+/// The answer to a request larger than the buffer.
+const TOO_LARGE: &[u8] = b"HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+
+/// A write may take only some of the bytes. A client that does not read
+/// stops it after the send time limit (`SO_SNDTIMEO`), and then it fails.
+#[unconfined]
+fn write_all(fd: u32, mut bytes: &[u8]) -> Result<(), ()>
+    spec { λ run. limited_to (λ _ _ _. call_named "write") this-clauses run }
+{
+    while bytes.len() > 0 {
+        let answer = linux::write(fd, bytes);
+        if answer <= 0 {
+            return Err(());
+        }
+        let written = answer as usize;
+        if written > bytes.len() {
+            return Err(());
+        }
+        bytes = bytes.split_at(written).1;
+    }
+    Ok(())
+}
+
+/// The monotonic clock, in milliseconds. `None` if the call fails, or if
+/// its seconds do not fit in 32 bits (136 years after the machine started).
+#[unconfined]
+fn now_ms() -> Option<u64>
+    ensures small { (t : ℕ) → result ≡ Some t → t < 4398046511104 }
+    spec { λ run. limited_to (λ _. call_named "clock_gettime") this-clauses run }
+{
+    let mut time = [0u8; 16];
+    if linux::clock_gettime(MONOTONIC, &mut time) < 0 {
+        return None;
+    }
+    if time[4] != 0 || time[5] != 0 || time[6] != 0 || time[7] != 0 {
+        return None;
+    }
+    let seconds = time[0] as u64 + 256 * (time[1] as u64 + 256 * (time[2] as u64 + 256 * time[3] as u64));
+    let nanos = time[8] as u64 + 256 * (time[9] as u64 + 256 * (time[10] as u64 + 256 * time[11] as u64));
+    Some(seconds * 1000 + nanos / 1000000)
+}
+
+/// Sends the answer on `fd`, with `Connection: close` if `close`.
+#[unconfined]
+fn send(fd: u32, answer: Answer, close: bool) -> Result<(), ()>
+    spec { λ run. limited_to (λ _ _ _ _. call_named "write") this-clauses run }
+{
+    let bytes = match answer {
+        Answer::Home => if close { HOME_LAST } else { HOME },
+        Answer::Health => if close { HEALTH_LAST } else { HEALTH },
+        Answer::User(id) => {
+            let mut out = [0u8; 256];
+            return match user_answer(&mut out, id, close) {
+                Some(k) => write_all(fd, out.split_at(k).0),
+                None => write_all(fd, FAILED),
+            };
+        }
+        Answer::BadId => if close { BAD_ID_LAST } else { BAD_ID },
+        Answer::NotFound => if close { NOT_FOUND_LAST } else { NOT_FOUND },
+        Answer::NotAllowed => if close { NOT_ALLOWED_LAST } else { NOT_ALLOWED },
+    };
+    write_all(fd, bytes)
+}
+
+/// One connection of the table.
+#[derive(Copy, Clone, Drop)]
+struct Slot {
+    used: bool,
+    fd: u32,
+    filled: usize,
+    phase: Phase,
+    n: usize,
+    /// When the connection ends if nothing more comes: `IDLE_MS` after its
+    /// last answer, or `REQUEST_MS` after a request's first byte.
+    deadline: u64,
+    /// Whether a request has begun, so `deadline` is that of a request.
+    begun: bool,
+}
+
+const FREE: Slot = Slot { used: false, fd: 0, filled: 0, phase: Phase::Open, n: 0, deadline: 0, begun: false };
+
+/// Closes the connection of a slot, which epoll then forgets.
+#[unconfined]
+fn drop_slot(slot: &mut Slot)
+    spec { λ run. limited_to (λ _ _. call_named "close") this-clauses run }
+{
+    if slot.used {
+        let _ = unsafe { linux::close(slot.fd) };
+    }
+    *slot = FREE;
+}
+
+/// Answers what `buf[..slot.filled]` holds, as `lifecycle` says, after new
+/// bytes came. `Ok(true)` keeps the connection; `Ok(false)` and `Err` end it.
+#[unconfined]
+fn advance(slot: &mut Slot, buf: &mut [u8], now: u64) -> Result<bool, ()>
+    requires { (slot.old.filled ≤ length buf.old) × (now < 4398046511104) }
+    ensures { length buf.new ≡ length buf.old }
+    spec { λ run. limited_to (λ _ _ _ _. call_named "write") this-clauses run }
+{
+    loop {
+        if slot.filled > buf.len() {
+            return Err(());
+        }
+        let (event, end) = see(buf, slot.filled);
+        let todo = action(slot.phase, slot.n, event);
+        let after = next(slot.phase, slot.n, event);
+        if slot.n < MAX_REQUESTS {
+            slot.n = served(slot.phase, slot.n, event);
+        }
+        slot.phase = after;
+        match todo {
+            Action::Answer(close) => {
+                send(slot.fd, choose(buf.split_at(end).0), close)?;
+                if close {
+                    return Ok(false);
+                }
+                shift(buf, end, slot.filled);
+                slot.filled -= end;
+                slot.begun = false;
+                slot.deadline = now + IDLE_MS;
+            }
+            Action::Read => {
+                if slot.filled == buf.len() {
+                    write_all(slot.fd, TOO_LARGE)?;
+                    return Ok(false);
+                }
+                if slot.filled > 0 && !slot.begun {
+                    slot.begun = true;
+                    slot.deadline = now + REQUEST_MS;
+                }
+                return Ok(true);
+            }
+            Action::TooLarge => {
+                write_all(slot.fd, TOO_LARGE)?;
+                return Ok(false);
+            }
+            Action::BadRequest => {
+                write_all(slot.fd, BAD)?;
+                return Ok(false);
+            }
+            Action::Wait => return Ok(false),
+            Action::Shutdown => return Ok(false),
+            Action::Drain => return Ok(false),
+            Action::Close => return Ok(false),
+        }
+    }
+}
+
+/// Reads what came on a slot's connection, then answers it.
+#[unconfined]
+fn readable(slot: &mut Slot, buf: &mut [u8], now: u64) -> bool
+    requires { (slot.old.filled ≤ length buf.old) × (slot.old.filled < length buf.old) × (now < 4398046511104) }
+    ensures { length buf.new ≡ length buf.old }
+    spec { λ run. limited_to (λ _ _ _ _. call_named "read" ∪ call_named "write") this-clauses run }
+{
+    let size = buf.len();
+    let filled = slot.filled;
+    let answer = linux::read(slot.fd, buf.split_at_mut(filled).1);
+    if answer <= 0 {
+        return false;
+    }
+    let count = answer as usize;
+    if count > size - filled {
+        return false;
+    }
+    slot.filled = filled + count;
+    match advance(slot, buf, now) {
+        Ok(keep) => keep,
+        Err(()) => false,
+    }
+}
+
+/// A listening socket on 127.0.0.1:`PORT`, or `None`.
+#[unconfined]
+fn listener() -> Option<u32>
+    spec { λ run. limited_to (λ _. call_named "socket" ∪ call_named "setsockopt_reuseaddr" ∪ call_named "bind" ∪ call_named "listen") this-clauses run }
+{
+    let answer = linux::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if answer < 0 || answer > 0x7fff_ffff {
+        return None;
+    }
+    let fd = answer as u32;
+    let one = [1u8, 0, 0, 0];
+    if linux::setsockopt_reuseaddr(fd, SOL_SOCKET, SO_REUSEADDR, Some(&one), 4) != 0 {
+        return None;
+    }
+    let address = [2u8, 0, (PORT / 256) as u8, (PORT % 256) as u8, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+    if linux::bind(fd, Some(&address), 16) != 0 {
+        return None;
+    }
+    if linux::listen(fd, 1024) != 0 {
+        return None;
+    }
+    Some(fd)
+}
+
+/// Asks epoll to say when `fd` has bytes, with `token` in its events.
+#[unconfined]
+fn watch(epoll: u32, fd: u32, token: u64) -> bool
+    spec { λ run. limited_to (λ _ _ _ _. call_named "epoll_ctl_add") this-clauses run }
+{
+    let t = token;
+    let event = [
+        EPOLLIN, 0, 0, 0,
+        (t % 256) as u8, (t / 256 % 256) as u8, (t / 65536 % 256) as u8, (t / 16777216 % 256) as u8,
+        0, 0, 0, 0,
+    ];
+    linux::epoll_ctl_add(epoll, 1, fd, Some(&event)) == 0
+}
+
+/// Takes one waiting connection into a free slot, or closes it if none is
+/// free. `false` if `accept4` failed.
+#[unconfined]
+fn take(listen: u32, epoll: u32, slots: &mut [Slot], now: u64) -> bool
+    requires { now < 4398046511104 }
+    spec { λ run. limited_to (λ _ _ _ _ _. call_named "accept4" ∪ call_named "setsockopt_sndtimeo" ∪ call_named "epoll_ctl_add" ∪ call_named "close") this-clauses run }
+{
+    let mut peer = [0u8; 128];
+    let mut size = [128u8, 0, 0, 0];
+    let answer = linux::accept4(listen, &mut peer, &mut size, SOCK_CLOEXEC);
+    if answer < 0 || answer > 0x7fff_ffff {
+        return false;
+    }
+    let fd = answer as u32;
+    let mut i = 0;
+    while i < slots.len() {
+        if !slots[i].used {
+            // A client that reads nothing stops a write for 5 s at most.
+            let limit = [5u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            if linux::setsockopt_sndtimeo(fd, SOL_SOCKET, SO_SNDTIMEO, Some(&limit), 16) != 0
+                || !watch(epoll, fd, (i + 1) as u64)
+            {
+                let _ = unsafe { linux::close(fd) };
+                return true;
+            }
+            slots[i] = Slot { used: true, fd, filled: 0, phase: Phase::Open, n: 0, deadline: now + IDLE_MS, begun: false };
+            return true;
+        }
+        i += 1;
+    }
+    let _ = unsafe { linux::close(fd) };
+    true
+}
+
+/// Ends the connections whose time is up, with `408` if a request had begun.
+#[unconfined]
+fn sweep(slots: &mut [Slot], now: u64)
+    spec { λ run. limited_to (λ _ _ _. call_named "write" ∪ call_named "close") this-clauses run }
+{
+    let mut i = 0;
+    while i < slots.len() {
+        if slots[i].used && now >= slots[i].deadline {
+            if slots[i].begun {
+                let _ = write_all(slots[i].fd, TIMED_OUT);
+            }
+            drop_slot(&mut slots[i]);
+        }
+        i += 1;
+    }
+}
+
+/// The token of the `k`th event in `events`: 0 for the listener, `i + 1`
+/// for slot `i`.
+fn token(events: &[u8], k: usize) -> usize {
+    if k >= EVENTS {
+        return 0;
+    }
+    let at = k * 12 + 4;
+    if at + 4 > events.len() {
+        return 0;
+    }
+    events[at] as usize + 256 * (events[at + 1] as usize + 256 * (events[at + 2] as usize + 256 * events[at + 3] as usize))
+}
+
+#[unconfined]
+fn serve() -> Result<(), ()>
+    spec { λ run. limited_to (λ _. call_named "socket" ∪ call_named "setsockopt_reuseaddr" ∪ call_named "bind" ∪ call_named "listen" ∪ call_named "epoll_create1" ∪ call_named "epoll_ctl_add" ∪ call_named "epoll_wait" ∪ call_named "accept4" ∪ call_named "setsockopt_sndtimeo" ∪ call_named "read" ∪ call_named "write" ∪ call_named "close" ∪ call_named "clock_gettime") this-clauses run }
+{
+    let listen = match listener() {
+        Some(fd) => fd,
+        None => return Err(()),
+    };
+    let created = linux::epoll_create1(EPOLL_CLOEXEC);
+    if created < 0 || created > 0x7fff_ffff {
+        return Err(());
+    }
+    let epoll = created as u32;
+    if !watch(epoll, listen, 0) {
+        return Err(());
+    }
+    let mut slots = [FREE; SLOTS];
+    let mut buffers = [0u8; SLOTS * SIZE];
+    let mut events = [0u8; EVENTS * 12];
+    loop {
+        let ready = linux::epoll_wait(epoll, &mut events, EVENTS as u32, TICK_MS);
+        let now = match now_ms() {
+            Some(t) => t,
+            None => return Err(()),
+        };
+        if ready > 0 {
+            let count = ready as usize;
+            let mut k = 0;
+            while k < count && k < EVENTS {
+                let t = token(&events, k);
+                if t == 0 {
+                    take(listen, epoll, &mut slots, now);
+                } else if t <= SLOTS {
+                    let i = t - 1;
+                    if slots[i].used {
+                        let start = i * SIZE;
+                        if start + SIZE <= buffers.len() && slots[i].filled < SIZE {
+                            let buf = buffers.split_at_mut(start).1.split_at_mut(SIZE).0;
+                            if !readable(&mut slots[i], buf, now) {
+                                drop_slot(&mut slots[i]);
+                            }
+                        } else {
+                            drop_slot(&mut slots[i]);
+                        }
+                    }
+                }
+                k += 1;
+            }
+        }
+        sweep(&mut slots, now);
+    }
+}
+
+#[unconfined]
+fn main() -> u8
+    spec { λ run. limited_to (λ _. call_named "socket" ∪ call_named "setsockopt_reuseaddr" ∪ call_named "bind" ∪ call_named "listen" ∪ call_named "epoll_create1" ∪ call_named "epoll_ctl_add" ∪ call_named "epoll_wait" ∪ call_named "accept4" ∪ call_named "setsockopt_sndtimeo" ∪ call_named "read" ∪ call_named "write" ∪ call_named "close" ∪ call_named "clock_gettime") this-clauses run }
+{
+    match serve() {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
+}
+/// Moves `buf[from..to]` to the start of `buf`.
+fn shift(buf: &mut [u8], from: usize, to: usize)
+    requires { (from ≤ to) × (to ≤ length buf.old) }
+    ensures { length buf.new ≡ length buf.old }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let mut k = 0;
+    while from + k < to {
+        buf[k] = buf[from + k];
+        k += 1;
+    }
+}
+
+/// Whether to close after this request, whose head is `head`: by the
+/// rule of RFC 9112, section 9.3 (`connection::persistent`), and always
+/// for HTTP/1.0, whose keep-alive answer would need one more field.
+fn closes(head: &[u8]) -> bool {
+    match parse_head(head) {
+        Head::Complete(m, t, v, n, e) => match v {
+            Version::Http10 => true,
+            Version::Http11 => !persistent(v, &head[m + t + 12..e], n),
+        },
+        Head::Partial => true,
+        Head::Invalid(_) => true,
+    }
+}
+
+/// The answer to the request whose head is `head`.
+fn choose(head: &[u8]) -> Answer {
+    let (m, t) = match parse_head(head) {
+        Head::Complete(m, t, _, _, _) => (m, t),
+        Head::Partial => return Answer::NotFound,
+        Head::Invalid(_) => return Answer::NotFound,
+    };
+    let target = &head[m + 1..m + 1 + t];
+    let path = &target[..path_len(target)];
+    match dispatch(ROUTES, &head[..m], path) {
+        Dispatch::Found(0, _, _) => Answer::Home,
+        Dispatch::Found(1, _, _) => Answer::Health,
+        Dispatch::Found(_, s, v) => match param(&ROUTES[s..s + v], path, 0) {
+            Param::At(a, w) => match parse_number(&path[a..a + w]) {
+                Digits::Valid(id) => Answer::User(id),
+                Digits::Invalid => Answer::BadId,
+            },
+            Param::Missing => Answer::BadId,
+        },
+        Dispatch::MethodNotAllowed => Answer::NotAllowed,
+        Dispatch::NotFound => Answer::NotFound,
+    }
+}
+
+/// Writes the answer to `GET /users/:id` into `out`, a JSON body with the
+/// id, with the proven writers of `response`, and gives its length.
+fn user_answer(out: &mut [u8], id: usize, close: bool) -> Option<usize>
+    ensures { (k : ℕ) → result ≡ Some k → k ≤ length out.old }
+{
+    let mut body = [0u8; 64];
+    let size = match put_all(&mut body, 0, b"{\"id\":") {
+        Some(a) => match put_decimal(&mut body, a, id) {
+            Some(b) => match put_all(&mut body, b, b"}\n") {
+                Some(c) => c,
+                None => return None,
+            },
+            None => return None,
+        },
+        None => return None,
+    };
+    let a = match put_status(out, 0, 200, b"OK") {
+        Some(a) => a,
+        None => return None,
+    };
+    let b = match put_field(out, a, b"Content-Type", b"application/json") {
+        Some(b) => b,
+        None => return None,
+    };
+    let c = match put_content_length(out, b, size) {
+        Some(c) => c,
+        None => return None,
+    };
+    let d = if close {
+        match put_field(out, c, b"Connection", b"close") {
+            Some(d) => d,
+            None => return None,
+        }
+    } else {
+        c
+    };
+    let e = match put_all(out, d, b"\r\n") {
+        Some(e) => e,
+        None => return None,
+    };
+    put_all(out, e, body.split_at(size).0)
+}
+
+/// What the first `filled` bytes of `buf` hold, for the connection
+/// machine, and where the request ends if it is complete.
+fn see(buf: &[u8], filled: usize) -> (Event, usize)
+    requires { filled ≤ length buf.now }
+    ensures { result.1 ≤ filled }
+{
+    match parse_request(buf.split_at(filled).0) {
+        Request::Complete(_, _, end) => (Event::Complete(closes(buf.split_at(end).0)), end),
+        Request::Partial => (Event::Partial(filled == buf.len()), 0),
+        Request::Invalid(_) => (Event::Invalid, 0),
+    }
+}
+

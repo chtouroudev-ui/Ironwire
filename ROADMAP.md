@@ -571,7 +571,7 @@ is around it.
    - Gate: a written report of what ran, for how long, and what broke.
 
 Also planned on 2026-12-23, and listed here so that each has one owner:
-a proven loop that accepts and serves many connections, from `oneconn`;
+a proven loop that accepts and serves many connections, from `oneconn` (first step done: [`manyconn/`](manyconn/README.md), proven never to panic and to make no system call outside a fixed list; next, an IO clause for the descriptors);
 a proven tree of routes; CI that checks the proofs on each PR; HTTP/2 and
 HTTP/3 as options of `ironwire-web`, tested and not proven; WebSocket in a
 real browser, Kafka with several brokers, and the cost of new HTTPS

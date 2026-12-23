@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.manyconn.crate.given use shift-given
+from RattleGenerated.Prelude use length, ℕ, ◌+◌, ◌≡◌, ◌≤◌
+
+-- The bytes before `from + k` have been moved; the buffer keeps its length.
+abbrev pub shift {𝓁} : shift-given {𝓁, _}
+shift = record {
+  loop-from = λ now.
+    (now.from + now.k ≤ now.to) × (now.to ≤ length now.buf.old) × (length now.buf.old ≡ length now.args.buf.old);
+}
