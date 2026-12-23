@@ -1,0 +1,41 @@
+pub mod ironwire_manage
+pub struct ironwire_manage::Check
+pub ironwire_manage::Check::milliseconds: u64
+pub ironwire_manage::Check::name: alloc::string::String
+pub ironwire_manage::Check::needed: bool
+pub ironwire_manage::Check::ok: bool
+pub struct ironwire_manage::Health
+impl ironwire_manage::Health
+pub fn ironwire_manage::Health::check<F, E>(self, &str, impl core::ops::function::Fn() -> F + core::marker::Send + core::marker::Sync + 'static) -> ironwire_manage::Health where F: core::future::future::Future<Output = core::result::Result<(), E>> + core::marker::Send + 'static, E: core::convert::Into<ironwire_web::error::BoxError>
+pub fn ironwire_manage::Health::new() -> ironwire_manage::Health
+pub fn ironwire_manage::Health::optional<F, E>(self, &str, impl core::ops::function::Fn() -> F + core::marker::Send + core::marker::Sync + 'static) -> ironwire_manage::Health where F: core::future::future::Future<Output = core::result::Result<(), E>> + core::marker::Send + 'static, E: core::convert::Into<ironwire_web::error::BoxError>
+pub async fn ironwire_manage::Health::ready(self) -> core::result::Result<(), ironwire_web::error::BoxError>
+pub async fn ironwire_manage::Health::report(&self) -> alloc::sync::Arc<ironwire_manage::Report>
+impl core::fmt::Debug for ironwire_manage::Health
+pub fn ironwire_manage::Health::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_manage::Manage
+impl ironwire_manage::Manage
+pub fn ironwire_manage::Manage::app(self, &ironwire_manage::ManageConfig) -> core::io::error::Result<ironwire_web::router::App>
+pub fn ironwire_manage::Manage::health(self, ironwire_manage::Health) -> ironwire_manage::Manage
+pub fn ironwire_manage::Manage::info(self, &str, impl alloc::string::ToString) -> ironwire_manage::Manage
+pub fn ironwire_manage::Manage::metrics(self, impl core::ops::function::Fn() -> core::result::Result<alloc::string::String, ironwire_web::error::BoxError> + core::marker::Send + core::marker::Sync + 'static) -> ironwire_manage::Manage
+pub fn ironwire_manage::Manage::new(&str, &str) -> ironwire_manage::Manage
+pub fn ironwire_manage::Manage::setting(self, &str, impl alloc::string::ToString) -> ironwire_manage::Manage
+pub async fn ironwire_manage::Manage::start(self, ironwire_manage::ManageConfig) -> core::io::error::Result<ironwire_manage::Running>
+pub struct ironwire_manage::ManageConfig
+pub ironwire_manage::ManageConfig::address: core::net::socket_addr::SocketAddr
+pub ironwire_manage::ManageConfig::token: core::option::Option<alloc::string::String>
+impl ironwire_manage::ManageConfig
+pub fn ironwire_manage::ManageConfig::from_env() -> core::io::error::Result<ironwire_manage::ManageConfig>
+pub fn ironwire_manage::ManageConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_manage::ManageConfig>
+impl core::default::Default for ironwire_manage::ManageConfig
+pub fn ironwire_manage::ManageConfig::default() -> ironwire_manage::ManageConfig
+impl core::fmt::Debug for ironwire_manage::ManageConfig
+pub fn ironwire_manage::ManageConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_manage::Report
+pub ironwire_manage::Report::checks: alloc::vec::Vec<ironwire_manage::Check>
+pub ironwire_manage::Report::ok: bool
+pub struct ironwire_manage::Running
+impl ironwire_manage::Running
+pub fn ironwire_manage::Running::address(&self) -> core::net::socket_addr::SocketAddr
+pub async fn ironwire_manage::Running::stop(self)

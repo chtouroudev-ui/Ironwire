@@ -9,6 +9,7 @@ MODULE.bazel.lock.tmp
 
 # The framework's build, and the library that scripts/build-core.sh makes
 /framework/target/
+/scripts/api/target/
 /framework/core-lib/
 /framework/ironwire-core/prebuilt/
 

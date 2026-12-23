@@ -96,6 +96,7 @@ where
 
 /// Whether browsers reach the application with HTTPS, for a request with these extensions.
 /// None if nobody has said so: the server has no certificate, and no `Config::app_url`.
+#[doc(hidden)]
 pub fn is_https(extensions: &http::Extensions) -> Option<bool> {
     extensions.get::<crate::server::Context>()?.is_https()
 }

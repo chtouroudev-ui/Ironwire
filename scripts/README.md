@@ -27,6 +27,8 @@
 - `build-core.sh`: builds `ffi/` and copies `libironwire_core.so`, and what
   native Rattle answers on the corpus, to `framework/core-lib/`, so that
   cargo needs no bazel.
+- `api.sh`: writes the public items of the crates of `framework/` to
+  `framework/api/`, with the small program in `api/`. CI compares them.
 - `fetch-core.sh`: fetches the prebuilt core of the latest release into
   `framework/core-lib/`, checked by its SHA-256, so that cargo needs no Bazel.
 - `load-core.sh [CONNECTIONS] [REQUESTS] [PASSES]`: runs that library in a

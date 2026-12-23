@@ -1,0 +1,61 @@
+pub mod ironwire_batch
+pub enum ironwire_batch::End
+pub ironwire_batch::End::Done
+pub ironwire_batch::End::DoneBefore
+pub ironwire_batch::End::Elsewhere
+pub ironwire_batch::End::Stopped
+pub enum ironwire_batch::State
+pub ironwire_batch::State::Abandoned
+pub ironwire_batch::State::Done
+pub ironwire_batch::State::Failed
+pub ironwire_batch::State::Running
+pub ironwire_batch::State::Stopped
+pub struct ironwire_batch::Batch
+impl ironwire_batch::Batch
+pub async fn ironwire_batch::Batch::forget(&self, &ironwire_data::database::Database, &str) -> core::result::Result<bool, ironwire_web::error::AppError>
+pub async fn ironwire_batch::Batch::skipped(&self, &ironwire_data::database::Database, &str, u32) -> core::result::Result<alloc::vec::Vec<ironwire_batch::Skipped>, ironwire_web::error::AppError>
+pub async fn ironwire_batch::Batch::status(&self, &ironwire_data::database::Database, &str) -> core::result::Result<core::option::Option<ironwire_batch::Status>, ironwire_web::error::AppError>
+impl ironwire_batch::Batch
+pub fn ironwire_batch::Batch::lease(self, core::time::Duration) -> ironwire_batch::Batch
+pub fn ironwire_batch::Batch::new(&str) -> ironwire_batch::Batch
+pub fn ironwire_batch::Batch::part_limit(self, core::time::Duration) -> ironwire_batch::Batch
+pub async fn ironwire_batch::Batch::run(&self, &ironwire_data::database::Database, &str) -> core::result::Result<ironwire_batch::End, ironwire_web::error::AppError>
+pub async fn ironwire_batch::Batch::run_until(&self, &ironwire_data::database::Database, &str, impl core::future::future::Future<Output = ()>) -> core::result::Result<ironwire_batch::End, ironwire_web::error::AppError>
+pub fn ironwire_batch::Batch::skip_limit(self, u64) -> ironwire_batch::Batch
+pub fn ironwire_batch::Batch::step(self, &str, impl ironwire_batch::Step) -> ironwire_batch::Batch
+pub fn ironwire_batch::Batch::tries(self, u32, core::time::Duration) -> ironwire_batch::Batch
+pub struct ironwire_batch::BatchTables
+impl sea_orm_migration::MigrationName for ironwire_batch::BatchTables
+pub fn ironwire_batch::BatchTables::name(&self) -> &str
+impl sea_orm_migration::MigrationTrait for ironwire_batch::BatchTables
+pub fn ironwire_batch::BatchTables::down<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 sea_orm_migration::manager::SchemaManager<'_>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), sea_orm::error::DbErr>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn ironwire_batch::BatchTables::up<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 sea_orm_migration::manager::SchemaManager<'_>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), sea_orm::error::DbErr>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub struct ironwire_batch::Line
+pub ironwire_batch::Line::bytes: alloc::vec::Vec<u8>
+pub ironwire_batch::Line::start: u64
+impl ironwire_batch::Line
+pub fn ironwire_batch::Line::text(&self) -> core::result::Result<&str, ironwire_web::error::AppError>
+pub struct ironwire_batch::Lines
+impl ironwire_batch::Lines
+pub fn ironwire_batch::Lines::longest(self, u64) -> ironwire_batch::Lines
+pub fn ironwire_batch::Lines::new(impl core::convert::Into<std::path::PathBuf>) -> ironwire_batch::Lines
+pub async fn ironwire_batch::Lines::read(&self, u64, usize) -> core::result::Result<(alloc::vec::Vec<ironwire_batch::Line>, core::option::Option<u64>), ironwire_web::error::AppError>
+pub struct ironwire_batch::Part
+impl ironwire_batch::Part
+pub fn ironwire_batch::Part::count(&mut self, u64)
+pub fn ironwire_batch::Part::db(&self) -> &sea_orm::database::transaction::DatabaseTransaction
+pub async fn ironwire_batch::Part::item<F>(&mut self, &str, F) -> core::result::Result<(), ironwire_web::error::AppError> where F: core::ops::async_function::AsyncFnOnce(&sea_orm::database::transaction::DatabaseTransaction) -> core::result::Result<(), ironwire_web::error::AppError>
+pub fn ironwire_batch::Part::skip(&mut self, &str, &str) -> core::result::Result<(), ironwire_web::error::AppError>
+pub struct ironwire_batch::Skipped
+pub ironwire_batch::Skipped::item: alloc::string::String
+pub ironwire_batch::Skipped::reason: alloc::string::String
+pub ironwire_batch::Skipped::step: alloc::string::String
+pub struct ironwire_batch::Status
+pub ironwire_batch::Status::error: core::option::Option<alloc::string::String>
+pub ironwire_batch::Status::items: i64
+pub ironwire_batch::Status::skipped: i64
+pub ironwire_batch::Status::state: ironwire_batch::State
+pub ironwire_batch::Status::step: core::option::Option<alloc::string::String>
+pub trait ironwire_batch::Step: core::marker::Send + core::marker::Sync + 'static
+pub type ironwire_batch::Step::Place: serde_core::ser::Serialize + serde_core::de::DeserializeOwned + core::marker::Send
+pub fn ironwire_batch::Step::part(&self, core::option::Option<Self::Place>, &mut ironwire_batch::Part) -> impl core::future::future::Future<Output = core::result::Result<core::option::Option<Self::Place>, ironwire_web::error::AppError>> + core::marker::Send

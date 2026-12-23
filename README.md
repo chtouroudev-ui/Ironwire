@@ -137,6 +137,9 @@ responses. [ROADMAP.md](ROADMAP.md) has what was done in each phase and
 | `bench/`, `corpus/` | comparison code, and the inputs for tests and benchmarks |
 | `docs/` | [architecture](docs/architecture.md), trust boundary, specifications in plain English, benchmarks |
 
+What changed is in [CHANGELOG.md](CHANGELOG.md), and what a version of the
+framework promises in [docs/stability.md](docs/stability.md).
+
 Proven and unproven code never mix. See [CONTRIBUTING.md](CONTRIBUTING.md) for
 the rules that keep every claim here honest.
 

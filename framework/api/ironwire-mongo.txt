@@ -1,0 +1,92 @@
+pub mod ironwire_mongo
+pub use ironwire_mongo::Bson
+pub use ironwire_mongo::DateTime
+pub use ironwire_mongo::ObjectId
+pub use ironwire_mongo::Uuid
+pub use ironwire_mongo::mongodb
+pub mod ironwire_mongo::testing
+pub struct ironwire_mongo::testing::TestDatabase
+pub ironwire_mongo::testing::TestDatabase::config: ironwire_mongo::MongoConfig
+pub ironwire_mongo::testing::TestDatabase::name: alloc::string::String
+impl ironwire_mongo::testing::TestDatabase
+pub async fn ironwire_mongo::testing::TestDatabase::connect(&self) -> ironwire_mongo::Mongo
+pub async fn ironwire_mongo::testing::TestDatabase::create() -> ironwire_mongo::testing::TestDatabase
+pub async fn ironwire_mongo::testing::TestDatabase::remove(self)
+pub struct ironwire_mongo::Filter(_)
+impl ironwire_mongo::Filter
+pub fn ironwire_mongo::Filter::any_of<V: core::convert::Into<bson::bson::Bson>>(self, &'static str, impl core::iter::traits::collect::IntoIterator<Item = V>) -> ironwire_mongo::Filter
+pub fn ironwire_mongo::Filter::eq(self, &'static str, impl core::convert::Into<bson::bson::Bson>) -> ironwire_mongo::Filter
+pub fn ironwire_mongo::Filter::gt(self, &'static str, impl core::convert::Into<bson::bson::Bson>) -> ironwire_mongo::Filter
+pub fn ironwire_mongo::Filter::gte(self, &'static str, impl core::convert::Into<bson::bson::Bson>) -> ironwire_mongo::Filter
+pub fn ironwire_mongo::Filter::lt(self, &'static str, impl core::convert::Into<bson::bson::Bson>) -> ironwire_mongo::Filter
+pub fn ironwire_mongo::Filter::lte(self, &'static str, impl core::convert::Into<bson::bson::Bson>) -> ironwire_mongo::Filter
+pub fn ironwire_mongo::Filter::ne(self, &'static str, impl core::convert::Into<bson::bson::Bson>) -> ironwire_mongo::Filter
+pub fn ironwire_mongo::Filter::new() -> ironwire_mongo::Filter
+pub struct ironwire_mongo::Mongo
+impl ironwire_mongo::Mongo
+pub async fn ironwire_mongo::Mongo::close(&self)
+pub async fn ironwire_mongo::Mongo::connect(&ironwire_mongo::MongoConfig) -> core::result::Result<ironwire_mongo::Mongo, ironwire_web::error::BoxError>
+pub async fn ironwire_mongo::Mongo::ping(&self) -> core::result::Result<(), ironwire_web::error::BoxError>
+pub async fn ironwire_mongo::Mongo::run<R, F>(&self, impl core::ops::function::FnOnce(mongodb::db::Database) -> F) -> core::result::Result<R, ironwire_mongo::MongoError> where R: core::marker::Send + 'static, F: core::future::future::Future<Output = mongodb::error::Result<R>> + core::marker::Send + 'static
+impl ironwire_mongo::Mongo
+pub async fn ironwire_mongo::Mongo::transaction<R, E, F>(&self, F) -> core::result::Result<R, E> where R: core::marker::Send + 'static, E: core::convert::From<ironwire_mongo::MongoError> + core::marker::Send + 'static, F: for<'a> core::ops::function::FnMut(&'a mut ironwire_mongo::Transaction) -> futures_core::future::BoxFuture<'a, core::result::Result<R, E>> + core::marker::Send + 'static
+impl core::fmt::Debug for ironwire_mongo::Mongo
+pub fn ironwire_mongo::Mongo::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl ironwire_mongo::Target for &ironwire_mongo::Mongo
+pub struct ironwire_mongo::MongoConfig
+pub ironwire_mongo::MongoConfig::operation_timeout: core::time::Duration
+pub ironwire_mongo::MongoConfig::pool_size: u32
+pub ironwire_mongo::MongoConfig::pool_timeout: core::time::Duration
+pub ironwire_mongo::MongoConfig::url: alloc::string::String
+impl ironwire_mongo::MongoConfig
+pub fn ironwire_mongo::MongoConfig::from_env() -> core::io::error::Result<ironwire_mongo::MongoConfig>
+pub fn ironwire_mongo::MongoConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_mongo::MongoConfig>
+pub fn ironwire_mongo::MongoConfig::new(impl core::convert::Into<alloc::string::String>) -> ironwire_mongo::MongoConfig
+impl core::fmt::Debug for ironwire_mongo::MongoConfig
+pub fn ironwire_mongo::MongoConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_mongo::MongoError(_)
+impl ironwire_mongo::MongoError
+pub fn ironwire_mongo::MongoError::driver(&self) -> core::option::Option<&mongodb::error::Error>
+pub fn ironwire_mongo::MongoError::is_duplicate(&self) -> bool
+pub fn ironwire_mongo::MongoError::is_missing(&self) -> bool
+pub fn ironwire_mongo::MongoError::is_temporary(&self) -> bool
+impl core::convert::From<ironwire_mongo::MongoError> for ironwire_web::error::AppError
+pub fn ironwire_web::error::AppError::from(ironwire_mongo::MongoError) -> ironwire_web::error::AppError
+impl core::convert::From<mongodb::error::Error> for ironwire_mongo::MongoError
+pub fn ironwire_mongo::MongoError::from(mongodb::error::Error) -> ironwire_mongo::MongoError
+impl core::fmt::Display for ironwire_mongo::MongoError
+pub fn ironwire_mongo::MongoError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl ironwire_web::response::IntoResponse for ironwire_mongo::MongoError
+pub fn ironwire_mongo::MongoError::into_response(self) -> ironwire_web::Response
+pub struct ironwire_mongo::Page
+impl ironwire_mongo::Page
+pub fn ironwire_mongo::Page::of(u32) -> ironwire_mongo::Page
+pub fn ironwire_mongo::Page::skip(self, u64) -> ironwire_mongo::Page
+pub fn ironwire_mongo::Page::sort_by(self, &'static str) -> ironwire_mongo::Page
+pub fn ironwire_mongo::Page::sort_by_descending(self, &'static str) -> ironwire_mongo::Page
+pub struct ironwire_mongo::Repository<T>(_)
+impl<T: ironwire_mongo::Entity> ironwire_mongo::Repository<T>
+pub async fn ironwire_mongo::Repository<T>::count(&self, impl ironwire_mongo::Target, ironwire_mongo::Filter) -> core::result::Result<u64, ironwire_mongo::MongoError>
+pub async fn ironwire_mongo::Repository<T>::delete(&self, impl ironwire_mongo::Target, <T as ironwire_mongo::Entity>::Id) -> core::result::Result<bool, ironwire_mongo::MongoError>
+pub async fn ironwire_mongo::Repository<T>::find(&self, impl ironwire_mongo::Target, ironwire_mongo::Filter, ironwire_mongo::Page) -> core::result::Result<alloc::vec::Vec<T>, ironwire_mongo::MongoError>
+pub async fn ironwire_mongo::Repository<T>::find_by_id(&self, impl ironwire_mongo::Target, <T as ironwire_mongo::Entity>::Id) -> core::result::Result<core::option::Option<T>, ironwire_mongo::MongoError>
+pub async fn ironwire_mongo::Repository<T>::index(&self, &ironwire_mongo::Mongo, &[&'static str]) -> core::result::Result<(), ironwire_mongo::MongoError>
+pub async fn ironwire_mongo::Repository<T>::insert(&self, impl ironwire_mongo::Target, &T) -> core::result::Result<(), ironwire_mongo::MongoError>
+pub async fn ironwire_mongo::Repository<T>::replace(&self, impl ironwire_mongo::Target, &T) -> core::result::Result<(), ironwire_mongo::MongoError>
+pub async fn ironwire_mongo::Repository<T>::replace_if(&self, impl ironwire_mongo::Target, &T, ironwire_mongo::Filter) -> core::result::Result<bool, ironwire_mongo::MongoError>
+pub async fn ironwire_mongo::Repository<T>::save(&self, impl ironwire_mongo::Target, &T) -> core::result::Result<(), ironwire_mongo::MongoError>
+pub async fn ironwire_mongo::Repository<T>::unique_index(&self, &ironwire_mongo::Mongo, &[&'static str]) -> core::result::Result<(), ironwire_mongo::MongoError>
+impl<T> ironwire_mongo::Repository<T>
+pub const fn ironwire_mongo::Repository<T>::new() -> ironwire_mongo::Repository<T>
+impl<T> core::default::Default for ironwire_mongo::Repository<T>
+pub fn ironwire_mongo::Repository<T>::default() -> Self
+pub struct ironwire_mongo::Transaction
+impl ironwire_mongo::Transaction
+pub fn ironwire_mongo::Transaction::driver(&mut self) -> (&mongodb::db::Database, &mut mongodb::client::session::ClientSession)
+impl ironwire_mongo::Target for &mut ironwire_mongo::Transaction
+pub trait ironwire_mongo::Entity: serde_core::ser::Serialize + serde_core::de::DeserializeOwned + core::marker::Send + core::marker::Sync + 'static
+pub type ironwire_mongo::Entity::Id: core::convert::Into<bson::bson::Bson>
+pub const ironwire_mongo::Entity::COLLECTION: &'static str
+pub trait ironwire_mongo::Target: core::marker::Sized + ironwire_mongo::repository::sealed::Sealed
+impl ironwire_mongo::Target for &ironwire_mongo::Mongo
+impl ironwire_mongo::Target for &mut ironwire_mongo::Transaction

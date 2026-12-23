@@ -56,6 +56,32 @@ jobs:
         working-directory: framework
         run: cargo test --locked -p ironwire-web --features http3
 
+  # Whether framework/api/ says what is public: docs/stability.md.
+  api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The proven core, prebuilt and checked
+        run: scripts/fetch-core.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: framework
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: The public items of all crates
+        run: scripts/api.sh
+      - name: Are they what framework/api/ says?
+        run: |
+          git add --intent-to-add framework/api
+          git diff --exit-code framework/api || {
+            echo "::error::A public item changed. Run scripts/api.sh, commit framework/api/, and say it in CHANGELOG.md."
+            exit 1
+          }
+
   advisories:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

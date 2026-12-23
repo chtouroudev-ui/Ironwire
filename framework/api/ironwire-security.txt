@@ -1,0 +1,252 @@
+pub mod ironwire_security
+pub mod ironwire_security::turns
+pub struct ironwire_security::turns::Turn
+pub struct ironwire_security::turns::Turns
+impl ironwire_security::turns::Turns
+pub fn ironwire_security::turns::Turns::new(usize, usize) -> ironwire_security::turns::Turns
+pub async fn ironwire_security::turns::Turns::wait(&self, core::option::Option<ironwire_web::extract::PeerAddr>, core::time::Duration) -> core::option::Option<ironwire_security::turns::Turn>
+pub fn ironwire_security::turns::per_address(&impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>, &str, usize) -> core::io::error::Result<usize>
+#[non_exhaustive] pub enum ironwire_security::Algorithm
+pub ironwire_security::Algorithm::ES256
+pub ironwire_security::Algorithm::ES384
+pub ironwire_security::Algorithm::EdDSA
+pub ironwire_security::Algorithm::PS256
+pub ironwire_security::Algorithm::PS384
+pub ironwire_security::Algorithm::PS512
+pub ironwire_security::Algorithm::RS256
+pub ironwire_security::Algorithm::RS384
+pub ironwire_security::Algorithm::RS512
+impl core::str::traits::FromStr for ironwire_security::Algorithm
+pub type ironwire_security::Algorithm::Err = &'static str
+pub fn ironwire_security::Algorithm::from_str(&str) -> core::result::Result<ironwire_security::Algorithm, &'static str>
+pub struct ironwire_security::AccessToken(_)
+impl ironwire_security::AccessToken
+pub fn ironwire_security::AccessToken::header(&self) -> core::result::Result<http::header::value::HeaderValue, ironwire_web::error::AppError>
+pub fn ironwire_security::AccessToken::secret(&self) -> &str
+impl core::fmt::Debug for ironwire_security::AccessToken
+pub fn ironwire_security::AccessToken::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_security::Auth
+impl ironwire_security::Auth
+pub async fn ironwire_security::Auth::authenticate(&self, &http::method::Method, &http::header::map::HeaderMap, &http::extensions::Extensions) -> core::result::Result<ironwire_security::AuthUser, ironwire_web::error::AppError>
+pub fn ironwire_security::Auth::new() -> ironwire_security::Auth
+pub fn ironwire_security::Auth::require_role(&self, impl core::convert::Into<alloc::string::String>) -> ironwire_security::Require
+pub fn ironwire_security::Auth::require_scope(&self, impl core::convert::Into<alloc::string::String>) -> ironwire_security::Require
+pub fn ironwire_security::Auth::require_user(&self) -> ironwire_security::Require
+pub fn ironwire_security::Auth::with_introspection(self, ironwire_security::Introspector) -> ironwire_security::Auth
+pub fn ironwire_security::Auth::with_jwt(self, ironwire_security::JwtVerifier) -> ironwire_security::Auth
+pub fn ironwire_security::Auth::with_sessions(self, ironwire_security::Sessions) -> ironwire_security::Auth
+pub struct ironwire_security::AuthUser
+impl ironwire_security::AuthUser
+pub fn ironwire_security::AuthUser::claim<T: serde_core::de::DeserializeOwned>(&self, &str) -> core::option::Option<T>
+pub fn ironwire_security::AuthUser::has_role(&self, &str) -> bool
+pub fn ironwire_security::AuthUser::has_scope(&self, &str) -> bool
+pub fn ironwire_security::AuthUser::issuer(&self) -> &str
+pub fn ironwire_security::AuthUser::new(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, alloc::vec::Vec<alloc::string::String>) -> ironwire_security::AuthUser
+pub fn ironwire_security::AuthUser::require_role(&self, &str) -> core::result::Result<(), ironwire_web::error::AppError>
+pub fn ironwire_security::AuthUser::require_scope(&self, &str) -> core::result::Result<(), ironwire_web::error::AppError>
+pub fn ironwire_security::AuthUser::roles(&self) -> &[alloc::string::String]
+pub fn ironwire_security::AuthUser::scopes(&self) -> &[alloc::string::String]
+pub fn ironwire_security::AuthUser::subject(&self) -> &str
+pub fn ironwire_security::AuthUser::with_scopes(self, alloc::vec::Vec<alloc::string::String>) -> ironwire_security::AuthUser
+impl core::fmt::Debug for ironwire_security::AuthUser
+pub fn ironwire_security::AuthUser::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<S: core::marker::Sync> ironwire_web::extract::FromRequest<S> for ironwire_security::AuthUser where ironwire_security::Auth: ironwire_web::extract::FromRef<S>
+pub type ironwire_security::AuthUser::Rejection = ironwire_web::error::AppError
+pub async fn ironwire_security::AuthUser::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<ironwire_security::AuthUser, ironwire_web::error::AppError>
+pub struct ironwire_security::ClientCredentials(_)
+impl ironwire_security::ClientCredentials
+pub async fn ironwire_security::ClientCredentials::forget(&self)
+pub fn ironwire_security::ClientCredentials::new(ironwire_security::CredentialsConfig) -> core::io::error::Result<ironwire_security::ClientCredentials>
+pub async fn ironwire_security::ClientCredentials::token(&self) -> core::result::Result<ironwire_security::AccessToken, ironwire_web::error::AppError>
+pub struct ironwire_security::Cors
+impl ironwire_security::Cors
+pub fn ironwire_security::Cors::allow<T: core::convert::AsRef<str>>(impl core::iter::traits::collect::IntoIterator<Item = T>) -> core::io::error::Result<ironwire_security::Cors>
+pub fn ironwire_security::Cors::from_env() -> core::io::error::Result<ironwire_security::Cors>
+pub fn ironwire_security::Cors::layer(&self) -> tower_http::cors::CorsLayer
+pub struct ironwire_security::CredentialsConfig
+pub ironwire_security::CredentialsConfig::audience: core::option::Option<alloc::string::String>
+pub ironwire_security::CredentialsConfig::client_id: alloc::string::String
+pub ironwire_security::CredentialsConfig::client_secret: alloc::string::String
+pub ironwire_security::CredentialsConfig::scopes: alloc::vec::Vec<alloc::string::String>
+pub ironwire_security::CredentialsConfig::token_url: alloc::string::String
+impl ironwire_security::CredentialsConfig
+pub fn ironwire_security::CredentialsConfig::from_env() -> core::io::error::Result<ironwire_security::CredentialsConfig>
+pub fn ironwire_security::CredentialsConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_security::CredentialsConfig>
+impl core::fmt::Debug for ironwire_security::CredentialsConfig
+pub fn ironwire_security::CredentialsConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_security::Guarded<S>
+impl<S> tower_service::Service<http::request::Request<ironwire_web::body::Body>> for ironwire_security::Guarded<S> where S: tower_service::Service<ironwire_web::Request, Response = ironwire_web::Response> + core::clone::Clone + core::marker::Send + 'static, <S as tower_service::Service>::Future: core::marker::Send
+pub type ironwire_security::Guarded<S>::Error = <S as tower_service::Service<http::request::Request<ironwire_web::body::Body>>>::Error
+pub type ironwire_security::Guarded<S>::Future = core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<http::response::Response<ironwire_web::body::Body>, <S as tower_service::Service<http::request::Request<ironwire_web::body::Body>>>::Error>> + core::marker::Send)>>
+pub type ironwire_security::Guarded<S>::Response = http::response::Response<ironwire_web::body::Body>
+pub fn ironwire_security::Guarded<S>::call(&mut self, ironwire_web::Request) -> Self::Future
+pub fn ironwire_security::Guarded<S>::poll_ready(&mut self, &mut core::task::wake::Context<'_>) -> core::task::poll::Poll<core::result::Result<(), <S as tower_service::Service>::Error>>
+pub struct ironwire_security::IntrospectionConfig
+pub ironwire_security::IntrospectionConfig::audiences: alloc::vec::Vec<alloc::string::String>
+pub ironwire_security::IntrospectionConfig::client_id: alloc::string::String
+pub ironwire_security::IntrospectionConfig::client_secret: alloc::string::String
+pub ironwire_security::IntrospectionConfig::issuer: alloc::string::String
+pub ironwire_security::IntrospectionConfig::keep_for: core::time::Duration
+pub ironwire_security::IntrospectionConfig::per_address: usize
+pub ironwire_security::IntrospectionConfig::roles_claim: alloc::string::String
+pub ironwire_security::IntrospectionConfig::url: alloc::string::String
+impl ironwire_security::IntrospectionConfig
+pub fn ironwire_security::IntrospectionConfig::from_env() -> core::io::error::Result<ironwire_security::IntrospectionConfig>
+pub fn ironwire_security::IntrospectionConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_security::IntrospectionConfig>
+pub fn ironwire_security::IntrospectionConfig::new(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> ironwire_security::IntrospectionConfig
+impl core::fmt::Debug for ironwire_security::IntrospectionConfig
+pub fn ironwire_security::IntrospectionConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_security::Introspector(_)
+impl ironwire_security::Introspector
+pub fn ironwire_security::Introspector::new(ironwire_security::IntrospectionConfig) -> core::io::error::Result<ironwire_security::Introspector>
+pub struct ironwire_security::JwtConfig
+pub ironwire_security::JwtConfig::algorithms: alloc::vec::Vec<ironwire_security::Algorithm>
+pub ironwire_security::JwtConfig::audiences: alloc::vec::Vec<alloc::string::String>
+pub ironwire_security::JwtConfig::issuer: alloc::string::String
+pub ironwire_security::JwtConfig::jwks_url: alloc::string::String
+pub ironwire_security::JwtConfig::keys: ironwire_security::KeyCache
+pub ironwire_security::JwtConfig::leeway: core::time::Duration
+pub ironwire_security::JwtConfig::roles_claim: alloc::string::String
+impl ironwire_security::JwtConfig
+pub fn ironwire_security::JwtConfig::from_env() -> core::io::error::Result<ironwire_security::JwtConfig>
+pub fn ironwire_security::JwtConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_security::JwtConfig>
+pub fn ironwire_security::JwtConfig::new(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> ironwire_security::JwtConfig
+pub struct ironwire_security::JwtVerifier(_)
+impl ironwire_security::JwtVerifier
+pub fn ironwire_security::JwtVerifier::new(ironwire_security::JwtConfig) -> core::io::error::Result<ironwire_security::JwtVerifier>
+pub struct ironwire_security::KeyCache
+pub ironwire_security::KeyCache::keep_for: core::time::Duration
+pub ironwire_security::KeyCache::min_interval: core::time::Duration
+pub ironwire_security::KeyCache::refresh_after: core::time::Duration
+impl core::default::Default for ironwire_security::KeyCache
+pub fn ironwire_security::KeyCache::default() -> ironwire_security::KeyCache
+pub struct ironwire_security::MemoryStore
+impl ironwire_security::MemoryStore
+pub fn ironwire_security::MemoryStore::new(usize) -> ironwire_security::MemoryStore
+impl core::default::Default for ironwire_security::MemoryStore
+pub fn ironwire_security::MemoryStore::default() -> ironwire_security::MemoryStore
+impl ironwire_security::SessionStore for ironwire_security::MemoryStore
+pub fn ironwire_security::MemoryStore::load<'a>(&'a self, &'a str, core::option::Option<core::time::Duration>) -> ironwire_security::Stored<'a, core::option::Option<alloc::string::String>>
+pub fn ironwire_security::MemoryStore::remove<'a>(&'a self, &'a str) -> ironwire_security::Stored<'a, ()>
+pub fn ironwire_security::MemoryStore::remove_all<'a>(&'a self, &'a str) -> ironwire_security::Stored<'a, u64>
+pub fn ironwire_security::MemoryStore::replace<'a>(&'a self, &'a str, alloc::string::String) -> ironwire_security::Stored<'a, bool>
+pub fn ironwire_security::MemoryStore::save(&self, ironwire_security::NewSession) -> ironwire_security::Stored<'_, ()>
+pub fn ironwire_security::MemoryStore::use_once(&self, alloc::string::String, core::time::Duration) -> ironwire_security::Stored<'_, bool>
+pub struct ironwire_security::NewSession
+pub ironwire_security::NewSession::idle: core::option::Option<core::time::Duration>
+pub ironwire_security::NewSession::key: alloc::string::String
+pub ironwire_security::NewSession::lifetime: core::time::Duration
+pub ironwire_security::NewSession::provider_session: core::option::Option<alloc::string::String>
+pub ironwire_security::NewSession::user: alloc::string::String
+pub ironwire_security::NewSession::value: alloc::string::String
+pub struct ironwire_security::NotAKey
+impl core::error::Error for ironwire_security::NotAKey
+impl core::fmt::Display for ironwire_security::NotAKey
+pub fn ironwire_security::NotAKey::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_security::Oidc
+impl ironwire_security::Oidc
+pub async fn ironwire_security::Oidc::access_token(&self, &http::method::Method, &http::header::map::HeaderMap) -> core::result::Result<ironwire_security::AccessToken, ironwire_web::error::AppError>
+pub async fn ironwire_security::Oidc::discover(ironwire_security::OidcConfig, impl ironwire_security::SessionStore) -> core::io::error::Result<ironwire_security::Oidc>
+pub async fn ironwire_security::Oidc::discover_all(alloc::vec::Vec<ironwire_security::OidcConfig>, impl ironwire_security::SessionStore) -> core::io::error::Result<ironwire_security::Oidc>
+pub fn ironwire_security::Oidc::routes<S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static>(&self) -> ironwire_web::router::Router<S>
+pub fn ironwire_security::Oidc::sessions(&self) -> ironwire_security::Sessions
+pub struct ironwire_security::OidcConfig
+pub ironwire_security::OidcConfig::algorithms: alloc::vec::Vec<ironwire_security::Algorithm>
+pub ironwire_security::OidcConfig::client_id: alloc::string::String
+pub ironwire_security::OidcConfig::client_secret: core::option::Option<alloc::string::String>
+pub ironwire_security::OidcConfig::issuer: alloc::string::String
+pub ironwire_security::OidcConfig::keep_tokens: bool
+pub ironwire_security::OidcConfig::keys: ironwire_security::KeyCache
+pub ironwire_security::OidcConfig::logout_url: core::option::Option<alloc::string::String>
+pub ironwire_security::OidcConfig::name: alloc::string::String
+pub ironwire_security::OidcConfig::redirect_url: alloc::string::String
+pub ironwire_security::OidcConfig::roles_claim: alloc::string::String
+pub ironwire_security::OidcConfig::scopes: alloc::vec::Vec<alloc::string::String>
+pub ironwire_security::OidcConfig::session_idle: core::option::Option<core::time::Duration>
+pub ironwire_security::OidcConfig::session_keys: alloc::vec::Vec<ironwire_security::SessionKey>
+pub ironwire_security::OidcConfig::session_lifetime: core::time::Duration
+pub ironwire_security::OidcConfig::sign_ins_per_address: usize
+impl ironwire_security::OidcConfig
+pub fn ironwire_security::OidcConfig::from_env() -> core::io::error::Result<ironwire_security::OidcConfig>
+pub fn ironwire_security::OidcConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_security::OidcConfig>
+pub fn ironwire_security::OidcConfig::new(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, core::option::Option<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> ironwire_security::OidcConfig
+pub fn ironwire_security::OidcConfig::several_from_env() -> core::io::error::Result<alloc::vec::Vec<ironwire_security::OidcConfig>>
+pub fn ironwire_security::OidcConfig::several_from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<alloc::vec::Vec<ironwire_security::OidcConfig>>
+impl core::fmt::Debug for ironwire_security::OidcConfig
+pub fn ironwire_security::OidcConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_security::PostgresStore
+impl ironwire_security::PostgresStore
+pub fn ironwire_security::PostgresStore::new(ironwire_data::database::Database) -> ironwire_security::PostgresStore
+impl ironwire_security::SessionStore for ironwire_security::PostgresStore
+pub fn ironwire_security::PostgresStore::load<'a>(&'a self, &'a str, core::option::Option<core::time::Duration>) -> ironwire_security::Stored<'a, core::option::Option<alloc::string::String>>
+pub fn ironwire_security::PostgresStore::remove<'a>(&'a self, &'a str) -> ironwire_security::Stored<'a, ()>
+pub fn ironwire_security::PostgresStore::remove_all<'a>(&'a self, &'a str) -> ironwire_security::Stored<'a, u64>
+pub fn ironwire_security::PostgresStore::replace<'a>(&'a self, &'a str, alloc::string::String) -> ironwire_security::Stored<'a, bool>
+pub fn ironwire_security::PostgresStore::save(&self, ironwire_security::NewSession) -> ironwire_security::Stored<'_, ()>
+pub fn ironwire_security::PostgresStore::use_once(&self, alloc::string::String, core::time::Duration) -> ironwire_security::Stored<'_, bool>
+pub struct ironwire_security::RedisStore(_)
+impl ironwire_security::RedisStore
+pub async fn ironwire_security::RedisStore::new(ironwire_redis::connection::Redis) -> core::result::Result<ironwire_security::RedisStore, ironwire_web::error::BoxError>
+impl ironwire_security::SessionStore for ironwire_security::RedisStore
+pub fn ironwire_security::RedisStore::load<'a>(&'a self, &'a str, core::option::Option<core::time::Duration>) -> ironwire_security::Stored<'a, core::option::Option<alloc::string::String>>
+pub fn ironwire_security::RedisStore::remove<'a>(&'a self, &'a str) -> ironwire_security::Stored<'a, ()>
+pub fn ironwire_security::RedisStore::remove_all<'a>(&'a self, &'a str) -> ironwire_security::Stored<'a, u64>
+pub fn ironwire_security::RedisStore::replace<'a>(&'a self, &'a str, alloc::string::String) -> ironwire_security::Stored<'a, bool>
+pub fn ironwire_security::RedisStore::save(&self, ironwire_security::NewSession) -> ironwire_security::Stored<'_, ()>
+pub fn ironwire_security::RedisStore::use_once(&self, alloc::string::String, core::time::Duration) -> ironwire_security::Stored<'_, bool>
+pub struct ironwire_security::Require
+impl<S> tower_layer::Layer<S> for ironwire_security::Require
+pub type ironwire_security::Require::Service = ironwire_security::Guarded<S>
+pub fn ironwire_security::Require::layer(&self, S) -> ironwire_security::Guarded<S>
+pub struct ironwire_security::SessionConfig
+pub ironwire_security::SessionConfig::idle: core::option::Option<core::time::Duration>
+pub ironwire_security::SessionConfig::lifetime: core::time::Duration
+pub ironwire_security::SessionConfig::url: alloc::string::String
+impl ironwire_security::SessionConfig
+pub fn ironwire_security::SessionConfig::from_env() -> core::io::error::Result<ironwire_security::SessionConfig>
+pub fn ironwire_security::SessionConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_security::SessionConfig>
+pub fn ironwire_security::SessionConfig::new(impl core::convert::Into<alloc::string::String>) -> ironwire_security::SessionConfig
+pub struct ironwire_security::SessionKey(_)
+impl ironwire_security::SessionKey
+pub fn ironwire_security::SessionKey::random() -> ironwire_security::SessionKey
+impl core::fmt::Debug for ironwire_security::SessionKey
+pub fn ironwire_security::SessionKey::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::str::traits::FromStr for ironwire_security::SessionKey
+pub type ironwire_security::SessionKey::Err = ironwire_security::NotAKey
+pub fn ironwire_security::SessionKey::from_str(&str) -> core::result::Result<ironwire_security::SessionKey, ironwire_security::NotAKey>
+pub struct ironwire_security::Sessions(_)
+impl ironwire_security::Sessions
+pub async fn ironwire_security::Sessions::begin(&self, &http::method::Method, &http::header::map::HeaderMap, ironwire_security::AuthUser) -> core::result::Result<http::header::value::HeaderValue, ironwire_web::error::AppError>
+pub async fn ironwire_security::Sessions::end_all(&self, &str, &str) -> core::result::Result<u64, ironwire_web::error::AppError>
+pub async fn ironwire_security::Sessions::finish(&self, &http::method::Method, &http::header::map::HeaderMap) -> core::result::Result<http::header::value::HeaderValue, ironwire_web::error::AppError>
+pub fn ironwire_security::Sessions::new(impl ironwire_security::SessionStore, &ironwire_security::SessionConfig) -> core::io::error::Result<ironwire_security::Sessions>
+pub trait ironwire_security::SessionStore: core::marker::Send + core::marker::Sync + 'static
+pub fn ironwire_security::SessionStore::load<'a>(&'a self, &'a str, core::option::Option<core::time::Duration>) -> ironwire_security::Stored<'a, core::option::Option<alloc::string::String>>
+pub fn ironwire_security::SessionStore::remove<'a>(&'a self, &'a str) -> ironwire_security::Stored<'a, ()>
+pub fn ironwire_security::SessionStore::remove_all<'a>(&'a self, &'a str) -> ironwire_security::Stored<'a, u64>
+pub fn ironwire_security::SessionStore::replace<'a>(&'a self, &'a str, alloc::string::String) -> ironwire_security::Stored<'a, bool>
+pub fn ironwire_security::SessionStore::save(&self, ironwire_security::NewSession) -> ironwire_security::Stored<'_, ()>
+pub fn ironwire_security::SessionStore::use_once(&self, alloc::string::String, core::time::Duration) -> ironwire_security::Stored<'_, bool>
+impl ironwire_security::SessionStore for ironwire_security::MemoryStore
+pub fn ironwire_security::MemoryStore::load<'a>(&'a self, &'a str, core::option::Option<core::time::Duration>) -> ironwire_security::Stored<'a, core::option::Option<alloc::string::String>>
+pub fn ironwire_security::MemoryStore::remove<'a>(&'a self, &'a str) -> ironwire_security::Stored<'a, ()>
+pub fn ironwire_security::MemoryStore::remove_all<'a>(&'a self, &'a str) -> ironwire_security::Stored<'a, u64>
+pub fn ironwire_security::MemoryStore::replace<'a>(&'a self, &'a str, alloc::string::String) -> ironwire_security::Stored<'a, bool>
+pub fn ironwire_security::MemoryStore::save(&self, ironwire_security::NewSession) -> ironwire_security::Stored<'_, ()>
+pub fn ironwire_security::MemoryStore::use_once(&self, alloc::string::String, core::time::Duration) -> ironwire_security::Stored<'_, bool>
+impl ironwire_security::SessionStore for ironwire_security::PostgresStore
+pub fn ironwire_security::PostgresStore::load<'a>(&'a self, &'a str, core::option::Option<core::time::Duration>) -> ironwire_security::Stored<'a, core::option::Option<alloc::string::String>>
+pub fn ironwire_security::PostgresStore::remove<'a>(&'a self, &'a str) -> ironwire_security::Stored<'a, ()>
+pub fn ironwire_security::PostgresStore::remove_all<'a>(&'a self, &'a str) -> ironwire_security::Stored<'a, u64>
+pub fn ironwire_security::PostgresStore::replace<'a>(&'a self, &'a str, alloc::string::String) -> ironwire_security::Stored<'a, bool>
+pub fn ironwire_security::PostgresStore::save(&self, ironwire_security::NewSession) -> ironwire_security::Stored<'_, ()>
+pub fn ironwire_security::PostgresStore::use_once(&self, alloc::string::String, core::time::Duration) -> ironwire_security::Stored<'_, bool>
+impl ironwire_security::SessionStore for ironwire_security::RedisStore
+pub fn ironwire_security::RedisStore::load<'a>(&'a self, &'a str, core::option::Option<core::time::Duration>) -> ironwire_security::Stored<'a, core::option::Option<alloc::string::String>>
+pub fn ironwire_security::RedisStore::remove<'a>(&'a self, &'a str) -> ironwire_security::Stored<'a, ()>
+pub fn ironwire_security::RedisStore::remove_all<'a>(&'a self, &'a str) -> ironwire_security::Stored<'a, u64>
+pub fn ironwire_security::RedisStore::replace<'a>(&'a self, &'a str, alloc::string::String) -> ironwire_security::Stored<'a, bool>
+pub fn ironwire_security::RedisStore::save(&self, ironwire_security::NewSession) -> ironwire_security::Stored<'_, ()>
+pub fn ironwire_security::RedisStore::use_once(&self, alloc::string::String, core::time::Duration) -> ironwire_security::Stored<'_, bool>
+pub fn ironwire_security::session_migrations() -> alloc::vec::Vec<alloc::boxed::Box<dyn sea_orm_migration::MigrationTrait>>
+pub type ironwire_security::Stored<'a, T> = core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<T, ironwire_web::error::BoxError>> + core::marker::Send + 'a)>>

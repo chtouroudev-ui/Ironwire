@@ -21,6 +21,7 @@ pub fn init_logging() {
 }
 
 /// What `init_logging` sets up, for a program that adds other layers.
+#[doc(hidden)]
 pub fn log_layer<S>() -> Box<dyn Layer<S> + Send + Sync>
 where
     S: Subscriber + for<'a> LookupSpan<'a>,

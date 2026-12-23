@@ -1,0 +1,28 @@
+pub mod ironwire_graphql
+pub use ironwire_graphql::async_graphql
+pub struct ironwire_graphql::Answer
+impl ironwire_web::response::IntoResponse for ironwire_graphql::Answer
+pub fn ironwire_graphql::Answer::into_response(self) -> ironwire_web::Response
+pub struct ironwire_graphql::Graph<Q, M>
+impl<Q: async_graphql::base::ObjectType + 'static, M: async_graphql::base::ObjectType + 'static> ironwire_graphql::Graph<Q, M>
+pub fn ironwire_graphql::Graph<Q, M>::new(Q, M) -> ironwire_graphql::GraphBuilder<Q, M>
+pub async fn ironwire_graphql::Graph<Q, M>::run(&self, ironwire_graphql::GraphRequest) -> ironwire_graphql::Answer
+pub fn ironwire_graphql::Graph<Q, M>::sdl(&self) -> alloc::string::String
+impl<Q, M> core::clone::Clone for ironwire_graphql::Graph<Q, M>
+pub fn ironwire_graphql::Graph<Q, M>::clone(&self) -> Self
+pub struct ironwire_graphql::GraphBuilder<Q, M>
+impl<Q: async_graphql::base::ObjectType + 'static, M: async_graphql::base::ObjectType + 'static> ironwire_graphql::GraphBuilder<Q, M>
+pub fn ironwire_graphql::GraphBuilder<Q, M>::data<T: core::any::Any + core::marker::Send + core::marker::Sync>(self, T) -> Self
+pub fn ironwire_graphql::GraphBuilder<Q, M>::finish(self) -> ironwire_graphql::Graph<Q, M>
+pub fn ironwire_graphql::GraphBuilder<Q, M>::max_cost(self, usize) -> Self
+pub fn ironwire_graphql::GraphBuilder<Q, M>::max_depth(self, usize) -> Self
+pub fn ironwire_graphql::GraphBuilder<Q, M>::max_length(self, usize) -> Self
+pub fn ironwire_graphql::GraphBuilder<Q, M>::public_schema(self) -> Self
+pub fn ironwire_graphql::GraphBuilder<Q, M>::time_limit(self, core::time::Duration) -> Self
+pub struct ironwire_graphql::GraphRequest
+impl ironwire_graphql::GraphRequest
+pub fn ironwire_graphql::GraphRequest::data<T: core::any::Any + core::marker::Send + core::marker::Sync>(self, T) -> ironwire_graphql::GraphRequest
+pub fn ironwire_graphql::GraphRequest::query(&self) -> &str
+impl<S: core::marker::Sync> ironwire_web::extract::FromRequest<S> for ironwire_graphql::GraphRequest
+pub type ironwire_graphql::GraphRequest::Rejection = ironwire_web::error::AppError
+pub async fn ironwire_graphql::GraphRequest::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<ironwire_graphql::GraphRequest, ironwire_web::error::AppError>

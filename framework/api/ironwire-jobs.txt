@@ -1,0 +1,38 @@
+pub mod ironwire_jobs
+pub use ironwire_jobs::Timestamp
+pub enum ironwire_jobs::Missed
+pub ironwire_jobs::Missed::RunOnce
+pub ironwire_jobs::Missed::Skip
+pub struct ironwire_jobs::Background
+impl ironwire_jobs::Background
+pub async fn ironwire_jobs::Background::stop(self)
+pub struct ironwire_jobs::Job
+impl ironwire_jobs::Job
+pub fn ironwire_jobs::Job::limit(self, core::time::Duration) -> ironwire_jobs::Job
+pub fn ironwire_jobs::Job::missed(self, ironwire_jobs::Missed) -> ironwire_jobs::Job
+pub fn ironwire_jobs::Job::new<F>(&str, ironwire_jobs::Schedule, impl core::ops::function::Fn(ironwire_jobs::Run) -> F + core::marker::Send + core::marker::Sync + 'static) -> ironwire_jobs::Job where F: core::future::future::Future<Output = core::result::Result<(), ironwire_web::error::AppError>> + core::marker::Send + 'static
+pub struct ironwire_jobs::JobTables
+impl sea_orm_migration::MigrationName for ironwire_jobs::JobTables
+pub fn ironwire_jobs::JobTables::name(&self) -> &str
+impl sea_orm_migration::MigrationTrait for ironwire_jobs::JobTables
+pub fn ironwire_jobs::JobTables::down<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 sea_orm_migration::manager::SchemaManager<'_>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), sea_orm::error::DbErr>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn ironwire_jobs::JobTables::up<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 sea_orm_migration::manager::SchemaManager<'_>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), sea_orm::error::DbErr>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub struct ironwire_jobs::Jobs
+impl ironwire_jobs::Jobs
+pub fn ironwire_jobs::Jobs::add(self, ironwire_jobs::Job) -> ironwire_jobs::Jobs
+pub fn ironwire_jobs::Jobs::new(ironwire_data::database::Database) -> ironwire_jobs::Jobs
+pub fn ironwire_jobs::Jobs::start(self) -> ironwire_jobs::Background
+pub fn ironwire_jobs::Jobs::stop_timeout(self, core::time::Duration) -> ironwire_jobs::Jobs
+pub struct ironwire_jobs::NotASchedule(_)
+impl core::error::Error for ironwire_jobs::NotASchedule
+impl core::fmt::Display for ironwire_jobs::NotASchedule
+pub fn ironwire_jobs::NotASchedule::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_jobs::Run
+impl ironwire_jobs::Run
+pub fn ironwire_jobs::Run::attempt(&self) -> i32
+pub fn ironwire_jobs::Run::due(&self) -> jiff::timestamp::Timestamp
+pub async fn ironwire_jobs::Run::finish_in(&self, &sea_orm::database::transaction::DatabaseTransaction) -> core::result::Result<(), ironwire_web::error::AppError>
+pub struct ironwire_jobs::Schedule(_)
+impl ironwire_jobs::Schedule
+pub fn ironwire_jobs::Schedule::cron(&str, &str) -> core::result::Result<ironwire_jobs::Schedule, ironwire_jobs::NotASchedule>
+pub fn ironwire_jobs::Schedule::every(core::time::Duration) -> ironwire_jobs::Schedule

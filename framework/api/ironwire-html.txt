@@ -1,0 +1,13 @@
+pub mod ironwire_html
+pub use ironwire_html::Template
+pub use ironwire_html::Template
+pub use ironwire_html::askama
+pub struct ironwire_html::Page<T>(pub T)
+impl<T: askama::Template> ironwire_web::response::IntoResponse for ironwire_html::Page<T>
+pub fn ironwire_html::Page<T>::into_response(self) -> ironwire_web::Response
+pub struct ironwire_html::SeeOther(_)
+impl ironwire_html::SeeOther
+pub fn ironwire_html::SeeOther::to(&str) -> core::result::Result<ironwire_html::SeeOther, ironwire_web::error::AppError>
+impl ironwire_web::response::IntoResponse for ironwire_html::SeeOther
+pub fn ironwire_html::SeeOther::into_response(self) -> ironwire_web::Response
+pub const ironwire_html::POLICY: &str
