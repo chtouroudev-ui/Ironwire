@@ -54,5 +54,5 @@ pub use postgres::{PostgresStore, session_migrations};
 #[cfg(feature = "redis")]
 pub use redis::RedisStore;
 pub use seal::{NotAKey, SessionKey};
-pub use session::{MemoryStore, NewSession, SessionStore, Sessions, Stored};
+pub use session::{MemoryStore, NewSession, SessionConfig, SessionStore, Sessions, Stored};
 pub use user::{Auth, AuthUser, Guarded, Require};

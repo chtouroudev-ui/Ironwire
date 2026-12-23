@@ -508,7 +508,7 @@ impl Oidc {
             session_keys.push(SessionKey::random());
         }
         let url = check_url(&first.redirect_url).map_err(named("the redirect URL"))?;
-        let sessions = Sessions::new(store, &session_keys, first.session_lifetime, first.session_idle, &url)?;
+        let sessions = Sessions::with_keys(store, &session_keys, first.session_lifetime, first.session_idle, &url)?;
         let mut providers = Vec::new();
         for config in configs {
             let name = config.name.clone();
