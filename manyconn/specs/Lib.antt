@@ -1,0 +1,3 @@
+-- The specs of manyconn.
+
+pub mod Allows

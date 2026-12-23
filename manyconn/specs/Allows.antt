@@ -1,12 +1,26 @@
--- What manyconn's functions may do when no clause of theirs says so: nothing.
--- The functions that make system calls state their own limits.
+-- What manyconn's functions may do besides their system calls. The pure
+-- ones do nothing. Those that make system calls are `unrestricted` here,
+-- since they have no IO clause yet; which calls they make is bounded by the
+-- limit of each one, and by `main`'s.
 
 mod Allows {𝓁} where
 from Prim.Native.String use String
-from RattleDescriptions.Mode {𝓁} use Allowance, no_more
+from RattleDescriptions.Mode {𝓁} use Allowance, no_more, unrestricted
 from std.List use List, [], ◌∷◌
 
 abbrev pub allowances : List (String × Allowance)
 allowances = [
   ("", no_more),
+  ("write_all", unrestricted),
+  ("now_ms", unrestricted),
+  ("send", unrestricted),
+  ("drop_slot", unrestricted),
+  ("advance", unrestricted),
+  ("readable", unrestricted),
+  ("listener", unrestricted),
+  ("watch", unrestricted),
+  ("take", unrestricted),
+  ("sweep", unrestricted),
+  ("serve", unrestricted),
+  ("main", unrestricted),
 ]

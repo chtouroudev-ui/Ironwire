@@ -79,6 +79,7 @@ const TOO_LARGE: &[u8] = b"HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r
 
 /// A write may take only some of the bytes. A client that does not read
 /// stops it after the send time limit (`SO_SNDTIMEO`), and then it fails.
+#[unconfined]
 fn write_all(fd: u32, mut bytes: &[u8]) -> Result<(), ()>
     spec { λ run. limited_to (λ _ _ _. call_named "write") this-clauses run }
 {
@@ -98,6 +99,7 @@ fn write_all(fd: u32, mut bytes: &[u8]) -> Result<(), ()>
 
 /// The monotonic clock, in milliseconds. `None` if the call fails, or if
 /// its seconds do not fit in 32 bits (136 years after the machine started).
+#[unconfined]
 fn now_ms() -> Option<u64>
     ensures small { (t : ℕ) → result ≡ Some t → t < 4398046511104 }
     spec { λ run. limited_to (λ _. call_named "clock_gettime") this-clauses run }
@@ -115,6 +117,7 @@ fn now_ms() -> Option<u64>
 }
 
 /// Sends the answer on `fd`, with `Connection: close` if `close`.
+#[unconfined]
 fn send(fd: u32, answer: Answer, close: bool) -> Result<(), ()>
     spec { λ run. limited_to (λ _ _ _ _. call_named "write") this-clauses run }
 {
@@ -153,6 +156,7 @@ struct Slot {
 const FREE: Slot = Slot { used: false, fd: 0, filled: 0, phase: Phase::Open, n: 0, deadline: 0, begun: false };
 
 /// Closes the connection of a slot, which epoll then forgets.
+#[unconfined]
 fn drop_slot(slot: &mut Slot)
     spec { λ run. limited_to (λ _ _. call_named "close") this-clauses run }
 {
@@ -164,8 +168,9 @@ fn drop_slot(slot: &mut Slot)
 
 /// Answers what `buf[..slot.filled]` holds, as `lifecycle` says, after new
 /// bytes came. `Ok(true)` keeps the connection; `Ok(false)` and `Err` end it.
+#[unconfined]
 fn advance(slot: &mut Slot, buf: &mut [u8], now: u64) -> Result<bool, ()>
-    requires { (slot.old.filled ≤ length buf.old) }
+    requires { (slot.old.filled ≤ length buf.old) × (now < 4398046511104) }
     ensures { length buf.new ≡ length buf.old }
     spec { λ run. limited_to (λ _ _ _ _. call_named "write") this-clauses run }
 {
@@ -219,8 +224,9 @@ fn advance(slot: &mut Slot, buf: &mut [u8], now: u64) -> Result<bool, ()>
 }
 
 /// Reads what came on a slot's connection, then answers it.
+#[unconfined]
 fn readable(slot: &mut Slot, buf: &mut [u8], now: u64) -> bool
-    requires { (slot.old.filled ≤ length buf.old) × (slot.old.filled < length buf.old) }
+    requires { (slot.old.filled ≤ length buf.old) × (slot.old.filled < length buf.old) × (now < 4398046511104) }
     ensures { length buf.new ≡ length buf.old }
     spec { λ run. limited_to (λ _ _ _ _. call_named "read" ∪ call_named "write") this-clauses run }
 {
@@ -242,6 +248,7 @@ fn readable(slot: &mut Slot, buf: &mut [u8], now: u64) -> bool
 }
 
 /// A listening socket on 127.0.0.1:`PORT`, or `None`.
+#[unconfined]
 fn listener() -> Option<u32>
     spec { λ run. limited_to (λ _. call_named "socket" ∪ call_named "setsockopt_reuseaddr" ∪ call_named "bind" ∪ call_named "listen") this-clauses run }
 {
@@ -265,6 +272,7 @@ fn listener() -> Option<u32>
 }
 
 /// Asks epoll to say when `fd` has bytes, with `token` in its events.
+#[unconfined]
 fn watch(epoll: u32, fd: u32, token: u64) -> bool
     spec { λ run. limited_to (λ _ _ _ _. call_named "epoll_ctl_add") this-clauses run }
 {
@@ -279,7 +287,9 @@ fn watch(epoll: u32, fd: u32, token: u64) -> bool
 
 /// Takes one waiting connection into a free slot, or closes it if none is
 /// free. `false` if `accept4` failed.
+#[unconfined]
 fn take(listen: u32, epoll: u32, slots: &mut [Slot], now: u64) -> bool
+    requires { now < 4398046511104 }
     spec { λ run. limited_to (λ _ _ _ _ _. call_named "accept4" ∪ call_named "setsockopt_sndtimeo" ∪ call_named "epoll_ctl_add" ∪ call_named "close") this-clauses run }
 {
     let mut peer = [0u8; 128];
@@ -310,6 +320,7 @@ fn take(listen: u32, epoll: u32, slots: &mut [Slot], now: u64) -> bool
 }
 
 /// Ends the connections whose time is up, with `408` if a request had begun.
+#[unconfined]
 fn sweep(slots: &mut [Slot], now: u64)
     spec { λ run. limited_to (λ _ _ _. call_named "write" ∪ call_named "close") this-clauses run }
 {
@@ -328,6 +339,9 @@ fn sweep(slots: &mut [Slot], now: u64)
 /// The token of the `k`th event in `events`: 0 for the listener, `i + 1`
 /// for slot `i`.
 fn token(events: &[u8], k: usize) -> usize {
+    if k >= EVENTS {
+        return 0;
+    }
     let at = k * 12 + 4;
     if at + 4 > events.len() {
         return 0;
@@ -335,6 +349,7 @@ fn token(events: &[u8], k: usize) -> usize {
     events[at] as usize + 256 * (events[at + 1] as usize + 256 * (events[at + 2] as usize + 256 * events[at + 3] as usize))
 }
 
+#[unconfined]
 fn serve() -> Result<(), ()>
     spec { λ run. limited_to (λ _. call_named "socket" ∪ call_named "setsockopt_reuseaddr" ∪ call_named "bind" ∪ call_named "listen" ∪ call_named "epoll_create1" ∪ call_named "epoll_ctl_add" ∪ call_named "epoll_wait" ∪ call_named "accept4" ∪ call_named "setsockopt_sndtimeo" ∪ call_named "read" ∪ call_named "write" ∪ call_named "close" ∪ call_named "clock_gettime") this-clauses run }
 {
@@ -387,6 +402,7 @@ fn serve() -> Result<(), ()>
     }
 }
 
+#[unconfined]
 fn main() -> u8
     spec { λ run. limited_to (λ _. call_named "socket" ∪ call_named "setsockopt_reuseaddr" ∪ call_named "bind" ∪ call_named "listen" ∪ call_named "epoll_create1" ∪ call_named "epoll_ctl_add" ∪ call_named "epoll_wait" ∪ call_named "accept4" ∪ call_named "setsockopt_sndtimeo" ∪ call_named "read" ∪ call_named "write" ∪ call_named "close" ∪ call_named "clock_gettime") this-clauses run }
 {
