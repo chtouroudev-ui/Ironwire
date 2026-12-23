@@ -1,0 +1,129 @@
+-- One more call keeps every call allowed, and every accepted descriptor
+-- accepted; an `accept4` makes its descriptor accepted; a table stays open.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from native.List use get_elem?, replicate, set
+from Rattle.manyconn.specs use Allowed, Keeps, Open, accepted, gave, gave_of, good, ok, ok_of
+from Rattle.std.specs.System.Io use Exchange
+from Rattle.std.specs.System.Linux use Appends
+from RattleDenotation.Platform use SystemRequest
+from RattleGenerated.Prelude use Some
+from RattleGuarantees.Calls use is_named
+from RattleIntegers.Integer use pos
+from RattleLanguage.Options use any
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+or_more : (a b c : Bool) → a || b ≡ true → (b ≡ true → c ≡ true) → a || c ≡ true
+or_more true _ _ _ _ = refl
+or_more false _ _ h f = f h
+
+or_last : (a b : Bool) → b ≡ true → a || b ≡ true
+or_last true _ _ = refl
+or_last false _ h = h
+
+and_more : (a b c : Bool) → a && b ≡ true → (b ≡ true → c ≡ true) → a && c ≡ true
+and_more true _ _ h f = f h
+and_more false _ _ h _ = absurd (grind_qf h)
+
+and_last : (a : Bool) → a ≡ true → a && true ≡ true
+and_last true _ = refl
+and_last false h = h
+
+nothing_after : (a : List Exchange) → a ++ [] ≡ a
+nothing_after [] = refl
+nothing_after (x ∷ rest) = ap (x ∷◌) (nothing_after rest)
+
+assoc : (a b c : List Exchange) → (a ++ b) ++ c ≡ a ++ (b ++ c)
+assoc [] _ _ = refl
+assoc (x ∷ rest) b c = ap (x ∷◌) (assoc rest b c)
+
+pub any_more : (p : Exchange → Bool) (xs : List Exchange) (c : Exchange)
+    → any p xs ≡ true → any p (xs ++ [ c ]) ≡ true
+any_more _ [] _ h = absurd (grind_qf h)
+any_more p (x ∷ rest) c h = or_more (p x) (any p rest) (any p (rest ++ [ c ])) h (any_more p rest c)
+
+pub any_last : (p : Exchange → Bool) (xs : List Exchange) (c : Exchange)
+    → p c ≡ true → any p (xs ++ [ c ]) ≡ true
+any_last p [] c h = ap (◌|| false) h
+any_last p (x ∷ rest) c h = or_last (p x) (any p (rest ++ [ c ])) (any_last p rest c h)
+
+good_more : (seen calls : List Exchange) (c : Exchange)
+    → good seen calls ≡ true → ok (seen ++ calls) c ≡ true → good seen (calls ++ [ c ]) ≡ true
+good_more seen [] c _ h = and_last (ok seen c) (ap (λ l. ok l c) (sym (nothing_after seen)) ∙ h)
+good_more seen (x ∷ rest) c g h =
+    and_more (ok seen x) (good (seen ++ [ x ]) rest) (good (seen ++ [ x ]) (rest ++ [ c ])) g
+      λ g2. good_more (seen ++ [ x ]) rest c g2 (ap (λ l. ok l c) (assoc seen [ x ] rest) ∙ h)
+
+-- One more call, which is allowed after the calls before it.
+pub step : (io after : List Exchange) (asked : SystemRequest)
+    → Allowed io → ok_of io asked ≡ true → Appends asked io after → Allowed after
+step io after asked allowed fits it =
+    ap (good []) (sym it.is_next) ∙ good_more [] io it.call allowed (ap (ok_of io) it.is_call.0 ∙ fits)
+
+pub keeps : (io after : List Exchange) (asked : SystemRequest) → Appends asked io after → Keeps io after
+keeps io after asked it fd before = ap (λ l. accepted l fd) (sym it.is_next) ∙ any_more (gave fd) io it.call before
+
+pub stepped : (io after : List Exchange) (asked : SystemRequest)
+    → Allowed io → ok_of io asked ≡ true → Appends asked io after → Allowed after × Keeps io after
+stepped io after asked allowed fits it = (step io after asked allowed fits it, keeps io after asked it)
+
+pub keeps_refl : (io : List Exchange) → Keeps io io
+keeps_refl _ _ h = h
+
+pub keeps_trans : (a b c : List Exchange) → Keeps a b → Keeps b c → Keeps a c
+keeps_trans _ _ _ first second fd h = second fd (first fd h)
+
+-- An `accept4` that gave `fd`.
+pub accepts : (io after : List Exchange) (asked : SystemRequest) (fd : ℕ)
+    → is_named "accept4" asked.name ≡ true → (it : Appends asked io after) → it.call.result ≡ pos fd
+    → accepted after fd ≡ true
+accepts io after asked fd named it result =
+    ap (λ l. accepted l fd) (sym it.is_next)
+    ∙ any_last (gave fd) io it.call
+        (ap (λ r. gave_of fd r it.call.result) it.is_call.0
+         ∙ ap (gave_of fd asked) result
+         ∙ grind_qf only named)
+
+pub open_keeps : {A : Type 0} (a b : List Exchange) (slots : List A) (used : A → Bool) (fd : A → ℕ)
+    → Open used fd a slots → Keeps a b → Open used fd b slots
+open_keeps _ _ _ _ fd table kept i s found u = kept (fd s) (table i s found u)
+
+open_set_at : {A : Type 0} (calls : List Exchange) (slots : List A) (i : ℕ) (x : A) (used : A → Bool) (fd : A → ℕ)
+    → Open used fd calls slots → (used x ≡ true → accepted calls (fd x) ≡ true)
+    → Open used fd calls (set slots i x)
+open_set_at _ [] _ _ _ _ _ _ _ _ found _ = absurd (grind_qf found)
+open_set_at calls (_ ∷ _) zero x used fd _ h zero s found u =
+    let same : x ≡ s = grind_qf only found in
+    subst (λ t. used t ≡ true → accepted calls (fd t) ≡ true) same h u
+open_set_at _ (_ ∷ _) zero _ _ _ table _ (suc j) s found u = table (suc j) s found u
+open_set_at _ (_ ∷ _) (suc _) _ _ _ table _ zero s found u = table zero s found u
+open_set_at calls (_ ∷ rest) (suc i) x used fd table h (suc j) s found u =
+    open_set_at calls rest i x used fd (λ k. table (suc k)) h j s found u
+
+pub open_set : {A : Type 0} (calls : List Exchange) (slots : List A) (i : ℕ) (x : A) (used : A → Bool) (fd : A → ℕ)
+    → Open used fd calls slots → (used x ≡ true → accepted calls (fd x) ≡ true)
+    → Open used fd calls (set slots i x)
+open_set = open_set_at
+
+open_free_at : {A : Type 0} (calls : List Exchange) (n : ℕ) (x : A) (used : A → Bool) (fd : A → ℕ)
+    → used x ≡ false → Open used fd calls (replicate n x)
+unfolding replicate
+open_free_at _ zero _ _ _ _ _ _ found _ = absurd (grind_qf found)
+open_free_at _ (suc _) x used _ h zero s found u =
+    let same : x ≡ s = grind_qf only found in
+    absurd (grind_qf only (h, u, ap used same))
+open_free_at calls (suc n) x used fd h (suc i) s found u = open_free_at calls n x used fd h i s found u
+
+-- A table of free slots is open.
+pub open_free : {A : Type 0} (calls : List Exchange) (n : ℕ) (x : A) (used : A → Bool) (fd : A → ℕ)
+    → used x ≡ false → Open used fd calls (replicate n x)
+open_free = open_free_at
+
+-- The same claim, of the same calls and table named otherwise.
+pub done : {A : Type 0} (start e e2 : List Exchange) (s s2 : List A) (used : A → Bool) (fd : A → ℕ)
+    → e2 ≡ e → s2 ≡ s → Allowed e × Keeps start e × Open used fd e s → Allowed e2 × Keeps start e2 × Open used fd e2 s2
+done start e e2 s s2 used fd pe ps x =
+    subst (λ z. Allowed z × Keeps start z × Open used fd z s2) (sym pe)
+      (subst (λ t. Allowed e × Keeps start e × Open used fd e t) (sym ps) x)

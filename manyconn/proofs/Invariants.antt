@@ -1,12 +1,45 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.manyconn.crate.given use shift-given
+from Rattle.manyconn.crate.given use shift-given, write_all-given, advance-given, take-given, sweep-given, serve-given
+from Rattle.manyconn.specs use Allowed, Keeps, Open, accepted
 from RattleGenerated.Prelude use length, ℕ, ◌+◌, ◌≡◌, ◌≤◌
+from std.Bool use true
 
 -- The bytes before `from + k` have been moved; the buffer keeps its length.
 abbrev pub shift {𝓁} : shift-given {𝓁, _}
 shift = record {
   loop-from = λ now.
     (now.from + now.k ≤ now.to) × (now.to ≤ length now.buf.old) × (length now.buf.old ≡ length now.args.buf.old);
+}
+
+-- Every call so far is allowed, the descriptor is still accepted, and so is
+-- every descriptor accepted before the call.
+abbrev pub write_all {𝓁} : write_all-given {𝓁, _}
+write_all = record {
+  loop-bytes = λ now. Allowed now.io.now × (accepted now.io.now now.args.fd ≡ true) × Keeps now.io.old now.io.now;
+}
+
+abbrev pub advance {𝓁} : advance-given {𝓁, _}
+advance = record {
+  loop-slot = λ now.
+    Allowed now.io.now × (accepted now.io.now now.args.slot.old.fd ≡ true) × Keeps now.io.old now.io.now;
+}
+
+abbrev pub take {𝓁} : take-given {𝓁, _}
+take = record {
+  loop-i = λ now.
+    Allowed now.io.now × Keeps now.io.old now.io.now × (accepted now.io.now now.fd ≡ true)
+    × Open (λ s. s.used) (λ s. s.fd) now.io.now now.args.slots.old;
+}
+
+abbrev pub sweep {𝓁} : sweep-given {𝓁, _}
+sweep = record {
+  loop-i = λ now. Allowed now.io.now × Keeps now.io.old now.io.now × Open (λ s. s.used) (λ s. s.fd) now.io.now now.slots.old;
+}
+
+abbrev pub serve {𝓁} : serve-given {𝓁, _}
+serve = record {
+  loop-events = λ now. Allowed now.io.now × Open (λ s. s.used) (λ s. s.fd) now.io.now now.slots;
+  loop-k = λ now. Allowed now.io.now × Open (λ s. s.used) (λ s. s.fd) now.io.now now.slots;
 }

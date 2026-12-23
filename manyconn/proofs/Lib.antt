@@ -1,6 +1,203 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+mod Calls
+mod Guarantee
+
 from Rattle.core.specs.Lemmas.Auto use auto
+from RattleStatements.Proofs.OwnCalls use own_steps
+from Rattle.manyconn.crate.proofs.Calls use accepts, done, keeps_refl, keeps_trans, open_free, open_keeps, open_set, step, stepped
+from std.Path use ap, refl, sym, ◌∙◌
+from native.List use length
+from RattleGenerated.Prelude use inl, inr
+from Rattle.manyconn.crate.needs use
+    sys_read-read-always-goal,
+    sys_read-returns-goal,
+    sys_write-write-always-goal,
+    sys_write-returns-goal,
+    sys_close-close-always-goal,
+    sys_close-returns-goal,
+    sys_send_limit-setsockopt_sndtimeo-always-goal,
+    sys_send_limit-returns-goal,
+    sys_socket-socket-always-goal,
+    sys_socket-returns-goal,
+    sys_reuse-setsockopt_reuseaddr-always-goal,
+    sys_reuse-returns-goal,
+    sys_bind-bind-always-goal,
+    sys_bind-returns-goal,
+    sys_listen-listen-always-goal,
+    sys_listen-returns-goal,
+    sys_epoll-epoll_create1-always-goal,
+    sys_epoll-returns-goal,
+    sys_wait-epoll_wait-always-goal,
+    sys_wait-returns-goal,
+    watch-epoll_ctl_add-always-goal,
+    watch-returns-goal,
+    sys_accept-accept4-answer-always-goal,
+    sys_accept-returns-then-answer-gt-goal,
+    sys_accept-returns-goal,
+    now_ms-clock_gettime-always-goal,
+    now_ms-returns-then-clock_gettime-lt0-goal,
+    now_ms-returns-then-time-ne0-goal,
+    now_ms-returns-goal,
+    take-returns-then-not-used-goal, on_slot-returns-goal, serve-loop-events-init-goal,
+    sweep-loop-i-preserved-goal
 
 pub ruleset default_tactic = (auto)
+
+pub sys_read-read-always {𝓁} : sys_read-read-always-goal {𝓁}
+sys_read-read-always known = own_steps λ _ within. step _ _ _ known.requires.io.0 known.requires.io.1 within.0
+
+pub sys_read-returns {𝓁} : sys_read-returns-goal {𝓁}
+sys_read-returns known =
+    record { plain = tt; io = stepped _ _ _ known.requires.io.0 known.requires.io.1 known.read.ensures.io.0 }
+
+pub sys_write-write-always {𝓁} : sys_write-write-always-goal {𝓁}
+sys_write-write-always known = own_steps λ _ within. step _ _ _ known.requires.io.0 known.requires.io.1 within
+
+pub sys_write-returns {𝓁} : sys_write-returns-goal {𝓁}
+sys_write-returns known =
+    record { plain = tt; io = stepped _ _ _ known.requires.io.0 known.requires.io.1 known.write.ensures.io.0 }
+
+pub sys_close-close-always {𝓁} : sys_close-close-always-goal {𝓁}
+sys_close-close-always known = own_steps λ _ within. step _ _ _ known.requires.io.0 known.requires.io.1 within
+
+pub sys_close-returns {𝓁} : sys_close-returns-goal {𝓁}
+sys_close-returns known =
+    record { plain = tt; io = stepped _ _ _ known.requires.io.0 known.requires.io.1 known.close.ensures.io.0 }
+
+pub sys_send_limit-setsockopt_sndtimeo-always {𝓁} : sys_send_limit-setsockopt_sndtimeo-always-goal {𝓁}
+sys_send_limit-setsockopt_sndtimeo-always known = own_steps λ _ within. step _ _ _ known.requires.io refl within
+
+pub sys_send_limit-returns {𝓁} : sys_send_limit-returns-goal {𝓁}
+sys_send_limit-returns known = record { plain = tt; io = stepped _ _ _ known.requires.io refl known.setsockopt_sndtimeo.ensures.io.0 }
+
+pub sys_socket-socket-always {𝓁} : sys_socket-socket-always-goal {𝓁}
+sys_socket-socket-always known = own_steps λ _ within. step _ _ _ known.requires.io refl within
+
+pub sys_socket-returns {𝓁} : sys_socket-returns-goal {𝓁}
+sys_socket-returns known = record { plain = tt; io = stepped _ _ _ known.requires.io refl known.socket.ensures.io.0 }
+
+pub sys_reuse-setsockopt_reuseaddr-always {𝓁} : sys_reuse-setsockopt_reuseaddr-always-goal {𝓁}
+sys_reuse-setsockopt_reuseaddr-always known = own_steps λ _ within. step _ _ _ known.requires.io refl within
+
+pub sys_reuse-returns {𝓁} : sys_reuse-returns-goal {𝓁}
+sys_reuse-returns known = record { plain = tt; io = stepped _ _ _ known.requires.io refl known.setsockopt_reuseaddr.ensures.io.0 }
+
+pub sys_bind-bind-always {𝓁} : sys_bind-bind-always-goal {𝓁}
+sys_bind-bind-always known = own_steps λ _ within. step _ _ _ known.requires.io refl within
+
+pub sys_bind-returns {𝓁} : sys_bind-returns-goal {𝓁}
+sys_bind-returns known = record { plain = tt; io = stepped _ _ _ known.requires.io refl known.bind.ensures.io.0 }
+
+pub sys_listen-listen-always {𝓁} : sys_listen-listen-always-goal {𝓁}
+sys_listen-listen-always known = own_steps λ _ within. step _ _ _ known.requires.io refl within
+
+pub sys_listen-returns {𝓁} : sys_listen-returns-goal {𝓁}
+sys_listen-returns known = record { plain = tt; io = stepped _ _ _ known.requires.io refl known.listen.ensures.io.0 }
+
+pub sys_epoll-epoll_create1-always {𝓁} : sys_epoll-epoll_create1-always-goal {𝓁}
+sys_epoll-epoll_create1-always known = own_steps λ _ within. step _ _ _ known.requires.io refl within
+
+pub sys_epoll-returns {𝓁} : sys_epoll-returns-goal {𝓁}
+sys_epoll-returns known = record { plain = tt; io = stepped _ _ _ known.requires.io refl known.epoll_create1.ensures.io.0 }
+
+pub sys_wait-epoll_wait-always {𝓁} : sys_wait-epoll_wait-always-goal {𝓁}
+sys_wait-epoll_wait-always known = own_steps λ _ within. step _ _ _ known.requires.io refl within
+
+pub sys_wait-returns {𝓁} : sys_wait-returns-goal {𝓁}
+sys_wait-returns known = record { plain = tt; io = stepped _ _ _ known.requires.io refl known.epoll_wait.ensures.io.0 }
+
+pub watch-epoll_ctl_add-always {𝓁} : watch-epoll_ctl_add-always-goal {𝓁}
+watch-epoll_ctl_add-always known = own_steps λ _ within. step _ _ _ known.requires.io refl within
+
+pub watch-returns {𝓁} : watch-returns-goal {𝓁}
+watch-returns known = record { plain = tt; io = stepped _ _ _ known.requires.io refl known.epoll_ctl_add.ensures.io.0 }
+
+pub sys_accept-accept4-answer-always {𝓁} : sys_accept-accept4-answer-always-goal {𝓁}
+sys_accept-accept4-answer-always known = own_steps λ _ within. step _ _ _ known.requires.io refl within
+
+pub sys_accept-returns-then-answer-gt {𝓁} : sys_accept-returns-then-answer-gt-goal {𝓁}
+sys_accept-returns-then-answer-gt known =
+    let both = stepped _ _ _ known.requires.io refl known.accept4-answer.ensures.io.0 in
+    record { plain = tt; io = (both.0, both.1, λ _ none_is. absurd (grind_qf only none_is)) }
+
+pub sys_accept-returns {𝓁} : sys_accept-returns-goal {𝓁}
+sys_accept-returns known =
+    let both = stepped _ _ _ known.requires.io refl known.accept4-answer.ensures.io.0 in
+    record {
+      plain = tt;
+      io = (both.0, both.1, λ fd some_is.
+        accepts _ _ _ fd refl known.accept4-answer.ensures.io.0
+          (grind_qf only (known.accept4-answer.ensures.io.1.0, known.if-answer-lt0.is, some_is)));
+    }
+
+pub now_ms-clock_gettime-always {𝓁} : now_ms-clock_gettime-always-goal {𝓁}
+now_ms-clock_gettime-always known = own_steps λ _ within. step _ _ _ known.requires.io refl within
+
+pub now_ms-returns-then-clock_gettime-lt0 {𝓁} : now_ms-returns-then-clock_gettime-lt0-goal {𝓁}
+now_ms-returns-then-clock_gettime-lt0 known = record {
+  plain = record { small = λ _ none_is. absurd cc };
+  io = stepped _ _ _ known.requires.io refl known.clock_gettime.ensures.io.0;
+}
+
+pub now_ms-returns-then-time-ne0 {𝓁} : now_ms-returns-then-time-ne0-goal {𝓁}
+now_ms-returns-then-time-ne0 known = record {
+  plain = record { small = λ _ none_is. absurd cc };
+  io = stepped _ _ _ known.requires.io refl known.clock_gettime.ensures.io.0;
+}
+
+pub now_ms-returns {𝓁} : now_ms-returns-goal {𝓁}
+now_ms-returns known = record {
+  plain = record { small = λ _ some_is. grind };
+  io = stepped _ _ _ known.requires.io refl known.clock_gettime.ensures.io.0;
+}
+
+pub take-returns-then-not-used {𝓁} : take-returns-then-not-used-goal {𝓁}
+take-returns-then-not-used known =
+    let inv = known.loop-i.invariant in
+    let s = known.sys_send_limit.ensures.io in
+    let w = known.watch.ensures.io in
+    let li = known.loop-i.io in
+    let wio = known.watch.io in
+    let k2 = keeps_trans li known.sys_send_limit.io wio s.1 w.1 in
+    record {
+      plain = known.ranges.slots-last_length;
+      io = done known.io.old wio wio _ known.args.slots.new (λ s. s.used) (λ s. s.fd) refl known.end-slots
+        (w.0, keeps_trans known.io.old li wio inv.1 k2,
+         open_set wio known.args.slots.old known.loop-i.i _ (λ s. s.used) (λ s. s.fd)
+           (open_keeps li wio known.args.slots.old (λ s. s.used) (λ s. s.fd) inv.3 k2) (λ _. k2 _ inv.2));
+    }
+
+pub on_slot-returns {𝓁} : on_slot-returns-goal {𝓁}
+on_slot-returns known = record {
+  plain = (ap length known.end-slots ∙ known.if-i-len.slots-keeps_length,
+           ap length known.end-buffers ∙ known.if-i-len.buffers-keeps_length);
+  io = elim known.if-i-len.branch [
+    | inl way ↦
+        let e = way.serve_slot.ensures.io in
+        let sio = way.serve_slot.io in
+        done known.io.old sio known.if-i-len.io _ known.args.slots.new (λ s. s.used) (λ s. s.fd)
+          way.io-is (known.end-slots ∙ way.slots-is)
+          (e.0, e.1,
+           open_set sio known.args.slots.old known.args.i _ (λ s. s.used) (λ s. s.fd)
+             (open_keeps known.io.old sio known.args.slots.old (λ s. s.used) (λ s. s.fd) known.requires.io.1 e.1) e.2)
+    | inr way ↦
+        done known.io.old known.io.old known.if-i-len.io known.args.slots.old known.args.slots.new
+          (λ s. s.used) (λ s. s.fd) way.io-is (known.end-slots ∙ way.slots-is)
+          (known.requires.io.0, keeps_refl known.io.old, known.requires.io.1)
+  ];
+}
+
+pub serve-loop-events-init {𝓁} : serve-loop-events-init-goal {𝓁}
+serve-loop-events-init known = (known.watch.ensures.io.0, open_free known.watch.io 256 _ (λ s. s.used) (λ s. s.fd) refl)
+
+pub sweep-loop-i-preserved {𝓁} : sweep-loop-i-preserved-goal {𝓁}
+sweep-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let e = known.expire.ensures.io in
+    let li = known.loop-i.io in
+    let eio = known.expire.io in
+    (e.0, keeps_trans known.io.old li eio inv.1 e.1,
+     open_set eio known.loop-i.slots known.loop-i.i known.borrow-expire.new (λ s. s.used) (λ s. s.fd)
+       (open_keeps li eio known.loop-i.slots (λ s. s.used) (λ s. s.fd) inv.2 e.1) e.2)

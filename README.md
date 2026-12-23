@@ -39,7 +39,7 @@ cover all of them, at the speed of hand-tuned Rust.
 | **The connection**: `connection`, `lifecycle` | when it stays open; an answer only for a complete request; a time limit always ends it | sequences of events | the server reports what really happened |
 | **Smaller parts**: `json`, `config`, `accesslog`, `paths` | equal to their specs; no log injection; no `..` or hidden file in a safe path | hand-written inputs | the specs; no symbolic link leaves the folder of files |
 | **`oneconn/`**, a server for one connection | its own I/O too: never panics, and makes no system call but reads, waits and clock readings for its input and writes to its output | `strace`, a benchmark | Rattle's runtime, Linux, systemd |
-| **`manyconn/`**, a server for many connections | never panics, and makes no system call outside a fixed list (sockets, `epoll`, reads, writes, `close`, the clock); not yet on which descriptors | the fuzzer, 22 RFC cases, a benchmark | Rattle's runtime, Linux |
+| **`manyconn/`**, a server for many connections | never panics; makes no system call outside a fixed list (sockets, `epoll`, reads, writes, `close`, the clock); reads, writes and closes only descriptors that its `accept4` gave | the fuzzer, 22 RFC cases, a benchmark | Rattle's runtime, Linux |
 | **`server/`**, **`ffi/`**, **`framework/`** and `crates/ironwire` | **nothing**: they call the proven crates | 56 million checked requests, 4 million mutated ones and 42 RFC cases on `server/`; [more for the framework](docs/trust.md#per-module-status) | everything they depend on |
 
 Everywhere, the Rattle front end, its model of x86-64 Linux and the
@@ -97,7 +97,8 @@ service with Go, Node, Spring Boot and Python.
   request.
 - **[`manyconn/`](manyconn/README.md)** opens its own socket and serves up to
   256 connections on one thread with `epoll`, with no heap. It is proven never
-  to panic and to make no system call outside a fixed list.
+  to panic, to make no system call outside a fixed list, and to read, write
+  and close only the connections it accepted.
 - **[`framework/`](framework/README.md)** is a demo of integration for the third
   question: a web framework in Rust, on Tokio, around the proven core, with
   modules for databases, search, sign-in, events between services, scheduled jobs, HTML

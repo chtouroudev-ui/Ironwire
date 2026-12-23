@@ -21,6 +21,13 @@ ours:
   threat model says that a limit on `main` is proved of the program's code
   and carries over to its executable. So it cannot open a file, start a
   process or connect anywhere.
+- **It reads, writes and closes only connections it accepted.** Its IO
+  clause, `specs.Allowed` in `specs/Lib.antt`, says that every `read`,
+  `write` and `close` of the program is of a descriptor that an earlier
+  `accept4` of the program gave. The listening socket and the `epoll`
+  descriptor are opened before the first `accept4` and never closed, so
+  Linux never gives their numbers to a connection: the server never reads,
+  writes or closes them, nor its standard input or output.
 - **Requests are read, routed and answered by proven code**, as in
   `oneconn`, whose answers and pure functions it shares:
   - `request::parse_request` reads each request: no ambiguous framing,
@@ -29,16 +36,27 @@ ours:
   - the connection state machine of `lifecycle` decides what each
     connection does next.
 
+`proofs/Guarantee.antt` pins this claim: the build fails if `main` loses
+its mark, its IO clause or its limit. A check that it bites: making `take`
+close the listening socket instead of the new connection, in an error path,
+fails the build with the goal `sys_close-2-requires`.
+
+### How it is proven
+
+Each system call has a small function of its own (`sys_read`,
+`sys_accept`, ...) whose IO clauses say that it keeps every call allowed
+and every accepted descriptor accepted (`specs.Keeps`). `proofs/Lib.antt`
+proves them with the lemmas of `proofs/Calls.antt`. The connection table
+is `specs.Open`: every slot in use holds an accepted descriptor.
+`proofs/Invariants.antt` keeps it as a loop invariant of `serve`, `take`
+and `sweep`. Rattle's `auto` proves the rest.
+
 ## What is weaker than in oneconn
 
-- **No IO clause yet.** `oneconn` also proves, in an IO clause, which
-  descriptor each read and `poll` uses. Here, the functions that make
-  system calls are `#[unconfined]` and `unrestricted` in
-  `specs/Allows.antt`. So the build proves which calls are made, but not
-  on which descriptors. For example, it does not prove that it reads and
-  writes only the connections it accepted. That is the next step: an IO
-  clause in which every `read`, `write` and `close` is of a descriptor that
-  `accept4` gave and that has not been closed since.
+- **Not which connection.** The claim is that a descriptor was accepted,
+  not that it is still open, nor that a slot reads the connection it was
+  given. The table clears a slot when it closes it, but that is not
+  proven.
 - **A write can stall the loop.** Sockets are blocking. A read happens only
   after `epoll` says there are bytes, so it does not wait. But a write to a
   client that does not read waits until `SO_SNDTIMEO` (5 s), and every

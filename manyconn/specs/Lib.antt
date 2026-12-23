@@ -1,3 +1,59 @@
--- The specs of manyconn.
+-- What `manyconn` claims of its system calls: every read, write and close
+-- is of a descriptor that an earlier `accept4` of the program gave. Its
+-- other calls are bounded by `main`'s limit.
 
 pub mod Allows
+
+pub from Rattle.std.specs.System.Io use Own, all_calls
+from Rattle.std.specs.System.Io use Exchange
+from RattleDenotation.Platform use SystemRequest
+from RattleGenerated.Prelude use Some
+from RattleGuarantees.Calls use is_named
+from RattleIntegers.Integer use pos, ℤ
+from RattleLanguage.Options use any
+from native.Bool use eqb
+from native.List use get_elem?, get_or
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+from Prim.Native.Nat use ℕ
+
+-- A request and its result: an `accept4` that gave descriptor `fd`.
+abbrev pub gave_of : ℕ → SystemRequest → ℤ → Bool
+gave_of fd asked result =
+    is_named "accept4" asked.name && elim result as (λ _. Bool) [ pos n ↦ eqb n fd | _ ↦ false ]
+
+abbrev pub gave : ℕ → Exchange → Bool
+gave fd call = gave_of fd call.request call.result
+
+-- Some call of `calls` is an `accept4` that gave `fd`.
+abbrev pub accepted : List Exchange → ℕ → Bool
+accepted calls fd = any (gave fd) calls
+
+-- A read, a write or a close.
+abbrev pub on_conn : SystemRequest → Bool
+on_conn asked = is_named "read" asked.name || is_named "write" asked.name || is_named "close" asked.name
+
+-- A read, write or close of a descriptor (its first argument) that
+-- `accept4` gave before; any other call.
+abbrev pub ok_of : List Exchange → SystemRequest → Bool
+ok_of before asked = cond (on_conn asked) (accepted before (get_or asked.arguments 0 0)) true
+
+abbrev pub ok : List Exchange → Exchange → Bool
+ok before call = ok_of before call.request
+
+-- Each call meets `ok` with the calls before it.
+abbrev pub good : List Exchange → List Exchange → Bool
+good _ [] = true
+good seen (call ∷ rest) = ok seen call && good (seen ++ [ call ]) rest
+
+abbrev pub Allowed : List Exchange → Type 0
+Allowed calls = good [] calls ≡ true
+
+-- What was accepted stays accepted.
+abbrev pub Keeps : List Exchange → List Exchange → Type 0
+Keeps before after = (fd : ℕ) → accepted before fd ≡ true → accepted after fd ≡ true
+
+-- Each connection in use in a table has a descriptor that was accepted.
+abbrev pub Open : {A : Type 0} → (used : A → Bool) (fd : A → ℕ) (calls : List Exchange) (slots : List A) → Type 0
+Open {A = A} used fd calls slots = (i : ℕ) (s : A) → get_elem? slots i ≡ Some s → used s ≡ true → accepted calls (fd s) ≡ true

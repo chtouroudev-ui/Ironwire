@@ -1,0 +1,29 @@
+-- What the verdict claims. This fails if `main` loses its mark, its IO
+-- clause or its limit.
+from RattleGenerated.Prelude use ThisTarget
+mod Guarantee ⦃this_target : ThisTarget⦄ where
+
+from Rattle.manyconn.contracts use main-guarantee
+use Rattle.manyconn.specs as specs
+from Rattle.std.specs.Lemmas.Claims use AlwaysOfCalls, EndsOfCalls
+from RattleGenerated.Prelude.Allowed use call_named, ◌∪◌
+from std.Bool use false, true
+from RattleGenerated.Logic.Special use Both
+from std.Option use none, some
+from std.Path use refl, ◌≡◌
+
+-- Each system call of the program's own code is one of a fixed list, every
+-- read, write and close is of a descriptor that an earlier `accept4` gave,
+-- and it never panics.
+its_claim {𝓁} : main-guarantee {𝓁} ≡ λ _. record {
+  always = AlwaysOfCalls specs.Allowed;
+  ensures = EndsOfCalls specs.Allowed λ _ _. Both {𝓁, _, _} (Unit {0}) (Unit {0});
+  may_panic = false;
+  total = none;
+  detaches = true;
+  limit = some (call_named {0} "socket" ∪ call_named {0} "setsockopt_reuseaddr" ∪ call_named {0} "bind"
+    ∪ call_named {0} "listen" ∪ call_named {0} "epoll_create1" ∪ call_named {0} "epoll_ctl_add"
+    ∪ call_named {0} "epoll_wait" ∪ call_named {0} "accept4" ∪ call_named {0} "setsockopt_sndtimeo"
+    ∪ call_named {0} "read" ∪ call_named {0} "write" ∪ call_named {0} "close" ∪ call_named {0} "clock_gettime");
+}
+its_claim = refl
