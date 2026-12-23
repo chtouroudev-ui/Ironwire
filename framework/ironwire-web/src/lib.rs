@@ -34,7 +34,11 @@ mod extract;
 mod handler;
 mod headers;
 #[cfg(feature = "http2")]
+mod exchange;
+#[cfg(feature = "http2")]
 mod http2;
+#[cfg(feature = "http3")]
+mod http3;
 mod logging;
 mod params;
 mod response;

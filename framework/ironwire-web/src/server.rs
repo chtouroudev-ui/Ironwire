@@ -24,7 +24,7 @@ use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::task::Poll;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, watch};
 use tokio::task::JoinSet;
 use tracing::Instrument;
@@ -45,7 +45,7 @@ pub(crate) struct Shared {
     pub stage: watch::Sender<Stage>,
     /// How many bytes of bodies are held now.
     pub bodies: AtomicUsize,
-    /// The requests of HTTP/2 that are not the only one of their connection.
+    /// The requests of HTTP/2 and HTTP/3 that are not the only one of their connection.
     #[cfg(feature = "http2")]
     pub more_requests: Arc<Semaphore>,
     #[cfg(feature = "tls")]
@@ -53,7 +53,7 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
-    fn new(app: App, config: Config) -> Shared {
+    pub fn new(app: App, config: Config) -> Shared {
         Shared {
             app,
             #[cfg(feature = "http2")]
@@ -74,6 +74,10 @@ impl Shared {
         #[cfg(feature = "tls")]
         if let Some(hsts) = self.tls.as_ref().and_then(|it| it.hsts.clone()) {
             response.headers_mut().entry(http::header::STRICT_TRANSPORT_SECURITY).or_insert(hsts);
+        }
+        #[cfg(feature = "http3")]
+        if let Some(it) = self.tls.as_ref().and_then(|it| it.alt_svc.get()) {
+            response.headers_mut().entry(http::header::ALT_SVC).or_insert(it.clone());
         }
     }
 }
@@ -208,9 +212,20 @@ pub(crate) struct Share {
     /// The bytes of heads and bodies.
     #[cfg(feature = "http2")]
     pub bytes: AtomicUsize,
-    /// The bytes of answers that clients have not taken yet.
+    /// The answers that clients have not taken yet.
     #[cfg(feature = "http2")]
-    pub unsent: AtomicUsize,
+    pub unsent: Mutex<OfAddress>,
+    /// Told when a client has taken one.
+    #[cfg(feature = "http2")]
+    pub room: tokio::sync::Notify,
+}
+
+#[cfg(feature = "http2")]
+#[derive(Default)]
+pub(crate) struct OfAddress {
+    pub bytes: usize,
+    /// One more was too much, and nothing has been taken since.
+    pub is_full: bool,
 }
 
 impl Addresses {
@@ -281,6 +296,7 @@ impl Server {
         let signal = stop_signal()?;
         let listener = TcpListener::bind(self.0.config.address).await?;
         tracing::info!(address = %listener.local_addr()?, "listening");
+        let quic = self.quic(&listener)?;
         #[cfg(feature = "tls")]
         if let Some(redirect) = self.0.tls.as_ref().and_then(|it| it.redirect.clone()) {
             let other = TcpListener::bind(redirect.0.config.address).await?;
@@ -291,18 +307,43 @@ impl Server {
                 drop(tell);
             };
             let stop_other = async { while told.changed().await.is_ok() {} };
-            tokio::join!(self.serve(listener, stop), redirect.serve(other, stop_other));
+            tokio::join!(self.serve_all(listener, quic, stop), redirect.serve(other, stop_other));
             return Ok(());
         }
-        self.serve(listener, signal).await;
+        self.serve_all(listener, quic, signal).await;
         Ok(())
+    }
+
+    /// Where HTTP/3 comes in: at the same port as the rest, but over UDP.
+    fn quic(&self, listener: &TcpListener) -> io::Result<Option<Quic>> {
+        #[cfg(feature = "http3")]
+        if let Some(tls) = &self.0.tls {
+            let endpoint = tls.listen(listener.local_addr()?)?;
+            if endpoint.is_some() {
+                tracing::info!(address = %listener.local_addr()?, "listening for HTTP/3 too, which is experimental");
+            }
+            return Ok(endpoint);
+        }
+        let _ = listener;
+        Ok(None)
     }
 
     /// Accepts connections until `stop` is done. Then it goes on for
     /// `shutdown_delay` while `GET /ready` answers 503, stops accepting,
     /// lets the requests in flight finish, and returns once every connection is
     /// closed, or after `shutdown_timeout`.
+    ///
+    /// With `TlsConfig::http3`, it listens over UDP at the same address. If it cannot, that is in
+    /// the log, and clients get the other versions.
     pub async fn serve(self, listener: TcpListener, stop: impl Future<Output = ()>) {
+        let quic = self.quic(&listener).unwrap_or_else(|error| {
+            tracing::error!(%error, "no HTTP/3");
+            None
+        });
+        self.serve_all(listener, quic, stop).await;
+    }
+
+    async fn serve_all(self, listener: TcpListener, quic: Option<Quic>, stop: impl Future<Output = ()>) {
         let config = &self.0.config;
         let places = Arc::new(Semaphore::new(config.max_connections.min(Semaphore::MAX_PERMITS)));
         let addresses = Addresses::default();
@@ -324,7 +365,11 @@ impl Server {
                 };
                 // Forget the connections that ended.
                 while connections.try_join_next().is_some() {}
-                match listener.accept().await {
+                let arrived = tokio::select! {
+                    it = listener.accept() => it.map(|(stream, peer)| (Arrived::Tcp(stream), peer)),
+                    Some(it) = next_of(&quic) => Ok(it),
+                };
+                match arrived {
                     Ok((stream, peer)) => {
                         let Some(of_address) = addresses.enter(peer, limit) else {
                             // At most once a minute, or the log would be the next to fill up.
@@ -335,7 +380,6 @@ impl Server {
                             }
                             continue;
                         };
-                        let _ = stream.set_nodelay(true);
                         let (place, seat) = match place {
                             Some(place) => (place, None),
                             None => {
@@ -346,6 +390,33 @@ impl Server {
                                 (place, Some(seat))
                             }
                         };
+                        #[cfg(feature = "http3")]
+                        let stream = match (stream, self.0.tls.clone()) {
+                            (Arrived::Quic(incoming), Some(tls)) => {
+                                let shared = self.0.clone();
+                                connections.spawn(async move {
+                                    let mut stage = shared.stage.subscribe();
+                                    let closing = async { drop(stage.wait_for(|it| *it == Stage::Closing).await) };
+                                    let connection = tokio::select! {
+                                        connection = tls.accept_quic(*incoming) => connection,
+                                        () = closing => None,
+                                        () = connection::asked_to_leave(&seat) => None,
+                                    };
+                                    if let Some(connection) = connection {
+                                        let most = tls.max_streams();
+                                        let share = of_address.share.clone();
+                                        crate::http3::run(connection, peer, shared.clone(), seat, share, most).await;
+                                    }
+                                    drop((place, of_address));
+                                });
+                                continue;
+                            }
+                            (Arrived::Quic(_), None) => continue,
+                            (Arrived::Tcp(stream), _) => stream,
+                        };
+                        #[cfg(not(feature = "http3"))]
+                        let Arrived::Tcp(stream) = stream;
+                        let _ = stream.set_nodelay(true);
                         #[cfg(feature = "tls")]
                         if let Some(tls) = self.0.tls.clone() {
                             let server = self.clone();
@@ -402,11 +473,20 @@ impl Server {
             () = renew => {}
         }
         drop(listener);
+        #[cfg(feature = "http3")]
+        if let Some(quic) = &quic {
+            quic.set_server_config(None);
+        }
         self.0.stage.send_replace(Stage::Closing);
         let all = async { while connections.join_next().await.is_some() {} };
         if tokio::time::timeout(config.shutdown_timeout, all).await.is_err() {
             tracing::warn!(connections = connections.len(), "closing connections with a request in flight");
             connections.shutdown().await;
+        }
+        #[cfg(feature = "http3")]
+        if let Some(quic) = quic {
+            // So that the last packets, which say goodbye, go out.
+            let _ = tokio::time::timeout(Duration::from_secs(1), quic.wait_idle()).await;
         }
         tracing::info!("stopped");
     }
@@ -419,6 +499,37 @@ impl Server {
     {
         connection::run(io, peer, self.0.clone(), None)
     }
+}
+
+#[cfg(feature = "http3")]
+type Quic = quinn::Endpoint;
+#[cfg(not(feature = "http3"))]
+type Quic = std::convert::Infallible;
+
+enum Arrived {
+    Tcp(TcpStream),
+    #[cfg(feature = "http3")]
+    /// Boxed, since it is long.
+    Quic(Box<quinn::Incoming>),
+}
+
+/// The next client of HTTP/3 that has shown that it is at its address. Anybody can write another
+/// address on a packet, so those that have not are sent back for a proof, and until then nothing
+/// is kept of them: no place, no place of their address, and no answer longer than their packet.
+async fn next_of(quic: &Option<Quic>) -> Option<(Arrived, SocketAddr)> {
+    #[cfg(feature = "http3")]
+    if let Some(quic) = quic {
+        loop {
+            let incoming = quic.accept().await?;
+            if incoming.remote_address_validated() {
+                let peer = incoming.remote_address();
+                return Some((Arrived::Quic(Box::new(incoming)), peer));
+            }
+            let _ = incoming.retry();
+        }
+    }
+    let _ = quic;
+    std::future::pending().await
 }
 
 #[cfg(unix)]

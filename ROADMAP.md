@@ -418,7 +418,7 @@ does; `framework/README.md` says what it does not do. None of it is proven.
 | `thymeleaf`, `freemarker`, `mustache`, `groovy-templates` | `ironwire-html`: templates that are checked when they are compiled; `Form` of `ironwire-web` | done |
 | `elasticsearch`, `data-elasticsearch` | `ironwire-search`: with OpenSearch or Elasticsearch | done for documents and searches; without aggregations and changes of an index |
 | `ldap`, `data-ldap` | `ironwire-ldap`: sign-in with the users and groups of a directory | done for sign-in, tested with OpenLDAP; it changes nothing in the directory |
-| none: `server.ssl` of Spring Boot | HTTPS in `ironwire-web`, as an option | done for one certificate, with HTTP/2 as an option; without ACME |
+| none: `server.ssl` of Spring Boot | HTTPS in `ironwire-web`, as an option | done for one certificate, with HTTP/2 as an option and HTTP/3 as an experiment; without ACME |
 | `grpc-client`, `grpc-server` | gRPC | not now: it needs trailers and bodies as a stream, which the option HTTP/2 of `ironwire-web` does not have |
 | `security-oauth2-authorization-server`, `oauth2-authorization-server` | | not here: use Keycloak or another one that is reviewed; `scripts/test-keycloak.sh` tests with it |
 | `security-saml2` | | not here: signed XML is hard to get right, and Keycloak turns SAML into OpenID Connect |
@@ -439,7 +439,8 @@ does; `framework/README.md` says what it does not do. None of it is proven.
 [rustls](https://github.com/rustls/rustls), off unless it is asked for. It is tested and not
 proven. Caddy stays the default, in `deploy/` and in the docs, and is what gets certificates by
 itself: this feature does not. TLS written in Rattle stays out of scope.
-**HTTP/2** is one more option there, with the crate `h2`, tested and not proven. The decision
+**HTTP/2** is one more option there, with the crate `h2`, tested and not proven, and **HTTP/3**
+an experimental one, with `quinn` and `h3`. The decision
 of the [study](docs/study-http2.md) not to write it in Rattle stands.
 
 ## Backlog

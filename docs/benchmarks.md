@@ -835,6 +835,32 @@ together. Averages of 3 rounds; all of them are in
 - Client and server share the machine. No network lies between them, where HTTP/2 can win or lose
   the most.
 
+## 2026-12-23, HTTP/3 in `ironwire-web`
+
+What the experimental feature `http3` costs next to the others, all over TLS 1.3, with the example
+`demo` (`quinn` 0.11.12, `h3` 0.0.9). `scripts/bench-http2.sh`; an i5-12400F with 12 threads for
+client and server together. Averages of 3 rounds, which differ by up to 7% in processor time; all of
+them are in [`benchmarks/2026-12-23-http3/`](benchmarks/2026-12-23-http3/).
+
+| Processor time of the server | HTTP/1.1 | HTTP/2 | HTTP/3 |
+|---|---|---|---|
+| a request, 64 connections with one at a time | 14.3 µs | 20.6 µs | 34.8 µs |
+| 4 connections with 16 at a time | | 20.8 µs | 36.1 µs |
+| 64 connections with 16 at a time | | 17.2 µs | 34.4 µs |
+| 100 KB there and back, 16 at a time: 16 connections | 124 µs | 217 µs | 453 µs |
+| the same over one connection | | 203 µs | 908 µs |
+| a new connection with one request | 330 µs | 374 µs | 875 µs |
+| memory of a connection that waits | 25 KiB | 37 KiB | 55 KiB |
+
+- **HTTP/3 is not there for speed on the server.** What the system does for TCP, such as putting
+  packets in order and sending the lost ones again, the program does itself for QUIC.
+- **64 KiB of a body may be on the way**, as over HTTP/2, so a long upload over a slow network with a
+  long way is slower than what the network could do.
+- One answer more is in the cost of a new connection: the question whether the client is at its
+  address.
+- The clients differ, so requests per second say more about them. Client and server share the
+  machine: there is no loss of packets here, for which HTTP/3 is made.
+
 ## The same CRUD service in Ironwire, Go, Node, Spring and Python
 
 One small service over PostgreSQL ([`bench/crud/SPEC.md`](../bench/crud/SPEC.md):
