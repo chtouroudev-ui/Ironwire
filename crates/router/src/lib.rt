@@ -378,10 +378,54 @@ pub fn path_len(q: &[u8]) -> usize
     seg_len(&q[1..]) + 1
 }
 
-/// Builds the index of a route table, once: six numbers per line (the
+/// The key of the pattern of the first line of `t`, 0 and 0 for a line
+/// with no space.
+#[total]
+fn line_key(t: &[u8]) -> (usize, usize)
+    ensures { result.0 ≡ specs.key_len (drop (specs.mlen t.now + 1) (specs.line t.now)) }
+    ensures { result.1 ≡ specs.key_head (drop (specs.mlen t.now + 1) (specs.line t.now)) }
+{
+    let l = until(t, b'\n');
+    let line = &t[..l];
+    let m = until(line, b' ');
+    if m < l {
+        return (key_len(&line[m + 1..]), key_head(&line[m + 1..]));
+    }
+    (0, 0)
+}
+
+/// How many lines from the start of `t`, at most `left`, have a pattern
+/// whose key is `a` and `b`, and how many bytes they take.
+#[total]
+fn group(t: &[u8], left: usize, a: usize, b: usize) -> (usize, usize)
+    ensures { result.0 ≡ specs.run left a b t.now }
+    ensures { result.1 ≡ specs.span (specs.run left a b t.now) t.now }
+{
+    let mut count = 0;
+    let mut bytes = 0;
+    let mut fuel = left;
+    while fuel > 0 {
+        let rest = &t[bytes..];
+        if rest.len() == 0 {
+            return (count, bytes);
+        }
+        let key = line_key(rest);
+        if key.0 != a || key.1 != b {
+            return (count, bytes);
+        }
+        count += 1;
+        bytes += next(rest);
+        fuel -= 1;
+    }
+    (count, bytes)
+}
+
+/// Builds the index of a route table, once: eight numbers per line (the
 /// bytes to the next line, the line's length, the method's length, the
-/// number of `/` in the pattern, and `key_len` and `key_head` of the
-/// pattern). Pass it to `dispatch_indexed`.
+/// number of `/` in the pattern, `key_len` and `key_head` of the pattern,
+/// and how many lines from this one share that key, and their bytes). Pass
+/// it to `dispatch_indexed`. A table where many routes share a key takes
+/// a time that grows with the square of their number to compile.
 pub fn compile(table: &[u8]) -> Vec<usize>
     ensures { result ≡ specs.compile table.now }
 {
@@ -399,6 +443,7 @@ pub fn compile(table: &[u8]) -> Vec<usize>
         let s = if m < l { slashes(&line[m + 1..]) } else { 0 };
         let kl = if m < l { key_len(&line[m + 1..]) } else { 0 };
         let kh = if m < l { key_head(&line[m + 1..]) } else { 0 };
+        let g = group(rest, left, kl, kh);
         let n = next(rest);
         out.push(n);
         out.push(l);
@@ -406,6 +451,8 @@ pub fn compile(table: &[u8]) -> Vec<usize>
         out.push(s);
         out.push(kl);
         out.push(kh);
+        out.push(g.0);
+        out.push(g.1);
         pos += n;
         left -= 1;
     }
@@ -414,8 +461,9 @@ pub fn compile(table: &[u8]) -> Vec<usize>
 
 /// The same answer as `dispatch`, with the table's index from `compile`:
 /// it does not search for line ends, and it skips, without matching, a
-/// route whose number of `/` differs from the path's, or whose first
-/// segment is a literal of another length or first byte than the path's.
+/// route whose number of `/` differs from the path's, and it jumps over
+/// all the routes in a row whose first segment is a literal of another
+/// length or first byte than the path's.
 #[total]
 pub fn dispatch_indexed(table: &[u8], index: &[usize], method: &[u8], path: &[u8]) -> Dispatch
     requires { index.now ≡ specs.compile table.now }
@@ -445,7 +493,16 @@ pub fn dispatch_indexed(table: &[u8], index: &[usize], method: &[u8], path: &[u8
         let s = e[3];
         let kl = e[4];
         let kh = e[5];
-        if m < l && s == want && (kl == 0 || (kl == plen && kh == phead)) {
+        let g = e[6];
+        let b = e[7];
+        if kl != 0 && g > 0 && (kl != plen || kh != phead) {
+            idx += g;
+            pos += b;
+            k += 8 * g;
+            left -= g;
+            continue;
+        }
+        if m < l && s == want {
             let line = &rest[..l];
             match match_route(&line[m + 1..], path) {
                 Route::Match(_) => {
@@ -459,7 +516,7 @@ pub fn dispatch_indexed(table: &[u8], index: &[usize], method: &[u8], path: &[u8
         }
         idx += 1;
         pos += n;
-        k += 6;
+        k += 8;
         left -= 1;
     }
     if seen {

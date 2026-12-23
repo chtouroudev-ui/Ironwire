@@ -4,14 +4,57 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from native.List use drop-drop, drop_of_length-le, take_of_length-le
-from Rattle.router.crate.proofs.Index use skip-route, skip-key, index-unfold, push6, until-le, done-empty, done-fuel, app-nil, index-nil, index-fuel, index-step, index-empty, idx-advance, idx-room
+from Rattle.router.crate.proofs.Index use skip-route, skip-key, index-unfold, push8, until-le, done-empty, done-fuel, app-nil, index-nil, index-fuel, index-step, index-empty, idx-advance, idx-room
 from Rattle.router.crate.proofs.Fast use group-some, group-none
+from Rattle.router.crate.proofs.Jump use entry, jump-mul, jump-all, run-index, run-room, run-mul, run-idx, run-lookup-len, run-lookup-head, run-le, run-hit, run-miss-a, run-miss-b, run-empty, run-fuel, span-zero, span-suc, jump-index, jump-room, jump-pos, jump-idx, jump-left, jump-lookup
 from Rattle.router.crate.proofs.Segment use walk-eq-top, walk-eq-unfold
+from RattleGenerated.Prelude use ◌≡◌, ℕ, inl, inr, length, drop
+from std.Path use sym
+from Rattle.router.crate.needs use dispatch_indexed-overflow_mul-k-goal, dispatch_indexed-loop-left-preserved-goal
 from Rattle.router.crate.proofs.Walk use qlook-unfold, decode-unfold, find-unfold, lookup-unfold, walk-unfold
 
 pub mod Walk
 pub mod Fast
 pub mod Index
+pub mod Jump
 pub mod Segment
 
-pub ruleset default_tactic = (auto, drop_next, drop_of_length-le, take_of_length-le, drop-drop, walk-unfold, walk-eq-unfold, walk-eq-top, find-unfold, lookup-unfold, decode-unfold, qlook-unfold, group-some, group-none, skip-route, skip-key, index-unfold, push6, until-le, done-empty, done-fuel, app-nil, index-nil, index-fuel, index-step, index-empty, idx-advance, idx-room)
+pub ruleset default_tactic = (auto, drop_next, drop_of_length-le, take_of_length-le, drop-drop, walk-unfold, walk-eq-unfold, walk-eq-top, find-unfold, lookup-unfold, decode-unfold, qlook-unfold, group-some, group-none, skip-route, skip-key, index-unfold, push8, until-le, done-empty, done-fuel, app-nil, index-nil, index-fuel, index-step, index-empty, idx-advance, idx-room, jump-index, jump-room, jump-pos, jump-idx, jump-left, jump-lookup, run-le, run-hit, run-miss-a, run-miss-b, run-empty, run-fuel, span-zero, span-suc, run-index, run-room, run-mul, run-idx, run-lookup-len, run-lookup-head)
+
+-- The jump over a group, which the tactic does not chain (proofs/Jump.antt).
+pub dispatch_indexed-overflow_mul-k {𝓁} : dispatch_indexed-overflow_mul-k-goal {𝓁}
+dispatch_indexed-overflow_mul-k known =
+  let ee = known.index-e.ensures.value in
+  let tt0 = known.index-rest.ensures.value in
+  let inv = known.loop-left.invariant in
+  let d : ¬ (length (drop known.loop-left.pos known.args.table.now) ≡ 0) = rw (sym tt0, sym known.len-2.ensures.value) known.if-len-eq0.is in
+  let en = entry known.args.index.now (drop known.loop-left.pos known.args.table.now) known.loop-left.k known.loop-left.left
+      known.element-e-5.value known.element-e-6.value known.element-e-7.value known.element-e-8.value
+      known.loop-left-test.is d inv.1
+      (rw (← ee) known.element-e-5.is) (rw (← ee) known.element-e-6.is) (rw (← ee) known.element-e-7.is) (rw (← ee) known.element-e-8.is) in
+  jump-mul known.args.index.now (drop known.loop-left.pos known.args.table.now) known.loop-left.k known.loop-left.left
+    known.element-e-7.value _ _ _ en.2 inv.1 known.ranges.index-length
+
+pub dispatch_indexed-loop-left-preserved {𝓁} : dispatch_indexed-loop-left-preserved-goal {𝓁}
+dispatch_indexed-loop-left-preserved known =
+  let ee = known.index-e.ensures.value in
+  let tt0 = known.index-rest.ensures.value in
+  let inv = known.loop-left.invariant in
+  let d : ¬ (length (drop known.loop-left.pos known.args.table.now) ≡ 0) = rw (sym tt0, sym known.len-2.ensures.value) known.if-len-eq0.is in
+  let en = entry known.args.index.now (drop known.loop-left.pos known.args.table.now) known.loop-left.k known.loop-left.left
+      known.element-e-5.value known.element-e-6.value known.element-e-7.value known.element-e-8.value
+      known.loop-left-test.is d inv.1
+      (rw (← ee) known.element-e-5.is) (rw (← ee) known.element-e-6.is) (rw (← ee) known.element-e-7.is) (rw (← ee) known.element-e-8.is) in
+  let differ : ¬ ((known.element-e-5.value ≡ known.path_len-plen.result) × (known.element-e-6.value ≡ known.key_head-phead.result))
+    = elim known.after-if-kl-plen.branch [
+      | inl way ↦ λ both. way.if-kl-plen.is both.0
+      | inr way ↦ λ both. way.if-kh-phead.is both.1 ] in
+  let j = jump-all known.args.index.now known.args.table.now known.args.method.now known.args.path.now
+      known.loop-left.k known.loop-left.pos known.loop-left.left known.loop-left.idx
+      known.element-e-7.value known.element-e-8.value known.element-e-5.value known.element-e-6.value
+      known.path_len-plen.result known.key_head-phead.result
+      known.k.result known.pos.result known.left-2.result known.idx.result known.loop-left.seen _
+      inv.0 inv.1 inv.2 inv.4 inv.5 en.0 en.1 en.2 en.3 known.if-kl-ne0.is differ
+      known.path_len-plen.ensures.value known.key_head-phead.ensures.value
+      known.k.is known.pos.is known.left-2.is known.idx.is in
+  (j.0, j.1, j.2, inv.3, j.3, j.4)

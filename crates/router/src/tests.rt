@@ -225,10 +225,15 @@ fn indexed_agrees(table: &[u8], method: &[u8], path: &[u8]) -> bool {
 fn builds_an_index_and_routes_with_it() {
     check(compile(b"").len() == 0);
     let index = compile(b"GET /a/b\nPOST /\nnoroute\n");
-    check(index.len() == 18);
+    check(index.len() == 24);
     check(index[0] == 9 && index[1] == 8 && index[2] == 3 && index[3] == 2 && index[4] == 2 && index[5] == 97);
-    check(index[6] == 7 && index[7] == 6 && index[8] == 4 && index[9] == 1 && index[10] == 1 && index[11] == 0);
-    check(index[12] == 8 && index[13] == 7 && index[14] == 7 && index[15] == 0 && index[16] == 0 && index[17] == 0);
+    check(index[6] == 1 && index[7] == 9);
+    check(index[8] == 7 && index[9] == 6 && index[10] == 4 && index[11] == 1 && index[12] == 1 && index[13] == 0);
+    check(index[14] == 1 && index[15] == 7);
+    check(index[16] == 8 && index[17] == 7 && index[18] == 7 && index[19] == 0 && index[20] == 0 && index[21] == 0);
+    check(index[22] == 1 && index[23] == 8);
+    let grouped = compile(b"GET /a\nPUT /a/:b\nGET /b\n");
+    check(grouped[6] == 2 && grouped[7] == 17 && grouped[14] == 1 && grouped[22] == 1);
     let methods: [&[u8]; 4] = [b"GET", b"POST", b"PUT", b"DELETE"];
     let paths: [&[u8]; 14] = [b"/", b"/users", b"/users/42", b"/users/42/posts/7", b"/files/a", b"/nothing", b"/users/", b"", b"//", b"/a", b"/a/b", b"/b/b", b"/ab/b", b"users"];
     let mut i = 0;
@@ -238,6 +243,7 @@ fn builds_an_index_and_routes_with_it() {
             check(indexed_agrees(TABLE, methods[i], paths[j]));
             check(indexed_agrees(b"GET\n\nGET /a\n", methods[i], paths[j]));
             check(indexed_agrees(b"GET /a/b\nGET /:x/b\nPOST /ab/c\nGET /\nGET //\n", methods[i], paths[j]));
+            check(indexed_agrees(b"GET /a\nPUT /a/b\nGET /a/:x\nGET /b/b\nPOST /b\nGET /ab\nno route\nGET /a/b\n", methods[i], paths[j]));
             j += 1;
         }
         i += 1;

@@ -184,7 +184,7 @@ pub fn path_len(q: &[u8]) -> usize
 
 ### `compile`
 
-Builds the index of a route table, once: six numbers per line (the bytes to the next line, the line's length, the method's length, the number of `/` in the pattern, and `key_len` and `key_head` of the pattern). Pass it to `dispatch_indexed`.
+Builds the index of a route table, once: eight numbers per line (the bytes to the next line, the line's length, the method's length, the number of `/` in the pattern, `key_len` and `key_head` of the pattern, and how many lines from this one share that key, and their bytes). Pass it to `dispatch_indexed`. A table where many routes share a key takes a time that grows with the square of their number to compile.
 
 ```
 pub fn compile(table: &[u8]) -> Vec<usize>
@@ -193,7 +193,7 @@ pub fn compile(table: &[u8]) -> Vec<usize>
 
 ### `dispatch_indexed`
 
-The same answer as `dispatch`, with the table's index from `compile`: it does not search for line ends, and it skips, without matching, a route whose number of `/` differs from the path's, or whose first segment is a literal of another length or first byte than the path's.
+The same answer as `dispatch`, with the table's index from `compile`: it does not search for line ends, and it skips, without matching, a route whose number of `/` differs from the path's, and it jumps over all the routes in a row whose first segment is a literal of another length or first byte than the path's.
 
 Marks: `#[total]`
 

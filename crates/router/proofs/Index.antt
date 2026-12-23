@@ -4,7 +4,7 @@
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, [], cond, drop, eqb, false, length, take, true, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌∷◌, ◌≡◌, refl
-from Rattle.router.specs use head, index, key_head, key_len, line, match_route, mlen, next, path_len, prefix, same, seg_len, slashes, starts_with, until, walk
+from Rattle.router.specs use head, index, run, span, key_head, key_len, line, match_route, mlen, next, path_len, prefix, same, seg_len, slashes, starts_with, until, walk
 from Rattle.router.types use Route
 from native.List use drop-drop, length-drop
 from std.Path use sym, ◌∙◌
@@ -169,18 +169,21 @@ skip-key (c ∷ p) (e ∷ q) kl kh pl ph hl hh hpl hph z d =
 pub index-unfold : (left : ℕ) (t : List ℕ) → 0 < left
   → index left t ≡ cond (eqb (length t) 0) []
       (next t ∷ until t 10 ∷ mlen t ∷ slashes (drop (mlen t + 1) (line t))
-        ∷ key_len (drop (mlen t + 1) (line t)) ∷ key_head (drop (mlen t + 1) (line t)) ∷ index (left - 1) (drop (next t) t))
+        ∷ key_len (drop (mlen t + 1) (line t)) ∷ key_head (drop (mlen t + 1) (line t))
+        ∷ run left (key_len (drop (mlen t + 1) (line t))) (key_head (drop (mlen t + 1) (line t))) t
+        ∷ span (run left (key_len (drop (mlen t + 1) (line t))) (key_head (drop (mlen t + 1) (line t))) t) t
+        ∷ index (left - 1) (drop (next t) t))
 index-unfold zero t h = absurd (omega h)
 index-unfold (suc l) t h =
   let a : suc l - 1 ≡ l = omega in
   rw a refl
 
--- Six pushes, then the rest of the index.
-pub push6 : (o r : List ℕ) (a b c d e f : ℕ)
-  → ((((((o ++ (a ∷ [])) ++ (b ∷ [])) ++ (c ∷ [])) ++ (d ∷ [])) ++ (e ∷ [])) ++ (f ∷ [])) ++ r
-    ≡ o ++ (a ∷ b ∷ c ∷ d ∷ e ∷ f ∷ r)
-push6 [] r a b c d e f = refl
-push6 (x ∷ xs) r a b c d e f = rw (push6 xs r a b c d e f) refl
+-- Eight pushes, then the rest of the index.
+pub push8 : (o r : List ℕ) (a b c d e f g h : ℕ)
+  → ((((((((o ++ (a ∷ [])) ++ (b ∷ [])) ++ (c ∷ [])) ++ (d ∷ [])) ++ (e ∷ [])) ++ (f ∷ [])) ++ (g ∷ [])) ++ (h ∷ [])) ++ r
+    ≡ o ++ (a ∷ b ∷ c ∷ d ∷ e ∷ f ∷ g ∷ h ∷ r)
+push8 [] r a b c d e f g h = refl
+push8 (x ∷ xs) r a b c d e f g h = rw (push8 xs r a b c d e f g h) refl
 
 pub until-le : (t : List ℕ) (stop : ℕ) → until t stop ≤ length t
 until-le [] stop = omega
@@ -215,7 +218,10 @@ index-fuel (suc l) t h = absurd (omega h)
 -- One line of the index, when there is a line and a turn left.
 pub index-step : (left : ℕ) (t : List ℕ) → 0 < left → ¬ (length t ≡ 0)
   → index left t ≡ next t ∷ until t 10 ∷ mlen t ∷ slashes (drop (mlen t + 1) (line t))
-        ∷ key_len (drop (mlen t + 1) (line t)) ∷ key_head (drop (mlen t + 1) (line t)) ∷ index (left - 1) (drop (next t) t)
+        ∷ key_len (drop (mlen t + 1) (line t)) ∷ key_head (drop (mlen t + 1) (line t))
+        ∷ run left (key_len (drop (mlen t + 1) (line t))) (key_head (drop (mlen t + 1) (line t))) t
+        ∷ span (run left (key_len (drop (mlen t + 1) (line t))) (key_head (drop (mlen t + 1) (line t))) t) t
+        ∷ index (left - 1) (drop (next t) t)
 index-step zero t h d = absurd (omega h)
 index-step (suc l) [] h d = absurd (d refl)
 index-step (suc l) (x ∷ xs) h d =
@@ -229,14 +235,14 @@ index-empty left (x ∷ xs) h = absurd (grind h)
 
 -- Past one line of the index.
 pub idx-advance : (xs t : List ℕ) (k left : ℕ) → 0 < left → ¬ (length t ≡ 0) → drop k xs ≡ index left t
-  → drop (k + 6) xs ≡ index (left - 1) (drop (next t) t)
+  → drop (k + 8) xs ≡ index (left - 1) (drop (next t) t)
 idx-advance xs t k left h d e =
-  let p : drop (k + 6) xs ≡ drop 6 (drop k xs) = sym (drop-drop 6 k xs) in
-  let q : drop 6 (drop k xs) ≡ index (left - 1) (drop (next t) t) = rw (e, index-step left t h d) refl in
+  let p : drop (k + 8) xs ≡ drop 8 (drop k xs) = sym (drop-drop 8 k xs) in
+  let q : drop 8 (drop k xs) ≡ index (left - 1) (drop (next t) t) = rw (e, index-step left t h d) refl in
   p ∙ q
 
 pub idx-room : (xs t : List ℕ) (k left : ℕ) → 0 < left → ¬ (length t ≡ 0) → drop k xs ≡ index left t
-  → k + 6 ≤ length xs
+  → k + 8 ≤ length xs
 idx-room xs t k left h d e =
-  let f : length (drop k xs) ≡ suc (suc (suc (suc (suc (suc (length (index (left - 1) (drop (next t) t)))))))) = rw (e, index-step left t h d) refl in
+  let f : length (drop k xs) ≡ suc (suc (suc (suc (suc (suc (suc (suc (length (index (left - 1) (drop (next t) t)))))))))) = rw (e, index-step left t h d) refl in
   omega (f, length-drop k xs)
