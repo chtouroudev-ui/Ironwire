@@ -47,6 +47,8 @@
   container image. Needs docker.
 - `browser-web.sh [FOLDER]`: asks that demo over HTTP/2 from Chromium, Firefox and WebKit, in the
   image of Playwright. Needs docker.
+- `soak.sh start|status|stop|remove`: an application that runs for weeks, with clients that check
+  its answers, in containers with small limits: [docs/soak.md](../docs/soak.md).
 - `bench-data.py BEFORE AFTER OUT`: compares two builds of
   `framework/examples/bench-crud` in turn, with the requests and the database
   of `bench/crud/run.py`.

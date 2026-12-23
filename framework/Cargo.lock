@@ -5828,6 +5828,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "soak"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "h2",
+ "http",
+ "ironwire-cache",
+ "ironwire-client",
+ "ironwire-data",
+ "ironwire-jobs",
+ "ironwire-web",
+ "ironwire-websocket",
+ "rcgen",
+ "rustix",
+ "sea-orm-migration",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "tracing",
+]
+
+[[package]]
 name = "socket2"
 version = "0.6.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
