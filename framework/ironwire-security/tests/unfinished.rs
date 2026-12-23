@@ -261,6 +261,12 @@ async fn one_address_does_not_keep_the_others_out() {
     provider.change(|it| it.token_delay = Duration::from_millis(400));
     let app = application_with(config(&provider), MemoryStore::default()).await;
     let floods: Vec<_> = (0..800).map(|_| tokio::spawn(flood(app.from_address(address(0))))).collect();
+    for _ in 0..200 {
+        if provider.token_load[2].load(Ordering::SeqCst) >= 4 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     tokio::time::sleep(Duration::from_millis(500)).await;
     // The flood alone has its share, and no more.
     assert_eq!(provider.token_load[2].load(Ordering::SeqCst), 4);

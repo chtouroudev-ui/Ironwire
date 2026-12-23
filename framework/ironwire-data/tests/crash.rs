@@ -45,15 +45,20 @@ async fn a_server_that_crashes() {
         let mut other = PgConnection::connect(&test.config.url).await.unwrap();
         let kill = "DO $$ BEGIN EXECUTE format('COPY (SELECT 1) TO PROGRAM %L', 'kill -9 ' || pg_backend_pid()); END $$";
         sqlx::raw_sql(kill).execute(&mut other).await.unwrap_err();
+        let start = Instant::now();
+        // The server takes a moment to end the others.
+        while failed.load(Relaxed) == 0 {
+            assert!(start.elapsed() < Duration::from_secs(60), "nothing noticed the crash");
+            sleep(Duration::from_millis(1)).await;
+        }
         // To recover takes as long as the disk needs.
-        let (then, start) = (right.load(Relaxed), Instant::now());
+        let then = right.load(Relaxed);
         while right.load(Relaxed) < then + 5000 {
             assert!(start.elapsed() < Duration::from_secs(60), "it did not come back");
             sleep(Duration::from_millis(20)).await;
         }
         let errors = failed.swap(0, Relaxed);
         println!("{errors} statements failed, and all is well after {} ms", start.elapsed().as_millis());
-        assert!(errors > 0, "nothing noticed the crash");
         sleep(Duration::from_millis(300)).await;
         assert_eq!(failed.load(Relaxed), 0, "it still fails");
     }

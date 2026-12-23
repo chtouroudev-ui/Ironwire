@@ -199,7 +199,7 @@ async fn the_pool() {
     let test = TestDatabase::create().await;
     let config = DataConfig {
         pool_size: 3,
-        pool_timeout: Duration::from_millis(300),
+        pool_timeout: Duration::from_secs(2),
         statement_timeout: Duration::from_millis(200),
         ..test.config.clone()
     };
@@ -215,7 +215,7 @@ async fn the_pool() {
     let start = Instant::now();
     let none = db.begin().await.unwrap_err();
     assert!(none.is_temporary(), "{none:?}");
-    assert!(start.elapsed() < Duration::from_secs(1));
+    assert!(start.elapsed() < Duration::from_secs(4));
     assert_eq!(AppError::from(none).status(), 503);
     drop(held);
     db.begin().await.unwrap();

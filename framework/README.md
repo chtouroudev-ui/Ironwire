@@ -1121,6 +1121,8 @@ async fn chat(user: User, upgrade: WebSocketUpgrade) -> Result<Response, AppErro
   `WRITE_TIMEOUT_SECONDS`. Each keeps its place among `MAX_CONNECTIONS`.
 - **It ends with a reason**: 1000 when the handler is done, 1011 after an error, which is
   in the log and not in the reason, 1001 when the server stops, or one of yours (`close`).
+  The server waits a second for the goodbye of the client before it hangs up.
+- Chromium, Firefox and WebKit talk with it over HTTP and HTTPS: `scripts/browser-websocket.sh`.
 - `receive` can wait next to something else in `tokio::select!`, and loses nothing.
 - Who the client is, is asked once, at the start: **a session that ends does not end the
   conversation**. If that matters, look again from time to time.
@@ -1301,7 +1303,8 @@ Perl.** An application without the feature needs none of that.
 - An event that fails waits in the topic `events.NAME.wait.MILLISECONDS` for its next try,
   so the others go on, and goes to `events_dead` after `KAFKA_MAX_DELIVERIES` (10).
 - Topics that are missing are made, with the number of replicas that the server has as its
-  default, which is 1 if nobody has changed it: set `KAFKA_REPLICAS=3` on a cluster. Topics
+  default, which is 1 if nobody has changed it: set `KAFKA_REPLICAS=3` on a cluster, and
+  `min.insync.replicas=2` in its servers, so that an event is on two of them before it counts. Topics
   that are there stay as they are, and then the user needs no right to make any.
 - Kafka deletes an event after `KAFKA_MAX_AGE_DAYS` (30), whether everybody had it or not.
 - An event whose handler kills the process is counted too, in the note that Kafka keeps
@@ -1313,7 +1316,10 @@ Perl.** An application without the feature needs none of that.
 - If somebody deletes the topic, it is made again, and events that were in it are gone. If
   somebody makes it again at once, within 10 s, consumers that are running can miss the
   first events in the new one: stop them before.
-- Not tested: a cluster of several servers, OAuth and Kerberos. There are no transactions
+- **A server of three can be away.** `scripts/test-kafka-cluster.sh` kills, stops and freezes the
+  one that leads, twice each, while two services publish and three read: 5,880 of 5,880 events
+  were handled once. For up to 31 seconds none was, until the others had taken over.
+- Not tested: two servers away at once, a network that is cut between them, OAuth and Kerberos. There are no transactions
   of Kafka: the inbox does what they are for, and in the same database as the work.
 - Events with the same key are not in order: an event has no key of yours.
 

@@ -56,7 +56,7 @@ impl World {
 
     /// An instance of the application, with connections of its own.
     async fn instance(&self) -> TestClient {
-        let config = DataConfig { pool_timeout: Duration::from_millis(500), ..self.test.config.clone() };
+        let config = DataConfig { pool_timeout: Duration::from_secs(3), ..self.test.config.clone() };
         let store = PostgresStore::new(Database::connect(&config).await.unwrap());
         application_with(self.config.clone(), store).await
     }

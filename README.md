@@ -64,7 +64,7 @@ The rules that no proof checks where Rust calls the core are in
   [HTTP/2 study](docs/study-http2.md) estimates about as much work as all the
   proven crates together, for almost no gain behind a proxy. The Rust framework
   [has it as an option](framework/README.md#http2), unproven, with limits for each client address,
-  and [HTTP/3](framework/README.md#http3) as an experiment.
+  [HTTP/3](framework/README.md#http3) as an experiment, and WebSocket, tried in three real browsers.
 
 The proofs cover how Ironwire reads a request, not how the proxy does. Ironwire
 does its half by refusing what could be read in two ways.
