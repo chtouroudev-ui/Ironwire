@@ -1,5 +1,7 @@
 # Ironwire
 
+[![proofs](https://github.com/chtouroudev-ui/Ironwire/actions/workflows/proofs.yml/badge.svg)](https://github.com/chtouroudev-ui/Ironwire/actions/workflows/proofs.yml)
+
 An HTTP/1.1 core for backends whose parsers, router and response writers come
 with machine-checked proofs, written in
 [Rattle](https://github.com/anthropics/rattle).
