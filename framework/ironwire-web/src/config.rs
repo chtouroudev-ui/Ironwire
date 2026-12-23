@@ -7,6 +7,19 @@ use std::time::Duration;
 
 /// The settings of a server. `Config::default()` has the defaults below, and
 /// `Config::from_env()` changes those whose variable is set.
+///
+/// ```
+/// use ironwire_web::Config;
+/// use std::time::Duration;
+///
+/// // A later version can have more fields, so name only yours.
+/// let config = Config { request_timeout: Duration::from_secs(5), ..Config::default() };
+/// assert_eq!(config.address.to_string(), "127.0.0.1:8080");
+///
+/// let config = Config::from_variables(|name| (name == "PORT").then(|| "9000".to_string()))?;
+/// assert_eq!(config.address.port(), 9000);
+/// # Ok::<(), std::io::Error>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct Config {
     /// `HOST` and `PORT`: where to listen. 127.0.0.1:8080.

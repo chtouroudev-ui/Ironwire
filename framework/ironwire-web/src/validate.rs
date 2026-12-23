@@ -60,6 +60,29 @@ impl Invalid {
 
 /// An argument that passed its own checks: `Valid<Json<T>>`, `Valid<Query<T>>`
 /// or `Valid<Path<T>>`, where `T` is `Validate`.
+///
+/// ```
+/// use ironwire_web::{Invalid, Json, Router, Valid, Validate, post};
+///
+/// #[derive(serde::Deserialize)]
+/// struct Order {
+///     pieces: u32,
+/// }
+///
+/// impl Validate for Order {
+///     fn validate(&self, invalid: &mut Invalid) {
+///         invalid.check((1..=100).contains(&self.pieces), "pieces", "must be 1 to 100");
+///     }
+/// }
+///
+/// // It only runs with 1 to 100 pieces. Others get a 422 that names the field.
+/// async fn order(Valid(Json(order)): Valid<Json<Order>>) -> String {
+///     format!("{} pieces", order.pieces)
+/// }
+///
+/// let app = Router::new().route("/orders", post(order)).with_state(());
+/// # let _ = app;
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct Valid<E>(pub E);
 

@@ -1,9 +1,11 @@
 # A PostgreSQL to develop with (`docker compose up --wait db`), and the
-# application in its image (`docker compose up --build --wait app`). Both
+# application in its image (`docker compose up --build --wait app`), also with
+# HTTPS in front of it (`docker compose --profile https up --build --wait`). All
 # listen on 127.0.0.1 only. The passwords are in .env, which git ignores.
 services:
   db:
     image: postgres:17.12-alpine
+    restart: unless-stopped
     environment:
       # Of the superuser `postgres`, which only roles.sh uses.
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/new-app.sh}
@@ -22,6 +24,7 @@ services:
       retries: 60
   app:
     image: starter
+    restart: unless-stopped
     build:
       context: .
       args: { IRONWIRE: "../" }
@@ -37,5 +40,26 @@ services:
     security_opt: ["no-new-privileges:true"]
     # It answers the requests in flight on SIGTERM.
     stop_grace_period: 35s
+  # HTTPS for the application. For others than this machine, .env needs SITE, the
+  # name of the server, PUBLISH=0.0.0.0 and HTTPS_PORT=443: Caddy then gets a
+  # certificate for that name from Let's Encrypt.
+  https:
+    image: caddy:2-alpine
+    profiles: [https]
+    restart: unless-stopped
+    depends_on: { app: { condition: service_started } }
+    environment:
+      SITE: ${SITE:-localhost}
+    ports: ["${PUBLISH:-127.0.0.1}:${HTTPS_PORT:-8443}:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # The certificates and their keys.
+      - https:/data
+    read_only: true
+    tmpfs: [/config]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
 volumes:
   db: {}
+  https: {}

@@ -1,0 +1,11 @@
+# HTTPS in front of the application. SITE is the name of the server. For the default,
+# localhost, Caddy signs the certificate itself, so clients do not trust it.
+{$SITE:localhost} {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	# It asks the application whether it is ready, and answers 503 as long as it is not.
+	reverse_proxy app:8080 {
+		health_uri /ready
+		health_interval 5s
+	}
+}

@@ -16,6 +16,30 @@ use std::sync::Arc;
 ///
 /// Arguments are read from left to right. `Json`, `Form`, `Bytes`, `String` and
 /// `Request` take the body, so a handler can have one of them.
+///
+/// An argument of your own, here the language that a client asks for:
+///
+/// ```
+/// use ironwire_web::{AppError, FromRequest, Request, Router, get};
+///
+/// struct Language(String);
+///
+/// impl<S: Sync> FromRequest<S> for Language {
+///     type Rejection = AppError;
+///
+///     async fn from_request(request: &mut Request, _: &S) -> Result<Language, AppError> {
+///         let field = request.headers().get("accept-language").and_then(|it| it.to_str().ok());
+///         Ok(Language(field.unwrap_or("en").to_string()))
+///     }
+/// }
+///
+/// async fn hello(Language(language): Language) -> String {
+///     format!("you read {language}")
+/// }
+///
+/// let app = Router::new().route("/", get(hello)).with_state(());
+/// # let _ = app;
+/// ```
 pub trait FromRequest<S>: Sized {
     /// The response if it cannot be read.
     type Rejection: IntoResponse;

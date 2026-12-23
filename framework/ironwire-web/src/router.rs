@@ -80,6 +80,31 @@ struct Route<S> {
 /// Every application also answers `GET /health` with `{"status":"ok"}` as long
 /// as it runs, and `GET /ready` with 503 once it is stopping or when a
 /// `ready_check` fails, unless it has these routes itself.
+///
+/// ```
+/// use ironwire_web::{Path, Router, SafeHeaders, State, get};
+///
+/// #[derive(Clone)]
+/// struct Shop {
+///     name: &'static str,
+/// }
+///
+/// async fn list(State(shop): State<Shop>) -> String {
+///     format!("the items of {}", shop.name)
+/// }
+///
+/// async fn show(Path(id): Path<u32>) -> String {
+///     format!("item {id}")
+/// }
+///
+/// async fn add(name: String) -> String {
+///     format!("{name} is new")
+/// }
+///
+/// let items = Router::new().route("/", get(list).post(add)).route("/:id", get(show));
+/// let app = Router::new().nest("/items", items).layer(SafeHeaders).with_state(Shop { name: "Ada" });
+/// # let _ = app;
+/// ```
 pub struct Router<S = ()> {
     routes: Vec<Route<S>>,
     layers: Vec<Wrap>,

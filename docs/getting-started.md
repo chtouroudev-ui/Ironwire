@@ -1,12 +1,18 @@
 # Getting started
 
-From a clone of this repository to a service of your own, with a database,
-tests and a container image. **The framework is unproven**; only the HTTP core
+From an empty folder to a service of your own on a server, with a database, tests, a
+container image and HTTPS. **The framework is unproven**; only the HTTP core
 under it is proven. See [trust.md](trust.md).
 
 You need x86-64 Linux with AVX2, Docker with Compose, a C linker (`gcc`),
 `curl`, and [rustup](https://rustup.rs), which fetches the right compiler by
-itself. `scripts/test-guide.sh` runs the commands below as they are written.
+itself. `scripts/test-guide.sh` runs the commands below as they are written, but for
+those of [On a server](#8-on-a-server), which need one.
+
+```
+git clone https://github.com/chtouroudev-ui/Ironwire.git
+cd Ironwire
+```
 
 ## 1. The proven core
 
@@ -102,10 +108,112 @@ docker compose down
 
 This keeps the data. `docker compose down --volumes` deletes it too.
 
-## 6. Make it yours
+## 6. A route of your own
 
-- `src/note.rs` has the table, its migration and the handlers. To add a table,
-  copy it, and add its migration and its routes in `src/lib.rs`.
+The number of notes, at `/stats`. A handler takes what it needs as arguments, and
+`?` turns an error of the database into a 500 that says nothing about it:
+
+```sh
+cat > src/stats.rs << 'EOF'
+//! Numbers about the notes.
+
+use ironwire_data::{DataError, Database, sqlx};
+use ironwire_web::{AppError, Json, State};
+use serde::Serialize;
+
+#[derive(Serialize)]
+pub struct Stats {
+    notes: i64,
+}
+
+pub async fn show(State(db): State<Database>) -> Result<Json<Stats>, AppError> {
+    let count = sqlx::query_scalar("SELECT count(*) FROM notes").fetch_one(&db).await;
+    Ok(Json(Stats { notes: count.map_err(DataError::from)? }))
+}
+EOF
+sed -i 's|^mod note;|mod note;\nmod stats;|; s|^        .ready_check|        .route("/stats", get(stats::show))\n&|' src/lib.rs
+```
+
+The last line adds `mod stats;` and `.route("/stats", get(stats::show))` to
+`src/lib.rs`. A test of it, without a network, on a database of its own:
+
+```sh
+cat >> tests/api.rs << 'EOF'
+
+#[tokio::test]
+async fn counts_the_notes() {
+    let (test, client) = start().await;
+    client.post("/notes").json(&json!({ "title": "Milk" })).send().await;
+    assert_eq!(client.get("/stats").send().await.json::<Value>(), json!({ "notes": 1 }));
+    test.remove().await;
+}
+EOF
+docker compose up --wait db
+cargo test
+```
+
+- `src/note.rs` has a table with its migration and handlers. To add a table, copy
+  it, and add its migration and its routes in `src/lib.rs`. A migration that has
+  run somewhere never changes again.
 - [framework/README.md](../framework/README.md) explains the rest: arguments,
   errors, middleware, transactions, sign-in, calls and events between services,
   traces.
+
+## 7. With HTTPS
+
+`compose.yaml` can put [Caddy](https://caddyserver.com) in front of it, which does
+the HTTPS. On this machine it signs its certificate itself, so `curl` needs `-k`:
+
+```sh
+docker compose --profile https up --build --wait
+curl -k --retry 20 --retry-all-errors --fail https://localhost:8443/stats
+```
+
+## 8. On a server
+
+The server needs Docker with Compose and a name in the DNS that leads to it, and
+port 443 open. It needs no Rust and no copy of this repository: build the image
+here, and take it there with four files. In place of `you@example.org`, write your
+own:
+
+```
+docker save notes | ssh you@example.org docker load
+ssh you@example.org mkdir -p notes
+scp compose.yaml Caddyfile roles.sh .env you@example.org:notes/
+```
+
+There, add these lines to `notes/.env`, with the name of your server. **From then on
+everybody can reach the application**, so read [trust.md](trust.md) first, and give
+it [sign-in](../framework/README.md#sign-in) if not everybody may use it:
+
+```
+SITE=example.org
+PUBLISH=0.0.0.0
+HTTPS_PORT=443
+```
+
+Then, in the folder `notes` on the server:
+
+```
+docker compose --profile https up --wait --no-build
+```
+
+Caddy gets a certificate for the name from Let's Encrypt, and renews it. All starts
+again with the machine. For a new version, build the image here, take it there as
+before, and run the same command: the old one answers what it has begun, and then
+the new one starts, so there are some seconds without an answer.
+
+## 9. A copy of the data
+
+Without one, the data is gone with the disk. This writes all of it to a file, while
+the application runs, and reads it back:
+
+```sh
+docker compose exec -T db pg_dump -U postgres -Fc notes > notes.dump
+docker compose exec -T db pg_restore -U postgres --clean --if-exists --single-transaction -d notes < notes.dump
+```
+
+Let the server do the first one each night, keep the file on another machine, and
+try the second one before you need it. The file has all the data, so protect it
+like the database. Compose takes the name of the database from that of the
+application: here `notes`.
