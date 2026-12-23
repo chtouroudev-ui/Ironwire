@@ -3,7 +3,7 @@
 # listen on 127.0.0.1 only. The passwords are in .env, which git ignores.
 services:
   db:
-    image: postgres:17.6-alpine
+    image: postgres:17.12-alpine
     environment:
       # Of the superuser `postgres`, which only roles.sh uses.
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/new-app.sh}

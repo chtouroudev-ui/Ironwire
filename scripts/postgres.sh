@@ -14,7 +14,7 @@
 set -euo pipefail
 name=ironwire-postgres
 port=${IRONWIRE_PG_PORT:-55433}
-image=${IRONWIRE_PG_IMAGE:-postgres:17.6-alpine}
+image=${IRONWIRE_PG_IMAGE:-postgres:17.12-alpine}
 file=framework/.postgres.env
 
 case ${1:-} in
