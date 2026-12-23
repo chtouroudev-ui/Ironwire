@@ -23,7 +23,7 @@ short, from the repository root, once the core is built (`scripts/build-core.sh`
 | Crate | What it is for |
 |---|---|
 | `ironwire-core` | safe Rust calls to the proven crates |
-| `ironwire-web` | server, routes, typed arguments, validation, middleware, errors, health checks; limits on memory, slow clients and connections of one address; safe headers for browsers; HTTPS, if you ask for it |
+| `ironwire-web` | server, routes, typed arguments, validation, middleware, errors, health checks; limits on memory, slow clients and connections of one address; safe headers for browsers; HTTPS and HTTP/2, if you ask for them |
 | `ironwire-data` | PostgreSQL with SeaORM and SQLx: pool, repositories, transactions, migrations; the same with SQLite, in one file, for one instance |
 | `ironwire-mongo` | MongoDB with the official driver: repositories, filters in which a value is only a value, transactions |
 | `ironwire-search` | full text search with OpenSearch or Elasticsearch: what somebody typed is only words, and a result is whole or an error |
@@ -138,7 +138,7 @@ let client = ironwire_test::TestClient::new(app);
 assert_eq!(client.get("/greet/you").send().await.json::<String>(), "Hello you");
 ```
 
-What it does not do: HTTP/2, TLS unless you ask for it (the next section),
+What it does not do: TLS and HTTP/2 unless you ask for them (the next sections),
 and request bodies as a stream, since the proven connection machine only
 answers complete requests. A connection ends after 1,000
 requests, for the same reason. `docs/benchmarks.md` has its speed.
@@ -166,7 +166,7 @@ match TlsConfig::from_env()? {
   the log, and the last good ones stay in use, **also once they have expired**.
   Write the new files under other names and rename them into place: a look in the middle of a
   write can take a chain without its upper certificates, until the next look.
-- TLS 1.3 and 1.2, and HTTP/1.1 only.
+- TLS 1.3 and 1.2, and HTTP/1.1; for HTTP/2, see [below](#http2).
 - A handshake has `TLS_HANDSHAKE_TIMEOUT_SECONDS` (10) and counts as a connection: for
   `MAX_CONNECTIONS`, and for those of its address. A slow one holds up no other.
 - `HTTP_PORT` is a second port that only sends browsers to `APP_URL`, with a 308, whatever the
@@ -178,7 +178,7 @@ match TlsConfig::from_env()? {
   has to come with HTTPS too.
 
 It does not do: getting certificates (ACME), so something else has to renew the files; more than
-one certificate; certificates of clients; answers about revoked certificates (OCSP); HTTP/2; the
+one certificate; certificates of clients; answers about revoked certificates (OCSP); the
 address of `ironwire-manage`, which stays HTTP. It costs about a quarter more processor time for
 a request on an open connection, five times as much or more for a new one, and 8 KiB more memory
 for one that waits; see [`docs/benchmarks.md`](../docs/benchmarks.md#2026-12-23-https-in-ironwire-web). Nothing of it is proven, and it had no outside
@@ -941,6 +941,59 @@ has to have; groups in groups, but for a filter that the server knows, such as
 another one; a new password; Kerberos; changes in the directory. **A person who loses a group
 or is locked keeps their session until it ends**: `Sessions::end_all` ends it. It was tested
 with OpenLDAP only, and not with Active Directory. It had no outside security review.
+
+## HTTP/2
+
+The feature `http2` of `ironwire-web` adds HTTP/2 to [HTTPS](#https), with the crate
+[`h2`](https://crates.io/crates/h2) (0.4.21). Without the feature, nothing of it is compiled.
+Clients that can speak it get it, and all others HTTP/1.1, on the same port. Handlers,
+middleware, extractors and the settings above stay as they are; `request.version()` says which
+it was. Behind a proxy it gives next to nothing, since the proxy already speaks HTTP/2 with
+browsers ([study](../docs/study-http2.md)).
+
+**A request of HTTP/2 does not come through the proven parsers of HTTP/1.1.** Its frames, the
+compression of its header fields (HPACK), the states of its streams, flow control, and where its
+body ends are the work of `h2`, and nothing about them is proven. After that, `ironwire-web`
+writes the head that `h2` has decoded as one of HTTP/1.1, and reads that with the same code as
+any other. So the same proven functions still decide what is a valid request:
+
+| Step | Proven functions of HTTP/1.1 | For HTTP/2 |
+|---|---|---|
+| request line, header block | `parse_head` | on the text written from what `h2` decoded, with `push_field` |
+| the header fields | `read_fields` | the same |
+| framing of the body | `framing` | only to check `Content-Length`; `h2` gives the bytes, which are counted against it |
+| chunks and trailers | `chunk_size`, `parse_field` | not used |
+| what comes next on the connection | `Lifecycle`, `persistent` | not used |
+| route and values of the path | `dispatch_indexed`, `param`, `check_value` | the same |
+| head of the answer | `push_status`, `push_field`, `push_content_length` | only to check it; `h2` writes the bytes |
+
+What this does not show: that the client sent what `h2` has decoded.
+
+- **Settings**: `HTTP2=false` turns it off without a new build. `HTTP2_MAX_STREAMS` (100) is how
+  many requests of one connection are worked on at once.
+- **The limits of HTTP/1.1 hold for each request**: size of the head and of the body, time to
+  read it, upload rate, `WRITE_TIMEOUT_SECONDS`, 1,000 requests for each connection. All
+  bodies of a connection together count for `MAX_BODIES_BYTES`, but for the first 8 KiB.
+- **`MAX_CONNECTIONS` also bounds requests**: each connection has one, and all of them together
+  have as many more as the number says. Beyond it, a request gets a 503.
+- **A request that the client takes back goes on**, as in HTTP/1.1 when a client hangs up, and
+  keeps its place among `HTTP2_MAX_STREAMS` until its handler is done.
+- **A connection ends** (`ENHANCE_YOUR_CALM`) after 100 resets more than requests that were
+  finished, or 1,000 frames more than a client needs for what it asks and reads. That is for the
+  known attacks: Rapid Reset, MadeYouReset, CONTINUATION, HPACK bombs, and floods of `PING`,
+  `SETTINGS`, `PRIORITY`, `WINDOW_UPDATE` and empty frames; a test plays each of them.
+- **`:authority` is the `Host`** of the request. If there are both, they have to be the same.
+  It is read a little more strictly than in HTTP/1.1.
+- At a stop, clients hear that they should ask no more (`GOAWAY`), and get the answers to what
+  they have asked.
+
+It does not do: HTTP/2 without TLS (`h2c`), server push, priorities, trailers for handlers or in
+answers (so no gRPC), and WebSocket over HTTP/2, for which browsers open a connection of
+HTTP/1.1 by themselves. It costs the
+server about half as much processor time again as HTTP/1.1 over TLS for each request, and 12 KiB
+more memory for a connection that waits
+([`docs/benchmarks.md`](../docs/benchmarks.md#2026-12-23-http2-in-ironwire-web)). It had no
+outside security review.
 
 ## WebSocket
 

@@ -45,6 +45,9 @@ pub(crate) struct Shared {
     pub stage: watch::Sender<Stage>,
     /// How many bytes of bodies are held now.
     pub bodies: AtomicUsize,
+    /// The requests of HTTP/2 that are not the only one of their connection.
+    #[cfg(feature = "http2")]
+    pub more_requests: Arc<Semaphore>,
     #[cfg(feature = "tls")]
     tls: Option<Arc<Tls>>,
 }
@@ -53,6 +56,8 @@ impl Shared {
     fn new(app: App, config: Config) -> Shared {
         Shared {
             app,
+            #[cfg(feature = "http2")]
+            more_requests: Arc::new(Semaphore::new(config.max_connections.min(Semaphore::MAX_PERMITS))),
             config,
             stage: watch::Sender::new(Stage::Running),
             bodies: AtomicUsize::new(0),
@@ -330,8 +335,14 @@ impl Server {
                                     () = closing => None,
                                     () = connection::asked_to_leave(&seat) => None,
                                 };
-                                if let Some(stream) = stream {
-                                    connection::run(stream, Some(peer), server.0.clone(), seat).await;
+                                match stream {
+                                    #[cfg(feature = "http2")]
+                                    Some(stream) if crate::tls::is_http2(&stream) => {
+                                        let most = tls.max_streams();
+                                        crate::http2::run(stream, Some(peer), server.0.clone(), seat, most).await;
+                                    }
+                                    Some(stream) => connection::run(stream, Some(peer), server.0.clone(), seat).await,
+                                    None => {}
                                 }
                                 drop((place, of_address));
                             });

@@ -28,9 +28,10 @@ use tower_service::Service;
 
 /// The settings of HTTPS, for `Server::with_tls`.
 ///
-/// TLS 1.3 and 1.2, and HTTP/1.1 only. The files can be replaced while the server runs, as
-/// those do that renew certificates: new connections then get the new one. If the new
-/// files are not good, that is in the log, and the old ones stay in use.
+/// TLS 1.3 and 1.2, and HTTP/1.1; HTTP/2 too, with the feature `http2`. The files can be
+/// replaced while the server runs, as those do that renew certificates: new connections then
+/// get the new one. If the new files are not good, that is in the log, and the old ones stay
+/// in use.
 #[derive(Clone, Debug)]
 pub struct TlsConfig {
     /// `TLS_CERT_FILE`: the certificate of the server, and after it those between it and one
@@ -56,6 +57,17 @@ pub struct TlsConfig {
     /// the header out. Start with an hour: **a browser holds on to it, and there is no way
     /// back before the time is over**. It is for all ports of the name.
     pub hsts: Duration,
+    /// `HTTP2`: whether clients that can speak HTTP/2 get it. `true`; without the feature
+    /// `http2`, there is no such setting, and none gets it.
+    #[cfg(feature = "http2")]
+    pub http2: bool,
+    /// `HTTP2_MAX_STREAMS`: how many requests of one connection the server works on at once.
+    /// More are refused, and the client may send them again. 100.
+    ///
+    /// Besides one for each connection, all connections together have `Config::max_connections`
+    /// of them. One more gets 503.
+    #[cfg(feature = "http2")]
+    pub http2_max_streams: u32,
 }
 
 impl TlsConfig {
@@ -68,6 +80,10 @@ impl TlsConfig {
             url: None,
             redirect: None,
             hsts: Duration::ZERO,
+            #[cfg(feature = "http2")]
+            http2: true,
+            #[cfg(feature = "http2")]
+            http2_max_streams: 100,
         }
     }
 
@@ -95,9 +111,22 @@ impl TlsConfig {
             url: optional(&variable, "APP_URL")?,
             redirect: optional(&variable, "HTTP_PORT")?,
             hsts: seconds("HSTS_SECONDS", default.hsts)?,
+            #[cfg(feature = "http2")]
+            http2: optional(&variable, "HTTP2")?.unwrap_or(default.http2),
+            #[cfg(feature = "http2")]
+            http2_max_streams: optional(&variable, "HTTP2_MAX_STREAMS")?.unwrap_or(default.http2_max_streams),
             ..default
         }))
     }
+}
+
+#[cfg(feature = "http2")]
+const HTTP2: &[u8] = b"h2";
+
+/// Whether the client and the server have agreed on HTTP/2.
+#[cfg(feature = "http2")]
+pub(crate) fn is_http2(stream: &TlsStream<TcpStream>) -> bool {
+    stream.get_ref().1.alpn_protocol() == Some(HTTP2)
 }
 
 /// What the server needs of it.
@@ -135,6 +164,10 @@ impl Tls {
         if config.reload.is_zero() || config.handshake_timeout.is_zero() {
             return Err(invalid("TLS_RELOAD_SECONDS and TLS_HANDSHAKE_TIMEOUT_SECONDS must be at least 1"));
         }
+        #[cfg(feature = "http2")]
+        if config.http2_max_streams == 0 {
+            return Err(invalid("HTTP2_MAX_STREAMS must be at least 1; HTTP2=false turns HTTP/2 off"));
+        }
         // From this, a browser also learns whether a cookie is only for HTTPS.
         let url = config.url.as_deref().map(|it| it.get(..8).unwrap_or(it));
         if url.is_some_and(|it| !it.eq_ignore_ascii_case("https://")) {
@@ -149,6 +182,11 @@ impl Tls {
             .map_err(io::Error::other)?;
         let mut tls = tls.with_no_client_auth().with_cert_resolver(current.clone());
         tls.alpn_protocols = vec![b"http/1.1".to_vec()];
+        #[cfg(feature = "http2")]
+        if config.http2 {
+            // The first that the client has too.
+            tls.alpn_protocols.insert(0, HTTP2.to_vec());
+        }
         let hsts = Some(config.hsts.as_secs()).filter(|it| *it > 0);
         let hsts = hsts.map(|it| HeaderValue::try_from(format!("max-age={it}")).expect("digits are valid"));
         Ok(Tls {
@@ -161,6 +199,11 @@ impl Tls {
             hsts,
             redirect,
         })
+    }
+
+    #[cfg(feature = "http2")]
+    pub fn max_streams(&self) -> usize {
+        self.config.http2_max_streams as usize
     }
 
     /// None if there is no encryption in time, or the client wants something else.

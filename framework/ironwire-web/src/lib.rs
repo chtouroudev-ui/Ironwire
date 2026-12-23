@@ -33,6 +33,8 @@ mod error;
 mod extract;
 mod handler;
 mod headers;
+#[cfg(feature = "http2")]
+mod http2;
 mod logging;
 mod params;
 mod response;

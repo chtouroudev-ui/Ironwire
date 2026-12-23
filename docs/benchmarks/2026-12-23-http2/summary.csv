@@ -1,0 +1,37 @@
+date: 2026-12-23T10:34:20Z
+commit: 8f20c87-dirty
+cpu: 12th Gen Intel(R) Core(TM) i5-12400F, 12 threads
+kernel: 7.0.0-48-generic
+load average before: 5.42 9.60 9.11
+protocol,what,connections,streams of each,round,requests/s,server cpu us/request,most memory MiB
+https,keep,64,1,1,311143,12.2,12
+h2,keep,64,1,1,243522,18.9,16
+h2,keep,4,16,1,263341,18.7,13
+h2,keep,64,16,1,463548,15.5,27
+https,echo,16,1,1,38157,120.5,13
+h2,echo,16,1,1,23525,221.0,16
+h2,echo,1,16,1,7634,200.0,14
+https,new,32,1,1,8134,332.0,13
+h2,new,32,1,1,7884,369.0,15
+https,keep,64,1,2,285511,13.8,12
+h2,keep,64,1,2,177597,19.2,17
+h2,keep,4,16,2,154299,18.6,14
+h2,keep,64,16,2,194454,19.2,30
+https,echo,16,1,2,15984,143.0,13
+h2,echo,16,1,2,11563,211.0,19
+h2,echo,1,16,2,4364,224.0,16
+https,new,32,1,2,3875,372.0,14
+h2,new,32,1,2,5837,381.0,16
+https,keep,64,1,3,258553,11.5,12
+h2,keep,64,1,3,152877,19.6,17
+h2,keep,4,16,3,153908,20.9,14
+h2,keep,64,16,3,220978,20.1,29
+https,echo,16,1,3,17059,151.0,12
+h2,echo,16,1,3,9370,256.5,18
+h2,echo,1,16,3,4204,221.0,15
+https,new,32,1,3,3868,360.0,14
+h2,new,32,1,3,3579,414.0,17
+protocol,what,connections,streams of each,KiB for each connection
+https,idle,2000,0,24.6
+h2,idle,2000,0,36.8
+h2,hold,100,99,538.3

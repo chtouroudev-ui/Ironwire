@@ -114,6 +114,11 @@ async fn start(config: Config, change: impl FnOnce(&mut TlsConfig)) -> Running {
     let (authority, files) = (Authority::new(), Files::new());
     files.write(&authority.issue("localhost", 2100));
     let mut tls = files.config();
+    // Here everything is HTTP/1.1. tests/http2.rs has the rest.
+    #[cfg(feature = "http2")]
+    {
+        tls.http2 = false;
+    }
     change(&mut tls);
     let server = Server::with_tls(app(), Config { access_log: false, ..config }, &tls).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
