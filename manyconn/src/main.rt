@@ -19,7 +19,7 @@ use router::{dispatch, param, parse_number, Digits, Dispatch, Param};
 /// The port, on 127.0.0.1 only.
 const PORT: u16 = 18192;
 /// How many connections at once; one more is closed at once.
-const SLOTS: usize = 64;
+const SLOTS: usize = 256;
 /// The buffer of each connection.
 const SIZE: usize = 16384;
 /// Linux's numbers.

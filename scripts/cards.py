@@ -28,6 +28,7 @@ CARDS = os.path.join(ROOT, "docs", "cards")
 MODULES = [("crates/" + name, name) for name in sorted(os.listdir(os.path.join(ROOT, "crates")))
            if os.path.isfile(os.path.join(ROOT, "crates", name, "BUILD.bazel"))]
 MODULES.append(("oneconn", "oneconn"))
+MODULES.append(("manyconn", "manyconn"))
 
 FINGERPRINT = re.compile(rb"rattle ([0-9a-f]{16}) proof")
 

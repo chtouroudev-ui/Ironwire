@@ -46,7 +46,7 @@ jobs:
           echo "common --override_module=rattle=$RUNNER_TEMP/rattle/src/rattle" > "$GITHUB_WORKSPACE/user.bazelrc"
 
       - name: Build, which checks every proof
-        run: bazel build --define checked=off //crates/... //oneconn
+        run: bazel build --define checked=off //crates/... //oneconn //manyconn
 
       - name: Test the proven crates
         run: bazel test --define checked=off //crates/...
