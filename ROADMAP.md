@@ -532,5 +532,47 @@ copied into this repository.
      next to nothing. Reopen for gRPC, a deployment with no proxy, or a
      measured bottleneck on the hop.
 
+### Toward a framework that others can use
+
+Planned on 2026-12-23. None has started. Even once Rattle is stable, its
+proofs cover only the proven core; what a team needs to use the framework
+is around it.
+
+1. **Install without Bazel or Rattle.** Today a Rust user has to build
+   `libironwire_core.so` with Bazel and Rattle, which takes hours and much
+   disk.
+   - Steps: attach the built library to each release, with its SHA-256;
+     let `framework/ironwire-core/build.rs` fetch it and check the hash
+     when `IRONWIRE_CORE_LIB_DIR` is not set; publish the crates on
+     crates.io (they are `publish = false`); then other targets than
+     Linux x86-64, as far as Rattle supports them.
+   - Gate: a new project with only `ironwire-web` in its `Cargo.toml`
+     builds and serves, on a machine with no Bazel.
+2. **A stable API.** Semantic versions, a list of changes with each
+   release, and a guide to move from one version to the next.
+   - Gate: a release that changes a public item says so, and the guide
+     shows the change.
+3. **Documentation for users.** API docs (docs.rs once the crates are
+   published), one tutorial from an empty folder to a deployed
+   application, and a template so that one command starts a project.
+   - Gate: someone who has not seen the project follows the tutorial to
+     the end with no help.
+4. **Security over time.** `SECURITY.md` (how to report a flaw, and what
+   happens then), automatic updates of dependencies, and `cargo audit` in
+   CI. An outside review of sign-in, the most exposed part, is for the
+   owner to arrange; the reviews so far were by Claude.
+   - Gate: CI fails on a dependency with a known advisory.
+5. **Real applications.** One or two applications that run for weeks,
+   watched for memory growth, restarts and slow answers, to find what the
+   tests do not.
+   - Gate: a written report of what ran, for how long, and what broke.
+
+Also planned on 2026-12-23, and listed here so that each has one owner:
+a proven loop that accepts and serves many connections, from `oneconn`;
+a proven tree of routes; CI that checks the proofs on each PR; HTTP/2 and
+HTTP/3 as options of `ironwire-web`, tested and not proven; WebSocket in a
+real browser, Kafka with several brokers, and the cost of new HTTPS
+connections; fuzzing of the Rust parsers.
+
 Not planned: TLS, QUIC and cryptography in Rattle. They need an outside
 security review, and the reverse proxy already terminates HTTPS.
