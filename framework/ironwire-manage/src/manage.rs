@@ -87,7 +87,11 @@ impl Manage {
             address,
             max_body: 1 << 10,
             max_bodies: 1 << 20,
+            // Whoever says nothing makes room for a probe, also one from the same address.
             max_connections: 100,
+            make_room: true,
+            first_request_timeout: seconds(2),
+            idle_timeout: seconds(30),
             read_timeout: seconds(5),
             request_timeout: seconds(10),
             write_timeout: seconds(5),

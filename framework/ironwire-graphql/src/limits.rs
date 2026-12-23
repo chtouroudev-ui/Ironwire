@@ -62,16 +62,28 @@ pub(crate) struct Size {
     pub depth: usize,
 }
 
-/// The size of the largest operation. None if a fragment is in itself. Looks at each fragment
-/// once, however often it is used.
+/// The most operations and fragments of one document. `async-graphql` goes through all of
+/// them, also if they are not used.
+const MOST_OPERATIONS: usize = 20;
+const MOST_FRAGMENTS: usize = 100;
+
+pub(crate) fn has_too_many(document: &ExecutableDocument) -> bool {
+    document.operations.iter().count() > MOST_OPERATIONS || document.fragments.len() > MOST_FRAGMENTS
+}
+
+/// The size of all operations and all fragments together, whether they are used or not, and
+/// the largest depth. None if a fragment is in itself. Looks at each fragment once, however
+/// often it is used.
 pub(crate) fn size(document: &ExecutableDocument) -> Option<Size> {
     let mut known = HashMap::new();
-    let mut largest = Size::default();
-    for (_, operation) in document.operations.iter() {
-        let one = measure(document, &operation.node.selection_set.node, &mut known)?;
-        largest = Size { fields: largest.fields.max(one.fields), depth: largest.depth.max(one.depth) };
+    let operations = document.operations.iter().map(|it| &it.1.node.selection_set.node);
+    let fragments = document.fragments.values().map(|it| &it.node.selection_set.node);
+    let mut all = Size::default();
+    for set in operations.chain(fragments) {
+        let one = measure(document, set, &mut known)?;
+        all = Size { fields: all.fields.saturating_add(one.fields), depth: all.depth.max(one.depth) };
     }
-    Some(largest)
+    Some(all)
 }
 
 /// `known` has none for a fragment that is being looked at.
@@ -142,16 +154,29 @@ mod tests {
     }
 
     #[test]
+    fn counts() {
+        let of = |operations: usize, fragments: usize| {
+            let operations = (0..operations).map(|it| format!("query q{it} {{ a }} "));
+            let fragments = (0..fragments).map(|it| format!("fragment f{it} on Q {{ a }} "));
+            has_too_many(&parse_query(operations.chain(fragments).collect::<String>()).unwrap())
+        };
+        assert!(!of(20, 100) && of(21, 0) && of(1, 101));
+    }
+
+    #[test]
     fn sizes() {
         let of = |query: &str| size(&parse_query(query).unwrap());
         let is = |fields, depth| Some(Size { fields, depth });
         assert_eq!(of("{ a b { c } }"), is(3, 2));
         assert_eq!(of("{ a ... { b } }"), is(3, 2));
-        assert_eq!(of("query x { a } query y { a b }"), is(2, 1));
-        assert_eq!(of("{ ...f ...f } fragment f on Q { a b }"), is(6, 2));
+        assert_eq!(of("query x { a } query y { a b }"), is(3, 1));
+        assert_eq!(of("{ ...f ...f } fragment f on Q { a b }"), is(8, 2));
         assert_eq!(of("{ ...f } fragment f on Q { a ...f }"), None);
         assert_eq!(of("{ ...f } fragment f on Q { ...g } fragment g on Q { ...f }"), None);
         assert_eq!(of("{ ...missing a }"), is(1, 1));
+        // Not used, and still there.
+        assert_eq!(of("{ a } fragment f on Q { a { b } }"), is(3, 2));
+        assert_eq!(of("{ a } fragment f on Q { ...f }"), None);
         // 2 to the 100.
         let mut query = "{ ...f0 }".to_string();
         for number in 0..100 {

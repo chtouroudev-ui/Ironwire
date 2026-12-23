@@ -3,6 +3,8 @@
 use crate::config::{LdapConfig, Tls, filled};
 use crate::error::DirectoryError;
 use ironwire_security::AuthUser;
+use ironwire_security::turns::Turns;
+use ironwire_web::PeerAddr;
 use ironwire_web::settings::invalid;
 use ldap3::{Ldap, LdapConnAsync, LdapConnSettings, LdapError, LdapResult, Scope, SearchEntry, SearchOptions};
 use rustls::pki_types::CertificateDer;
@@ -11,7 +13,6 @@ use rustls::{ClientConfig, RootCertStore};
 use std::collections::HashMap;
 use std::io;
 use std::sync::Arc;
-use tokio::sync::Semaphore;
 use tokio::task::AbortHandle;
 use tokio::time::timeout;
 use url::Url;
@@ -60,7 +61,7 @@ struct Inner {
     url: Url,
     settings: LdapConnSettings,
     base: Arc<str>,
-    turns: Semaphore,
+    turns: Turns,
 }
 
 /// A connection, which ends when this is dropped.
@@ -111,7 +112,7 @@ impl Directory {
             url,
             settings,
             base: config.user_base.as_str().into(),
-            turns: Semaphore::new(config.connections),
+            turns: Turns::new(config.connections, config.sign_ins_per_address),
             config: config.clone(),
         })))
     }
@@ -119,14 +120,22 @@ impl Directory {
     /// Who has this name and this password. `None` if nobody does, without saying which
     /// of them is wrong, or if the server does not let this person in.
     ///
+    /// `peer` is who asks, as a handler gets it: one address has only a few of the places, so
+    /// that it does not keep the others out. `None` is for somebody without an address.
+    ///
     /// **It does not count how often somebody tries**: that is for the server, or for
     /// a limit before the application.
-    pub async fn sign_in(&self, name: &str, password: &str) -> Result<Option<Person>, DirectoryError> {
+    pub async fn sign_in(
+        &self,
+        peer: Option<PeerAddr>,
+        name: &str,
+        password: &str,
+    ) -> Result<Option<Person>, DirectoryError> {
         // To a server, a sign-in without a password is one of a visitor, and good.
         if password.is_empty() || password.len() > MOST_PASSWORD || !is_name(name) {
             return Ok(None);
         }
-        self.within(async {
+        self.within(peer, async {
             let mut line = self.line().await?;
             let person = self.look_for(&mut line, name).await?;
             // For nobody too, so that the number of questions does not say who is there.
@@ -146,18 +155,22 @@ impl Directory {
         if !is_name(name) {
             return Ok(None);
         }
-        self.within(async { self.look_for(&mut self.line().await?, name).await }).await
+        self.within(None, async { self.look_for(&mut self.line().await?, name).await }).await
     }
 
     /// Whether the server is there and takes `LDAP_BIND_DN`, for a check of the health.
     pub async fn check(&self) -> Result<(), DirectoryError> {
-        self.within(async { self.line().await.map(drop) }).await
+        self.within(None, async { self.line().await.map(drop) }).await
     }
 
-    async fn within<T>(&self, work: impl Future<Output = Result<T, DirectoryError>>) -> Result<T, DirectoryError> {
+    async fn within<T>(
+        &self,
+        peer: Option<PeerAddr>,
+        work: impl Future<Output = Result<T, DirectoryError>>,
+    ) -> Result<T, DirectoryError> {
         let all = async {
-            let turn = timeout(self.0.config.timeout / 2, self.0.turns.acquire()).await;
-            let _turn = turn.map_err(|_| DirectoryError::Busy)?.expect("nobody closes it");
+            let turn = self.0.turns.wait(peer, self.0.config.timeout / 2).await;
+            let _turn = turn.ok_or(DirectoryError::Busy)?;
             work.await
         };
         timeout(self.0.config.timeout, all).await.unwrap_or(Err(DirectoryError::Unreachable))

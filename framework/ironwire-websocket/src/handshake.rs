@@ -16,7 +16,8 @@ use tracing::Instrument;
 ///
 /// **A browser sends the cookies of a user with it, whatever page asks**, and no CORS
 /// stops that. So `start` is a 403 if the `Origin` of the page is another one than the
-/// `Host` of the request, unless `allow_origin` names it. A client that is no browser sends
+/// `Host` of the request, or has not the scheme of `APP_URL` (`Config::app_url`) if that is
+/// set, unless `allow_origin` names it. A client that is no browser sends
 /// no `Origin`, and gets in: check who it is, as for any other request.
 #[derive(Debug)]
 pub struct WebSocketUpgrade {
@@ -53,23 +54,24 @@ fn is_key(key: &[u8]) -> bool {
     key.len() == 24 && key.ends_with(b"==") && key[..22].iter().all(is_digit)
 }
 
-/// A host without the port that its scheme has anyway. Which scheme the browser used is
-/// not known behind a proxy.
-fn host(it: &str) -> String {
-    let short = it.strip_suffix(":443").or_else(|| it.strip_suffix(":80")).unwrap_or(it);
-    short.to_ascii_lowercase()
+/// A host without the port that its scheme has anyway.
+fn host(it: &str, is_https: bool) -> String {
+    it.strip_suffix(if is_https { ":443" } else { ":80" }).unwrap_or(it).to_ascii_lowercase()
 }
 
-fn origin(headers: &HeaderMap) -> Origin {
+/// `is_https` is how browsers reach this application, if that is known. A page of the same
+/// host without encryption is another site then: whoever is on the way can have written it.
+fn origin(headers: &HeaderMap, is_https: Option<bool>) -> Origin {
     if !headers.contains_key(header::ORIGIN) {
         return Origin::Own;
     }
     // Two of them, or one that is no text, are of nobody.
     let text = |name| only(headers, name).and_then(|it| std::str::from_utf8(it).ok()).unwrap_or("");
     let origin = text(&header::ORIGIN);
-    let page = origin.strip_prefix("https://").or_else(|| origin.strip_prefix("http://"));
-    match page {
-        Some(page) if !page.is_empty() && host(page) == host(text(&header::HOST)) => Origin::Own,
+    let secure = origin.strip_prefix("https://").map(|it| (it, true));
+    let page = secure.or_else(|| Some((origin.strip_prefix("http://")?, false)));
+    match page.filter(|it| !it.0.is_empty() && is_https.is_none_or(|known| known == it.1)) {
+        Some((page, is_secure)) if host(page, is_secure) == host(text(&header::HOST), is_secure) => Origin::Own,
         _ => Origin::Other(origin.to_string()),
     }
 }
@@ -96,7 +98,7 @@ fn read(request: &Request) -> Result<WebSocketUpgrade, AppError> {
         accept: HeaderValue::from_str(&derive_accept_key(key)).map_err(AppError::internal)?,
         offered: items(headers, &header::SEC_WEBSOCKET_PROTOCOL).map(str::to_string).collect(),
         protocol: None,
-        origin: origin(headers),
+        origin: origin(headers, upgrade::is_https(request.extensions())),
         limits: Limits::default(),
         id: None,
     })

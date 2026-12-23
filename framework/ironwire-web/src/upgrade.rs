@@ -94,6 +94,12 @@ where
     response
 }
 
+/// Whether browsers reach the application with HTTPS, for a request with these extensions.
+/// None if nobody has said so: see `Config::app_url`.
+pub fn is_https(extensions: &http::Extensions) -> Option<bool> {
+    extensions.get::<crate::server::Context>()?.config().is_https()
+}
+
 /// The work of a response, unless a middleware has made another one of it.
 pub(crate) fn take(response: &mut Response) -> Option<Work> {
     let Next(work) = response.extensions_mut().remove()?;
