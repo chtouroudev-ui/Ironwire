@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, timeout};
@@ -58,6 +58,14 @@ fn app(seen: Seen) -> App {
             }),
         )
         .route(
+            "/heavy",
+            get(async |State(seen): State<Seen>| {
+                seen.begun.fetch_add(1, Relaxed);
+                sleep(SHORT).await;
+                "x".repeat(3_000_000)
+            }),
+        )
+        .route(
             "/events",
             get(async |State(seen): State<Seen>| {
                 seen.now.fetch_add(1, Relaxed);
@@ -99,6 +107,23 @@ impl http_body::Body for Parts {
 
     fn size_hint(&self) -> http_body::SizeHint {
         self.1.map_or(http_body::SizeHint::default(), http_body::SizeHint::with_exact)
+    }
+}
+
+/// A body of so many long parts.
+struct LongParts(usize);
+
+impl http_body::Body for LongParts {
+    type Data = Bytes;
+    type Error = std::io::Error;
+
+    fn poll_frame(
+        mut self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<http_body::Frame<Bytes>, std::io::Error>>> {
+        let is_over = self.0 == 0;
+        self.0 = self.0.saturating_sub(1);
+        std::task::Poll::Ready((!is_over).then(|| Ok(http_body::Frame::data(vec![b'x'; 3_000_000].into()))))
     }
 }
 
@@ -170,13 +195,19 @@ async fn start_with(config: Config, change: impl FnOnce(&mut TlsConfig), app: im
 
 impl Running {
     async fn connect(&self, protocols: &[&str]) -> TlsStream<TcpStream> {
+        self.connect_from("127.0.0.1", protocols).await
+    }
+
+    async fn connect_from(&self, address: &str, protocols: &[&str]) -> TlsStream<TcpStream> {
         let mut roots = RootCertStore::empty();
         roots.add(self.certificate.clone()).unwrap();
         let config = ClientConfig::builder_with_provider(Arc::new(default_provider()));
         let config = config.with_safe_default_protocol_versions().unwrap();
         let mut config = config.with_root_certificates(roots).with_no_client_auth();
         config.alpn_protocols = protocols.iter().map(|it| it.as_bytes().to_vec()).collect();
-        let stream = TcpStream::connect(self.address).await.unwrap();
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.bind(SocketAddr::new(address.parse().unwrap(), 0)).unwrap();
+        let stream = socket.connect(self.address).await.unwrap();
         stream.set_nodelay(true).unwrap();
         let name = ServerName::try_from("localhost").unwrap();
         timeout(PATIENCE, TlsConnector::from(Arc::new(config)).connect(name, stream)).await.unwrap().unwrap()
@@ -184,7 +215,11 @@ impl Running {
 
     /// A client that keeps the rules.
     async fn client(&self) -> h2::client::SendRequest<Bytes> {
-        let (client, connection) = h2::client::handshake(self.connect(&["h2"]).await).await.unwrap();
+        self.client_from("127.0.0.1").await
+    }
+
+    async fn client_from(&self, address: &str) -> h2::client::SendRequest<Bytes> {
+        let (client, connection) = h2::client::handshake(self.connect_from(address, &["h2"]).await).await.unwrap();
         tokio::spawn(connection);
         client.ready().await.unwrap()
     }
@@ -314,9 +349,11 @@ impl Frame {
         u32::from_be_bytes(self.payload[at..at + 4].try_into().unwrap())
     }
 
-    /// The status, if it is the first of its number on the connection.
+    /// The status, if it is the first of its number on the connection, or if the client wants no
+    /// table (`NO_TABLE`).
     fn status(&self) -> u16 {
-        match self.payload[..] {
+        let payload = self.payload.strip_prefix(&[0x20]).unwrap_or(&self.payload);
+        match payload[..] {
             [0x88, ..] => 200,
             [0x89, ..] => 204,
             [0x8b, ..] => 304,
@@ -324,8 +361,8 @@ impl Frame {
             [0x8d, ..] => 404,
             [0x8e, ..] => 500,
             // A literal for `:status`, with Huffman.
-            [0x48, length, ..] if length & 128 != 0 => {
-                let bytes = &self.payload[2..][..usize::from(length & 127)];
+            [0x48 | 0x08, length, ..] if length & 128 != 0 => {
+                let bytes = &payload[2..][..usize::from(length & 127)];
                 let bits: Vec<u8> = bytes.iter().flat_map(|it| (0..8).rev().map(move |at| it >> at & 1)).collect();
                 let (mut at, mut status) = (0, 0);
                 for _ in 0..3 {
@@ -340,6 +377,9 @@ impl Frame {
         }
     }
 }
+
+/// The setting with which the server keeps no fields, so that each head can be read alone.
+const NO_TABLE: (u16, u32) = (1, 0);
 
 struct Wire(TlsStream<TcpStream>);
 
@@ -564,9 +604,9 @@ async fn over_http_2(server: &Running, method: &[u8], path: &[u8], fields: &[(&[
     let is_host = |it: &&(&[u8], &[u8])| it.0 == b"host";
     let authority = fields.iter().find(is_host);
     all.extend(authority.map(|it| (&b":authority"[..], it.1)));
-    // Any others stay as they are.
-    let mut is_first = true;
-    all.extend(fields.iter().filter(|it| it.0 != b"host" || !std::mem::take(&mut is_first)));
+    // More than one stay as they are.
+    let is_one = fields.iter().filter(is_host).count() == 1;
+    all.extend(fields.iter().filter(|it| it.0 != b"host" || !is_one));
     let block = block(&all);
     let mut parts = block.chunks(16_384);
     let flags = if body.is_empty() { END_STREAM } else { 0 };
@@ -672,7 +712,7 @@ async fn as_strict_as_http_1() {
         assert_eq!(accepted(&it), good, "{}", String::from_utf8_lossy(value));
     }
     // None, and more than one.
-    for fields in [&[][..], &[host, host][..1], &[host, (b"host", b"other")]] {
+    for fields in [&[][..], &[host], &[host, host], &[host, (b"host", b"other")]] {
         let it = compare(&server, b"GET", b"/show", fields, b"").await;
         assert_eq!(accepted(&it), fields.len() == 1, "{}", fields.len());
     }
@@ -804,6 +844,7 @@ async fn heads_of_http_2() {
         (with(&[(b"host", b"localhost")]), true),
         (with(&[(b"host", b"LOCALHOST")]), true),
         (with(&[(b"host", b"other")]), false),
+        (with(&[(b"host", b"localhost"), (b"host", b"localhost")]), false),
         (with(&[(b"host", b"localhost"), (b"host", b"other")]), false),
         (without(b":authority"), false),
         ([without(b":authority"), vec![(b"host", b"localhost")]].concat(), true),
@@ -1449,4 +1490,291 @@ async fn an_idle_connection_makes_room() {
     let begin = Instant::now();
     server.is_well().await;
     assert!(begin.elapsed() < Duration::from_secs(4), "{:?}", begin.elapsed());
+}
+
+/// So many of the same request at once, with their statuses and lengths.
+async fn all_at_once(client: &h2::client::SendRequest<Bytes>, count: usize, path: &'static str) -> Vec<(u16, usize)> {
+    let asked = (0..count).map(|_| {
+        let mut client = client.clone();
+        tokio::spawn(async move {
+            client = client.ready().await.unwrap();
+            let (response, body) = ask(&mut client, "GET", path, b"").await;
+            (response.status().as_u16(), body.len())
+        })
+    });
+    let mut all = Vec::new();
+    for one in asked.collect::<Vec<_>>() {
+        all.push(one.await.unwrap());
+    }
+    all
+}
+
+const NEIGHBOUR: &str = "127.0.0.2";
+
+/// Requests without their bodies have no place of those that are at work.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn requests_that_are_not_there_yet() {
+    let config = Config { max_connections: 20, max_connections_per_address: 0, ..quiet() };
+    let server = start(config).await;
+    let mut wires = Vec::new();
+    for _ in 0..3 {
+        let mut wire = server.wire().await;
+        let bytes = (0..100).flat_map(|it| frame(HEADERS, END_HEADERS, 2 * it + 1, &post_block(&[])));
+        wire.send(&bytes.collect::<Vec<_>>()).await;
+        wires.push(wire);
+    }
+    sleep(SHORT / 2).await;
+    let begin = Instant::now();
+    let answers = all_at_once(&server.client_from(NEIGHBOUR).await, 15, "/slow").await;
+    assert!(answers.iter().all(|it| it.0 == 200), "{answers:?}");
+    assert!(begin.elapsed() < SHORT * 4, "{:?}", begin.elapsed());
+    // Those that waited are as good as any.
+    for wire in &mut wires {
+        wire.send(&frame(DATA, END_STREAM, 1, b"abc")).await;
+        assert_eq!(wire.answer(1).await, Ok((200, b"abc".to_vec())));
+    }
+}
+
+/// One address has its share of the places, and the others do not wait for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_address_does_not_take_all_places() {
+    let server = start(Config { max_connections: 40, max_connections_per_address: 4, ..quiet() }).await;
+    let greedy = server.client().await;
+    let greedy = tokio::spawn(async move { all_at_once(&greedy, 30, "/slow").await });
+    sleep(SHORT / 2).await;
+    // One for the connection, and the share.
+    assert_eq!(server.seen.now.load(Relaxed), 5);
+    let begin = Instant::now();
+    let answers = all_at_once(&server.client_from(NEIGHBOUR).await, 5, "/slow").await;
+    assert!(answers.iter().all(|it| it.0 == 200) && begin.elapsed() < SHORT * 2, "{answers:?} {:?}", begin.elapsed());
+    // The greedy one waits, and is not refused.
+    let answers = greedy.await.unwrap();
+    assert!(answers.iter().all(|it| it.0 == 200), "{answers:?}");
+    // Those of whom nobody hears for too long are.
+    let server = start(Config { max_connections_per_address: 1, request_timeout: PATIENCE, ..quiet() }).await;
+    let client = server.client().await;
+    let begin = Instant::now();
+    let answers = all_at_once(&client, 60, "/slow").await;
+    let refused = answers.iter().filter(|it| it.0 == 503).count();
+    assert!(refused > 10 && refused < 50, "{refused}");
+    assert!(begin.elapsed() < Duration::from_secs(9), "{:?}", begin.elapsed());
+}
+
+/// Heads that are short on the way and long in memory: the client names a field that it has sent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn long_heads_from_one_address() {
+    let config = Config { max_bodies: 2 << 20, max_connections_per_address: 100, ..quiet() };
+    let server = start(config).await;
+    let mut wires = Vec::new();
+    let mut refused = 0;
+    for _ in 0..4 {
+        let mut wire = server.wire_with(&[NO_TABLE]).await;
+        // A field of 3 KiB that is kept, and then five times for each request.
+        let mut first = post_block(&[]);
+        first.push(0x40);
+        string(&mut first, b"x-long");
+        string(&mut first, &[b'a'; 3 << 10]);
+        wire.send(&frame(HEADERS, END_HEADERS, 1, &first)).await;
+        let block = [post_block(&[]), vec![0x80 | 62; 5]].concat();
+        let bytes = (1..60).flat_map(|it| frame(HEADERS, END_HEADERS, 2 * it + 1, &block));
+        wire.send(&bytes.collect::<Vec<_>>()).await;
+        while let Ok(Some(it)) = timeout(SHORT / 2, wire.next()).await {
+            if it.kind == HEADERS {
+                assert_eq!(it.status(), 503);
+                refused += 1;
+            }
+        }
+        wires.push(wire);
+    }
+    // About 50 of 20 KiB fit in one MiB.
+    assert!((180..200).contains(&refused), "{refused}");
+    // The other half is for others.
+    let client = &mut server.client_from(NEIGHBOUR).await;
+    let long = vec![7; 200_000];
+    assert_eq!(ask(client, "POST", "/echo", &long).await.1, long);
+    // Nothing of it stays.
+    drop(wires);
+    sleep(SHORT / 2).await;
+    let answers = all_at_once(&server.client().await, 100, "/hello").await;
+    assert!(answers.iter().all(|it| it.0 == 200), "{answers:?}");
+    assert_eq!(ask(&mut server.client().await, "POST", "/echo", &long).await.1, long);
+}
+
+/// Answers of 3 MB that nobody takes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn answers_that_nobody_takes() {
+    let server = start(Config { write_timeout: PATIENCE, ..quiet() }).await;
+    let ask_for = |path| (0..100).flat_map(move |it| frame(HEADERS, WHOLE, 2 * it + 1, &get_block(path)));
+    // All handlers begin at once, so the answers are there before anybody can know. 128 MiB are 44 of
+    // them, and one is that of the connection.
+    let mut wire = server.wire_with(&[(4, 0), NO_TABLE]).await;
+    wire.send(&ask_for("/heavy").collect::<Vec<_>>()).await;
+    let mut statuses = Vec::new();
+    while statuses.len() < 100 {
+        statuses.push(wire.find(|it| it.kind == HEADERS).await.status());
+    }
+    assert_eq!(statuses.iter().filter(|it| **it == 200).count(), 45);
+    assert!(statuses.iter().all(|it| [200, 503].contains(it)));
+    // Another connection of this address has its one answer, and others are not concerned.
+    for address in ["127.0.0.1", NEIGHBOUR] {
+        assert_eq!(ask(&mut server.client_from(address).await, "GET", "/big", b"").await.1.len(), 3_000_000);
+    }
+    let answers = all_at_once(&server.client_from(NEIGHBOUR).await, 10, "/big").await;
+    assert!(answers.iter().all(|it| *it == (200, 3_000_000)), "{answers:?}");
+    drop(wire);
+    sleep(SHORT / 2).await;
+
+    // With some on one connection, its next handlers do not begin.
+    let mut wire = server.wire_with(&[(4, 0), NO_TABLE]).await;
+    wire.send(&(0..12).flat_map(|it| frame(HEADERS, WHOLE, 2 * it + 1, &get_block("/big"))).collect::<Vec<_>>()).await;
+    for _ in 0..7 {
+        wire.find(|it| it.kind == HEADERS).await;
+    }
+    sleep(SHORT / 2).await;
+    let begun = server.seen.begun.load(Relaxed);
+    wire.send(&(12..20).flat_map(|it| frame(HEADERS, WHOLE, 2 * it + 1, &get_block("/heavy"))).collect::<Vec<_>>())
+        .await;
+    sleep(SHORT / 2).await;
+    assert_eq!(server.seen.begun.load(Relaxed), begun);
+    // They do once the client takes them.
+    wire.send(&frame(SETTINGS, 0, 0, &[0, 4, 0x7f, 0xff, 0xff, 0xff])).await;
+    wire.send(&frame(WINDOW_UPDATE, 0, 0, &[0x7f, 0, 0, 0])).await;
+    let mut ends = 0;
+    while ends < 20 {
+        let frame = wire.next().await.unwrap();
+        ends += u32::from(frame.kind == DATA && frame.flags & END_STREAM != 0);
+        assert!(frame.kind != RST_STREAM && frame.kind != GOAWAY, "{frame:?}");
+    }
+    assert_eq!(server.seen.begun.load(Relaxed), begun + 8);
+}
+
+/// Answers in parts hold one part each, and keep their place while they are made. So do rules that
+/// look at a request before its body.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn parts_that_nobody_takes() {
+    let parts = |seen| {
+        let router = Router::new().route(
+            "/parts",
+            get(async || {
+                sleep(SHORT).await;
+                Response::new(Body::new(LongParts(5)))
+            }),
+        );
+        router.with_state(seen)
+    };
+    let server = start_with(Config { write_timeout: PATIENCE, ..quiet() }, |_| {}, parts).await;
+    let mut wire = server.wire_with(&[(4, 0), NO_TABLE]).await;
+    wire.send(&(0..60).flat_map(|it| frame(HEADERS, WHOLE, 2 * it + 1, &get_block("/parts"))).collect::<Vec<_>>())
+        .await;
+    let mut resets = 0;
+    while let Ok(Some(it)) = timeout(SHORT * 4, wire.next()).await {
+        resets += u32::from(it.kind == RST_STREAM && it.error() == 8);
+    }
+    // 45 of them have a part.
+    assert_eq!(resets, 15);
+    let (response, body) = ask(&mut server.client_from(NEIGHBOUR).await, "GET", "/parts", b"").await;
+    assert_eq!((response.status(), body.len()), (StatusCode::OK, 15_000_000));
+
+    let server = start(Config { max_connections_per_address: 4, ..quiet() }).await;
+    let mut wire = server.wire().await;
+    wire.send(&(0..30).flat_map(|it| frame(HEADERS, WHOLE, 2 * it + 1, &get_block("/events"))).collect::<Vec<_>>())
+        .await;
+    sleep(SHORT).await;
+    assert_eq!(server.seen.now.load(Relaxed), 5);
+
+    let rule = |seen: Seen| {
+        let router = Router::new().route("/echo", post(async |body: Bytes| body)).before_body(
+            async |seen: Seen, _: Request<()>| {
+                seen.now.fetch_add(1, Relaxed);
+                sleep(SHORT * 5).await;
+                Ok(())
+            },
+        );
+        router.with_state(seen)
+    };
+    let server = start_with(Config { max_connections_per_address: 4, ..quiet() }, |_| {}, rule).await;
+    let mut wire = server.wire().await;
+    wire.send(&(0..30).flat_map(|it| frame(HEADERS, END_HEADERS, 2 * it + 1, &post_block(&[]))).collect::<Vec<_>>())
+        .await;
+    sleep(SHORT).await;
+    assert_eq!(server.seen.now.load(Relaxed), 5);
+}
+
+/// Clients that ask for much at once and take it get all of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn much_at_once() {
+    let server = Arc::new(start(quiet()).await);
+    // Handlers that end at the same time, with 100 MB of answers together.
+    let answers = all_at_once(&server.client().await, 34, "/heavy").await;
+    assert!(answers.iter().all(|it| *it == (200, 3_000_000)), "{answers:?}");
+    let some = [("/slow", 4), ("/slow", 4), ("/big", 3_000_000)];
+    let clients = some.into_iter().chain([("/hello", 5); 100]).map(|(path, length)| {
+        let server = server.clone();
+        tokio::spawn(async move {
+            let answers = all_at_once(&server.client().await, 100, path).await;
+            assert!(answers.iter().all(|it| *it == (200, length)), "{path} {answers:?}");
+        })
+    });
+    for client in clients.collect::<Vec<_>>() {
+        client.await.unwrap();
+    }
+}
+
+/// Memory of this process, in MiB.
+fn resident() -> usize {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let line = status.lines().find(|it| it.starts_with("VmRSS")).unwrap();
+    line.split_whitespace().nth(1).unwrap().parse::<usize>().unwrap() >> 10
+}
+
+/// What one address can make the server hold with the default settings, for framework/README.md.
+/// The clients are in this process too, so the numbers are a little high:
+/// `WORST_CASE=0 cargo test --release --features http2 --test http2 worst_cases -- --ignored --nocapture`,
+/// with one case for each process, from 0 to 5.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "it measures"]
+async fn worst_cases() {
+    let whole = |count: u32, path: &'static str| {
+        (0..count).flat_map(|it| frame(HEADERS, WHOLE, 2 * it + 1, &get_block(path))).collect::<Vec<_>>()
+    };
+    let without_body: Vec<u8> =
+        (0..100).flat_map(|it| frame(HEADERS, END_HEADERS, 2 * it + 1, &post_block(&[]))).collect();
+    let mut first = post_block(&[]);
+    first.push(0x40);
+    string(&mut first, b"x-long");
+    string(&mut first, &[b'a'; 4000]);
+    let mut long = frame(HEADERS, END_HEADERS, 1, &first);
+    let block = [post_block(&[]), vec![0x80 | 62; 3]].concat();
+    long.extend((1..100).flat_map(|it| frame(HEADERS, END_HEADERS, 2 * it + 1, &block)));
+    let cases = [
+        ("connections that say nothing", 1000, Vec::new()),
+        ("requests without their bodies", 1000, without_body),
+        ("long heads", 1000, long),
+        ("answers of 3 MB that nobody takes", 3, whole(100, "/big")),
+        ("the same, from handlers that take 100 ms", 3, whole(100, "/heavy")),
+        ("the same", 100, whole(100, "/heavy")),
+    ];
+    let case: usize = std::env::var("WORST_CASE").map_or(0, |it| it.parse().unwrap());
+    for (name, count, bytes) in cases.into_iter().skip(case).take(1) {
+        let config = Config { max_connections_per_address: 1000, max_connections: 10_000, ..quiet() };
+        let server = start(config).await;
+        let before = resident();
+        let mut wires = Vec::new();
+        for _ in 0..count {
+            let mut wire = server.wire_with(&[(4, 0)]).await;
+            wire.send(&bytes).await;
+            wires.push(wire);
+        }
+        let mut most = 0;
+        for _ in 0..20 {
+            sleep(SHORT / 2).await;
+            most = most.max(resident());
+        }
+        let begin = Instant::now();
+        let answers = all_at_once(&server.client_from(NEIGHBOUR).await, 30, "/slow").await;
+        let good = answers.iter().filter(|it| it.0 == 200).count();
+        let sent = count * bytes.len() / 1000;
+        println!("{name}: {count} connections, {sent} kB sent, {} MiB more; ", most - before);
+        println!("    a neighbour got {good} of 30 in {:?}", begin.elapsed());
+    }
 }
