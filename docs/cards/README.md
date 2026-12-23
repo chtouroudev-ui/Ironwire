@@ -18,3 +18,4 @@ _Written by `scripts/cards.py`; do not edit. Each card states what the build pro
 | [`crates/response`](response.md) | `rattle_library` | none | allocations, no_more | 15 |
 | [`crates/router`](router.md) | `rattle_library` | none | allocations, no_more | 21 |
 | [`oneconn`](oneconn.md) | `rattle_binary` | none | no_more | 10 |
+| [`manyconn`](manyconn.md) | `rattle_binary` | none | no_more, unrestricted | 15 |
