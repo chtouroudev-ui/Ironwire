@@ -102,6 +102,7 @@ impl Lifecycle {
             Event::Flushed => (4, false),
             Event::Idle => (5, false),
         };
+        crate::checked();
         // SAFETY: it only takes numbers.
         let answer = unsafe { raw::ironwire_lifecycle(phase, self.served, kind, flag) };
         let action = match answer.status {

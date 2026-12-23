@@ -30,6 +30,7 @@ impl RouteTable {
     pub fn new(table: impl Into<Vec<u8>>) -> RouteTable {
         let table = table.into().into_boxed_slice();
         let compile = |out: &mut [usize]| {
+            crate::checked();
             // SAFETY: both are live slices, and `out` is only written to.
             unsafe { raw::ironwire_compile(table.as_ptr(), table.len(), out.as_mut_ptr(), out.len()) }
         };
@@ -49,6 +50,7 @@ impl RouteTable {
     }
 
     pub fn dispatch(&self, method: &[u8], path: &[u8]) -> Dispatch<'_> {
+        crate::checked();
         // SAFETY: all are live slices that are only read, and `index` is what
         // `compile` gave for `table`.
         let answer = unsafe {
@@ -75,6 +77,7 @@ impl RouteTable {
 /// Parameter number `k`, from 0, of a path that matched `pattern`. It is still
 /// percent-encoded, and never empty.
 pub fn param<'a>(pattern: &[u8], path: &'a [u8], k: usize) -> Option<&'a [u8]> {
+    crate::checked();
     // SAFETY: both are live slices that are only read.
     let answer = unsafe { raw::ironwire_param(pattern.as_ptr(), pattern.len(), path.as_ptr(), path.len(), k) };
     match answer.status {
@@ -87,6 +90,7 @@ pub fn param<'a>(pattern: &[u8], path: &'a [u8], k: usize) -> Option<&'a [u8]> {
 /// The value of the first pair with this key in a query, such as `a=1&b=2`.
 /// The key is compared, and the value returned, still percent-encoded.
 pub fn query_value<'a>(query: &'a [u8], key: &[u8]) -> Option<&'a [u8]> {
+    crate::checked();
     // SAFETY: both are live slices that are only read.
     let answer = unsafe { raw::ironwire_query_value(query.as_ptr(), query.len(), key.as_ptr(), key.len()) };
     match answer.status {
@@ -100,6 +104,7 @@ pub fn query_value<'a>(query: &'a [u8], key: &[u8]) -> Option<&'a [u8]> {
 /// escape, a NUL, or, unless `slash`, a `/`. Refuse a slash in a path's
 /// parameter, where `%2F` would hide one.
 pub fn check_value(value: &[u8], slash: bool) -> Option<usize> {
+    crate::checked();
     // SAFETY: a live slice that is only read.
     let answer = unsafe { raw::ironwire_check_value(value.as_ptr(), value.len(), slash) };
     match answer.status {

@@ -30,6 +30,9 @@ type Bytes = *const u8;
 // They may be called on any thread, but not from a signal handler. Each only
 // touches the slices that it gets, and only during the call.
 unsafe extern "C" {
+    /// Writes the text of `ffi/src/lib.rt` to `out` if it has room for all of
+    /// it, and returns its length.
+    pub fn ironwire_interface(out: *mut u8, room: usize) -> usize;
     pub fn ironwire_parse_head(buf: Bytes, len: usize) -> RawHead;
     pub fn ironwire_path_len(target: Bytes, len: usize) -> usize;
     pub fn ironwire_parse_field(buf: Bytes, len: usize, out: *mut FieldAt) -> RawAnswer;
