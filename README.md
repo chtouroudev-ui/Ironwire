@@ -83,7 +83,8 @@ does its half by refusing what could be read in two ways.
    in two servers under load without a wrong answer. Most of a backend around it
    is still unproven.
 
-The evidence and its limits: [docs/findings.md](docs/findings.md) and
+The evidence and its limits: [docs/findings.md](docs/findings.md),
+[docs/soak.md](docs/soak.md) (an application that runs for weeks) and
 [docs/benchmarks.md](docs/benchmarks.md), which also compares a small CRUD
 service with Go, Node, Spring Boot and Python.
 
