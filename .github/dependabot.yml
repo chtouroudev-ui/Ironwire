@@ -1,15 +1,30 @@
-# Each week, one pull request for each group. A known weakness is one of its own at once, if the
-# repository has "Dependabot security updates" turned on.
+# Each week. What has to do with sign-in, encryption, the wire or a database comes in a pull request of
+# its own, or together with what it only builds with; the other crates come in one. A known weakness
+# is one of its own at once, if the repository has "Dependabot security updates" turned on.
 version: 2
 updates:
   - package-ecosystem: cargo
     directory: /framework
     schedule:
       interval: weekly
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 8
     groups:
-      crates:
+      tls:
+        patterns: ["rustls*", "tokio-rustls"]
+      http3:
+        patterns: ["h3", "h3-*", "quinn*"]
+      sql:
+        patterns: ["sqlx*", "sea-orm*"]
+      others:
         patterns: ["*"]
+        exclude-patterns:
+          - "aws-lc-*"
+          - "h2"
+          - "jsonwebtoken"
+          - "ldap3*"
+          - "oauth2"
+          - "openidconnect"
+          - "tokio-tungstenite"
         update-types: [minor, patch]
   - package-ecosystem: docker
     directories: [/framework/starter, /deploy]
@@ -25,6 +40,11 @@ updates:
     groups:
       images:
         patterns: ["*"]
+    ignore:
+      # A newer major version does not start on the data of an older one, and from 18 on the image
+      # keeps the data in another folder than the volume of compose.yaml. That is a step by hand.
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
