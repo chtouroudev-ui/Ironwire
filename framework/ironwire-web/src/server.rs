@@ -5,6 +5,11 @@ use crate::error::Raised;
 use crate::extract::{PeerAddr, RequestId};
 use crate::router::{App, BeforeBody};
 use crate::{AppError, Config, IntoResponse, Request, Response};
+#[cfg(feature = "tls")]
+use crate::{
+    settings::invalid,
+    tls::{Tls, TlsConfig, to_https},
+};
 use http::{HeaderName, HeaderValue, StatusCode};
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -40,6 +45,32 @@ pub(crate) struct Shared {
     pub stage: watch::Sender<Stage>,
     /// How many bytes of bodies are held now.
     pub bodies: AtomicUsize,
+    #[cfg(feature = "tls")]
+    tls: Option<Arc<Tls>>,
+}
+
+impl Shared {
+    fn new(app: App, config: Config) -> Shared {
+        Shared {
+            app,
+            config,
+            stage: watch::Sender::new(Stage::Running),
+            bodies: AtomicUsize::new(0),
+            #[cfg(feature = "tls")]
+            tls: None,
+        }
+    }
+
+    /// Puts what every answer has into this one.
+    fn finish(&self, response: &mut Response, id: &RequestId) {
+        if let Ok(id) = HeaderValue::from_str(&id.0) {
+            response.headers_mut().insert(REQUEST_ID, id);
+        }
+        #[cfg(feature = "tls")]
+        if let Some(hsts) = self.tls.as_ref().and_then(|it| it.hsts.clone()) {
+            response.headers_mut().entry(http::header::STRICT_TRANSPORT_SECURITY).or_insert(hsts);
+        }
+    }
 }
 
 /// The bytes of bodies that one connection holds. They count until it says
@@ -86,6 +117,15 @@ pub(crate) struct Context {
 impl Context {
     pub fn config(&self) -> &Config {
         &self.shared.config
+    }
+
+    /// Whether browsers come with HTTPS: this server speaks it, or `Config::app_url` says so.
+    pub fn is_https(&self) -> Option<bool> {
+        #[cfg(feature = "tls")]
+        if self.shared.tls.is_some() {
+            return Some(true);
+        }
+        self.shared.config.is_https()
     }
 
     pub fn is_stopping(&self) -> bool {
@@ -178,7 +218,33 @@ pub struct Server(Arc<Shared>);
 
 impl Server {
     pub fn new(app: App, config: Config) -> Server {
-        Server(Arc::new(Shared { app, config, stage: watch::Sender::new(Stage::Running), bodies: AtomicUsize::new(0) }))
+        Server(Arc::new(Shared::new(app, config)))
+    }
+
+    /// A server that speaks HTTPS. An error if the files of the certificate and its key are
+    /// not there, not good, or do not belong together.
+    ///
+    /// ```no_run
+    /// # use ironwire_web::{Config, Router, Server, TlsConfig};
+    /// # async fn start(app: ironwire_web::App) -> std::io::Result<()> {
+    /// let config = Config::from_env()?;
+    /// match TlsConfig::from_env()? {
+    ///     Some(tls) => Server::with_tls(app, config, &tls)?.run().await,
+    ///     None => Server::new(app, config).run().await,
+    /// }
+    /// # }
+    /// ```
+    #[cfg(feature = "tls")]
+    pub fn with_tls(app: App, config: Config, tls: &TlsConfig) -> io::Result<Server> {
+        let redirect = tls.redirect.map(|port| {
+            let url =
+                tls.url.as_deref().ok_or_else(|| invalid("HTTP_PORT needs APP_URL, to know where to send browsers"))?;
+            let address = SocketAddr::new(config.address.ip(), port);
+            Ok::<_, io::Error>(Server::new(to_https(url)?, Config { address, ..config.clone() }))
+        });
+        let mut shared = Shared::new(app, config);
+        shared.tls = Some(Arc::new(Tls::new(tls, redirect.transpose()?)?));
+        Ok(Server(Arc::new(shared)))
     }
 
     /// Listens on the address of the settings until the process gets SIGTERM
@@ -187,6 +253,19 @@ impl Server {
         let signal = stop_signal()?;
         let listener = TcpListener::bind(self.0.config.address).await?;
         tracing::info!(address = %listener.local_addr()?, "listening");
+        #[cfg(feature = "tls")]
+        if let Some(redirect) = self.0.tls.as_ref().and_then(|it| it.redirect.clone()) {
+            let other = TcpListener::bind(redirect.0.config.address).await?;
+            tracing::info!(address = %other.local_addr()?, "listening, only to send browsers to HTTPS");
+            let (tell, mut told) = watch::channel(());
+            let stop = async {
+                signal.await;
+                drop(tell);
+            };
+            let stop_other = async { while told.changed().await.is_ok() {} };
+            tokio::join!(self.serve(listener, stop), redirect.serve(other, stop_other));
+            return Ok(());
+        }
         self.serve(listener, signal).await;
         Ok(())
     }
@@ -239,6 +318,25 @@ impl Server {
                                 (place, Some(seat))
                             }
                         };
+                        #[cfg(feature = "tls")]
+                        if let Some(tls) = self.0.tls.clone() {
+                            let server = self.clone();
+                            // The handshake has the place of the connection, and holds up no other.
+                            connections.spawn(async move {
+                                let mut stage = server.0.stage.subscribe();
+                                let closing = async { drop(stage.wait_for(|it| *it == Stage::Closing).await) };
+                                let stream = tokio::select! {
+                                    stream = tls.accept(stream, peer) => stream,
+                                    () = closing => None,
+                                    () = connection::asked_to_leave(&seat) => None,
+                                };
+                                if let Some(stream) = stream {
+                                    connection::run(stream, Some(peer), server.0.clone(), seat).await;
+                                }
+                                drop((place, of_address));
+                            });
+                            continue;
+                        }
                         let connection = connection::run(stream, Some(peer), self.0.clone(), seat);
                         connections.spawn(async move {
                             connection.await;
@@ -253,9 +351,19 @@ impl Server {
                 }
             }
         };
+        #[cfg(feature = "tls")]
+        let renew = async {
+            match &self.0.tls {
+                Some(tls) => tls.clone().renew().await,
+                None => std::future::pending().await,
+            }
+        };
+        #[cfg(not(feature = "tls"))]
+        let renew = std::future::pending::<()>();
         tokio::select! {
             () = stop => {}
             () = accept => {}
+            () = renew => {}
         }
         drop(listener);
         self.0.stage.send_replace(Stage::Closing);
@@ -376,9 +484,7 @@ pub(crate) async fn answer(mut request: Request, peer: Option<SocketAddr>, share
     .instrument(span.clone())
     .await;
 
-    if let Ok(id) = HeaderValue::from_str(&id.0) {
-        response.headers_mut().insert(REQUEST_ID, id);
-    }
+    shared.finish(&mut response, &id);
     if let Some((method, path)) = line {
         let _entered = span.enter();
         let milliseconds = start.elapsed().as_micros() as f64 / 1000.0;
@@ -415,9 +521,7 @@ pub(crate) fn refuse(error: AppError, peer: Option<SocketAddr>, shared: &Arc<Sha
         tracing::info!(status = error.status().as_u16(), detail, "refused");
     }
     let mut response = settle(error.into_response(), Some(&context));
-    if let Ok(id) = HeaderValue::from_str(&context.id.0) {
-        response.headers_mut().insert(REQUEST_ID, id);
-    }
+    shared.finish(&mut response, &context.id);
     response
 }
 

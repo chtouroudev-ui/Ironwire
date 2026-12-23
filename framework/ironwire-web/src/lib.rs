@@ -39,6 +39,8 @@ mod response;
 mod router;
 mod server;
 pub mod settings;
+#[cfg(feature = "tls")]
+mod tls;
 pub mod trace;
 pub mod upgrade;
 mod validate;
@@ -53,6 +55,8 @@ pub use logging::{init_logging, log_layer};
 pub use response::IntoResponse;
 pub use router::{App, Methods, Next, Router, delete, get, on, patch, post, put};
 pub use server::Server;
+#[cfg(feature = "tls")]
+pub use tls::{TlsConfig, to_https};
 pub use validate::{Invalid, Valid, Validate};
 
 pub use bytes::Bytes;

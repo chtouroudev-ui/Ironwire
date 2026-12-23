@@ -16,9 +16,9 @@ use tracing::Instrument;
 ///
 /// **A browser sends the cookies of a user with it, whatever page asks**, and no CORS
 /// stops that. So `start` is a 403 if the `Origin` of the page is another one than the
-/// `Host` of the request, or has not the scheme of `APP_URL` (`Config::app_url`) if that is
-/// set, unless `allow_origin` names it. A client that is no browser sends
-/// no `Origin`, and gets in: check who it is, as for any other request.
+/// `Host` of the request, or has not the scheme of `APP_URL` (`Config::app_url`) or of the
+/// server's own HTTPS, if either is there, unless `allow_origin` names it. A client that is
+/// no browser sends no `Origin`, and gets in: check who it is, as for any other request.
 #[derive(Debug)]
 pub struct WebSocketUpgrade {
     accept: HeaderValue,

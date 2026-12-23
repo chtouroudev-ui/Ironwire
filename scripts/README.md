@@ -37,6 +37,8 @@
 - `bench-web.sh [ROUNDS] [REQUESTS]`: compares that demo with the
   experimental server, which has the same routes: speed, latency, processor
   time and memory.
+- `bench-tls.sh [ROUNDS]`: what HTTPS costs in that demo next to HTTP: processor time,
+  requests per second, and memory of connections that wait.
 - `bench-data.py BEFORE AFTER OUT`: compares two builds of
   `framework/examples/bench-crud` in turn, with the requests and the database
   of `bench/crud/run.py`.

@@ -112,10 +112,49 @@ let client = ironwire_test::TestClient::new(app);
 assert_eq!(client.get("/greet/you").send().await.json::<String>(), "Hello you");
 ```
 
-What it does not do: HTTP/2, TLS (put a proxy in front, as `deploy/` does),
+What it does not do: HTTP/2, TLS unless you ask for it (the next section),
 and request bodies as a stream, since the proven connection machine only
 answers complete requests. A connection ends after 1,000
 requests, for the same reason. `docs/benchmarks.md` has its speed.
+
+## HTTPS
+
+**Put a proxy in front** that does HTTPS, as [`deploy/`](../deploy) does with Caddy: it gets
+certificates by itself and speaks HTTP/2. Where there is no place for one, the feature `tls`
+of `ironwire-web` lets the server do it, with [rustls](https://crates.io/crates/rustls) (0.23.49,
+through `tokio-rustls` 0.26.6). Without the feature, nothing of it is compiled.
+
+```rust
+let config = Config::from_env()?;
+match TlsConfig::from_env()? {
+    Some(tls) => Server::with_tls(app, config, &tls)?.run().await,
+    None => Server::new(app, config).run().await,
+}
+```
+
+- `TLS_CERT_FILE` and `TLS_KEY_FILE` are files of PEM: the certificate with those above it, and
+  its key. The server does not start if one is missing or bad, or if they do not belong together.
+  The key is never in a log or an error. Let only the server read its file.
+- The server looks at the files each `TLS_RELOAD_SECONDS` (60). A renewed certificate is for new
+  connections, and those that are open go on. If the new files are not good, that is an error in
+  the log, and the last good ones stay in use, **also once they have expired**.
+- TLS 1.3 and 1.2, and HTTP/1.1 only.
+- A handshake has `TLS_HANDSHAKE_TIMEOUT_SECONDS` (10) and counts as a connection: for
+  `MAX_CONNECTIONS`, and for those of its address. A slow one holds up no other.
+- `HTTP_PORT` is a second port that only sends browsers to `APP_URL`, with a 308, whatever the
+  request says about its host. Without it, plain HTTP gets no answer.
+- `HSTS_SECONDS` (0: off) tells browsers to use nothing but HTTPS with this name, on every port,
+  for that long. **There is no way back before the time is over**: begin with 3600.
+- Set `APP_URL` to `https://…`: the sessions of `ironwire-security` read it too, and their cookie
+  is then `Secure`. WebSocket works as it does without encryption, and a page of the same host
+  has to come with HTTPS too.
+
+It does not do: getting certificates (ACME), so something else has to renew the files; more than
+one certificate; certificates of clients; answers about revoked certificates (OCSP); HTTP/2; the
+address of `ironwire-manage`, which stays HTTP. It costs about a quarter more processor time for
+a request on an open connection, five times as much or more for a new one, and 8 KiB more memory
+for one that waits; see [`docs/benchmarks.md`](../docs/benchmarks.md#2026-12-23-https-in-ironwire-web). Nothing of it is proven, and it had no outside
+security review.
 
 ## Files of settings
 

@@ -169,7 +169,7 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                             upgrade::leave(self.io, self.input.freeze(), self.shared, work).await;
                             return Ok(());
                         }
-                        return self.io.shutdown().await;
+                        return finish(&mut self.io, self.shared.config.write_timeout).await;
                     }
                     self.idle = Instant::now() + self.shared.config.idle_timeout;
                     if let Some(seat) = &self.seat {
@@ -194,7 +194,8 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                         }
                         None => {
                             life.on(Event::Idle);
-                            return Ok(());
+                            // Over HTTPS, a client can tell this from a connection that was cut.
+                            return finish(&mut self.io, self.shared.config.write_timeout).await;
                         }
                     }
                 }
@@ -215,7 +216,7 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
         // unread, would reset the connection, and the client could lose it.
         self.flush().await?;
         if life.on(Event::Flushed) == Action::Shutdown {
-            self.io.shutdown().await?;
+            finish(&mut self.io, self.shared.config.write_timeout).await?;
         }
         let end = Instant::now() + DRAIN.0;
         let mut left = DRAIN.1;
@@ -604,7 +605,7 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
 }
 
 /// Done when another connection needs the place of this one.
-async fn asked_to_leave(seat: &Option<Arc<Seat>>) {
+pub(crate) async fn asked_to_leave(seat: &Option<Arc<Seat>>) {
     match seat {
         Some(seat) => seat.leave.notified().await,
         None => std::future::pending().await,
@@ -764,7 +765,17 @@ fn with_date<T>(call: impl FnOnce(&[u8]) -> T) -> T {
 
 async fn write_all<I: AsyncWrite + Unpin>(io: &mut I, bytes: &[u8], wait: Duration) -> io::Result<()> {
     for piece in bytes.chunks(WRITE) {
-        timeout(wait, io.write_all(piece)).await.map_err(|_| io::ErrorKind::TimedOut)??;
+        let work = async {
+            io.write_all(piece).await?;
+            // An encrypted stream can keep some of it for the next write.
+            io.flush().await
+        };
+        timeout(wait, work).await.map_err(|_| io::ErrorKind::TimedOut)??;
     }
     Ok(())
+}
+
+/// Says that nothing more comes. An encrypted stream writes that, so it can take time too.
+async fn finish<I: AsyncWrite + Unpin>(io: &mut I, wait: Duration) -> io::Result<()> {
+    timeout(wait, io.shutdown()).await.map_err(|_| io::ErrorKind::TimedOut)?
 }

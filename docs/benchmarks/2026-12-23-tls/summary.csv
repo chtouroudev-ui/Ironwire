@@ -1,0 +1,27 @@
+date: 2026-12-23T02:13:14Z
+commit: f99810b-dirty
+cpu: 12th Gen Intel(R) Core(TM) i5-12400F, 12 threads
+kernel: 7.0.0-48-generic
+load average before: 0.36 1.24 1.78
+scheme,what,connections,threads of the client,round,requests/s,server cpu us/request
+http,keep,64,12,1,104665,35.1
+https,keep,64,12,1,71577,49.3
+http,new,32,12,1,14520,181.5
+https,new,32,12,1,1114,1531.5
+http,new,32,2,1,17195,55.0
+https,new,32,2,1,3676,267.0
+http,keep,64,12,2,91260,40.4
+https,keep,64,12,2,75607,46.5
+http,new,32,12,2,14293,166.0
+https,new,32,12,2,1118,1526.5
+http,new,32,2,2,17274,54.5
+https,new,32,2,2,3622,270.5
+http,keep,64,12,3,107853,34.2
+https,keep,64,12,3,81769,43.0
+http,new,32,12,3,13944,185.5
+https,new,32,12,3,1162,1465.0
+http,new,32,2,3,17517,53.0
+https,new,32,2,3,3565,277.0
+scheme,connections that wait,KiB each
+http,2000,13.9
+https,2000,21.9
