@@ -20,6 +20,10 @@ claim in this repository honest.
 6. **Keep the trust boundary up to date.** Any change to what is proven,
    tested or assumed updates the README table and `docs/trust.md` in the
    same pull request.
+   The README table stays short, one row for each part; the detail goes to
+   `docs/trust.md`, and a module of the framework to the table in
+   `framework/README.md`. A change in `ffi/` or `framework/ironwire-core`
+   also checks the rules in `ffi/README.md`.
 7. **English only** in code, comments, docs, issues and commit messages.
 
 ## Workflow
