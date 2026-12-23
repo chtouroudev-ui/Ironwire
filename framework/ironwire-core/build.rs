@@ -1,4 +1,8 @@
 //! Links the prebuilt libironwire_core.so. It runs no Bazel.
+//!
+//! The library comes from `IRONWIRE_CORE_LIB_DIR`. Without it, on x86_64
+//! Linux, the copy in `prebuilt/x86_64-linux/` is used: the package on
+//! crates.io has it, built from the tag of the same version.
 
 use std::env;
 use std::path::PathBuf;
@@ -7,9 +11,29 @@ const VARIABLE: &str = "IRONWIRE_CORE_LIB_DIR";
 
 fn main() {
     println!("cargo::rerun-if-env-changed={VARIABLE}");
-    let Some(dir) = env::var_os(VARIABLE).filter(|it| !it.is_empty()).map(PathBuf::from) else {
-        println!("cargo::error={VARIABLE} is not set: it has to name the directory of libironwire_core.so");
-        return;
+    // The interface that the library must have been built with: ffi/src/lib.rt
+    // in the repository, or the copy of it in the package on crates.io.
+    let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets it"));
+    let interface = [manifest.join("../../ffi/src/lib.rt"), manifest.join("prebuilt/lib.rt")]
+        .into_iter()
+        .find(|it| it.is_file())
+        .expect("ffi/src/lib.rt is missing, and the package has no prebuilt/lib.rt");
+    println!("cargo::rerun-if-changed={}", interface.display());
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets it"));
+    std::fs::copy(&interface, out.join("interface.rt")).expect("cannot copy the interface");
+    let prebuilt = manifest.join("prebuilt/x86_64-linux");
+    let linux = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
+        && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64");
+    let dir = match env::var_os(VARIABLE).filter(|it| !it.is_empty()).map(PathBuf::from) {
+        Some(dir) => dir,
+        None if linux && prebuilt.join("libironwire_core.so").is_file() => prebuilt,
+        None => {
+            println!(
+                "cargo::error={VARIABLE} is not set: it has to name the directory of libironwire_core.so \
+                 (the package on crates.io brings one for x86_64 Linux only)"
+            );
+            return;
+        }
     };
     let library = dir.join("libironwire_core.so");
     println!("cargo::rerun-if-changed={}", library.display());
@@ -25,7 +49,6 @@ fn main() {
     // What cargo runs finds the libraries in the output directories of build
     // scripts, so tests and `cargo run` of a program that depends on this
     // package need nothing more.
-    let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets it"));
     let copy = out.join("libironwire_core.so");
     // A new file, since a running program may have the old one mapped.
     let _ = std::fs::remove_file(&copy);

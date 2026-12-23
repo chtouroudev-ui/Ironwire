@@ -16,7 +16,7 @@
 set -euo pipefail
 name=ironwire-soak
 every=${SOAK_RESTART_SECONDS:-21600}
-postgres=postgres:17.6-alpine
+postgres=postgres:17.12-alpine
 base=gcr.io/distroless/cc-debian13:nonroot
 folder=${2:-}
 if [ "${1:-}" = start ] || [ "${1:-}" = status ]; then
