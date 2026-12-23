@@ -557,8 +557,15 @@ is around it.
      with), and `scripts/fetch-core.sh` fetches it, checks its SHA-256 and
      puts it in `framework/core-lib/`. In a container with no Bazel, after
      that one command, 64 of 64 tests of `ironwire-core` and `ironwire-web`
-     passed. Left: crates.io, which needs the owner's account; and other
-     platforms, as far as Rattle builds for them (today Linux x86-64 only).
+     passed.
+   - Step 2 done: `ironwire-core`, `ironwire-web` and `ironwire-test`
+     0.14.0 are on crates.io, and the package of `ironwire-core` brings the
+     prebuilt core ([docs/publishing.md](docs/publishing.md)). In a clean
+     Linux container with no Bazel, a new project with only these crates
+     and Tokio built, and `cargo run` served a route (200) and a 404. Left:
+     a binary started without cargo still needs the core in its rpath or
+     `LD_LIBRARY_PATH`; and other platforms, as far as Rattle builds for
+     them (today Linux x86-64 only).
 2. **A stable API.** Semantic versions, a list of changes with each
    release, and a guide to move from one version to the next.
    - Gate: a release that changes a public item says so, and the guide
