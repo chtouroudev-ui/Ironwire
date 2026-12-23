@@ -24,6 +24,8 @@
 - `conform.sh`: checks the experimental server against 42 cases from RFC
   9112 and RFC 9110, in both modes; fails when a MUST is not met, unless it
   is a documented deviation.
+- `fuzz-framework.sh run SECONDS [TARGET...] | check | tidy`: fuzzes what reads bytes from outside in
+  `framework/`, with cargo-fuzz; see [framework/README.md](../framework/README.md#fuzzing).
 - `build-core.sh`: builds `ffi/` and copies `libironwire_core.so`, and what
   native Rattle answers on the corpus, to `framework/core-lib/`, so that
   cargo needs no bazel.

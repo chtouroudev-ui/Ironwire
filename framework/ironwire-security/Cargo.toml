@@ -12,6 +12,10 @@ postgres = ["dep:async-trait", "dep:ironwire-data"]
 # `RedisStore`, which keeps sessions in Redis.
 redis = ["dep:ironwire-redis"]
 
+[lints.rust]
+# `cargo fuzz` sets it.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+
 [dependencies]
 async-trait = { version = "0.1", optional = true }
 aws-lc-rs = "1"

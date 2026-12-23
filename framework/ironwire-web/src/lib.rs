@@ -51,6 +51,13 @@ pub mod trace;
 pub mod upgrade;
 mod validate;
 
+/// What `framework/fuzz` needs, and nobody else gets.
+#[cfg(fuzzing)]
+#[doc(hidden)]
+pub mod fuzzing {
+    pub use crate::params::fuzzing::*;
+}
+
 pub use body::Body;
 pub use config::Config;
 pub use error::{AppError, BoxError, InvalidField};

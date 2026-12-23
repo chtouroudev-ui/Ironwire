@@ -592,7 +592,8 @@ a proven tree of routes (done, two levels: the index keeps the key of each patte
 HTTP/3 as options of `ironwire-web`, tested and not proven (done); WebSocket in a
 real browser, Kafka with several brokers, and the cost of new HTTPS
 connections (done: [framework/README.md](framework/README.md) and
-[docs/benchmarks.md](docs/benchmarks.md)); fuzzing of the Rust parsers.
+[docs/benchmarks.md](docs/benchmarks.md)); fuzzing of the Rust parsers
+(done: [framework/README.md](framework/README.md#fuzzing), one hour for each of eight targets).
 
 Not planned: TLS, QUIC and cryptography in Rattle. They need an outside
 security review, and the reverse proxy already terminates HTTPS.

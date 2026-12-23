@@ -1,0 +1,88 @@
+[package]
+name = "ironwire-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Bytes that nobody would send, for all that reads bytes from outside"
+license = "Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+async-graphql = { version = "7.2.1", default-features = false }
+form_urlencoded = "1"
+http = "1"
+httparse = "1"
+ironwire-config = { path = "../ironwire-config" }
+ironwire-graphql = { path = "../ironwire-graphql" }
+ironwire-security = { path = "../ironwire-security" }
+ironwire-web = { path = "../ironwire-web", features = ["http3"] }
+ironwire-websocket = { path = "../ironwire-websocket" }
+libfuzzer-sys = "0.4"
+quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "test-util", "time"] }
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "http1"
+path = "targets/http1.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "http2"
+path = "targets/http2.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "http3"
+path = "targets/http3.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "params"
+path = "targets/params.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cookies"
+path = "targets/cookies.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "websocket"
+path = "targets/websocket.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "graphql"
+path = "targets/graphql.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "settings"
+path = "targets/settings.rs"
+test = false
+doc = false
+bench = false

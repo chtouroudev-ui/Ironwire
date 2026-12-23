@@ -18,6 +18,10 @@ http2 = ["tls", "dep:h2"]
 # HTTP/3 over QUIC. Experimental, as the crate `h3` is.
 http3 = ["http2", "dep:h3", "dep:quinn"]
 
+[lints.rust]
+# `cargo fuzz` sets it.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+
 [dependencies]
 bytes = "1"
 h2 = { version = "0.4.21", optional = true }

@@ -1481,6 +1481,37 @@ small service in Go, Node, Spring Boot and Python is compared in
 [docs/benchmarks.md](../docs/benchmarks.md#the-same-crud-service-in-ironwire-go-node-spring-and-python),
 with the method and every caveat.
 
+## Fuzzing
+
+[`framework/fuzz`](fuzz/) gives bytes that nobody would send to what reads bytes from outside, with
+[cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz), whose inputs change until they reach new code.
+A target does more than wait for a panic:
+
+| Target | What it is given | What has to be true |
+|---|---|---|
+| `http1` | a connection, whole and cut in pieces | the same answers both times, which `httparse` can read |
+| `http2` | frames after the preface, below TLS | whole frames come back, and the connection ends |
+| `http3` | streams over real QUIC, from a client that may leave at any step | other clients still get their answers |
+| `websocket` | frames after the handshake, whole and in pieces | the same whole frames come back, and none after the goodbye |
+| `params` | queries, forms and paths | what is taken is what `form_urlencoded` reads; no NUL, no `/` in a part of a path |
+| `cookies` | `Cookie` fields, and sealed values | a cookie is one that was sent; nothing opens that was not sealed with this key for this purpose, whichever character is changed |
+| `graphql` | queries, on the stack that a thread of Tokio has | an answer within 5 seconds |
+| `settings` | files of settings | a secret never comes from one |
+
+A panic anywhere ends a target, also one in the task of a connection. `scripts/fuzz-framework.sh` runs
+them; the inputs that reached something new are kept in `fuzz/corpus.tar.xz`, and `check` tries them all
+in a few seconds.
+
+On 2026-12-23 each target ran for one hour, all eight at once on a machine with 12 threads, on a core built from
+`main` after #134: 59 million inputs, from 0.3 million for `http3` to 13 million for `settings`, and
+nothing found. Shorter runs before that had found one fault: whether a request line with a version such as
+`HTTP/2.0` got 505 or 400 could depend on how its bytes arrived. It is fixed, and has a test.
+
+What this does not say: that there is no fault, only that none was found in that time. Without targets
+are the tokens of other servers (JWT, JWKS), what a database, a broker or a mail server answers, and TLS
+and QUIC themselves. The proven core was in the process, but the fuzzer does not see its branches, and
+its memory was not watched; the sanitizer for addresses was off.
+
 ## Build
 
     scripts/build-core.sh        # once, and after a change in ffi/ or crates/: needs bazel

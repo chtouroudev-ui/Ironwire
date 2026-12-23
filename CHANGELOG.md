@@ -9,6 +9,7 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 
 ### Added
 
+- `scripts/fuzz-framework.sh` fuzzes what reads bytes from outside, with eight targets.
 - The public items of each crate, in `framework/api/`, and the rules for versions (`docs/stability.md`).
 
 ### Changed
@@ -17,6 +18,11 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 - Not shown in the documents any more, and no promise: `log_layer`, `upgrade::is_https` and
   `trace::{Tracer, set_tracer, adopt, inject}` of `ironwire-web`, and `testing` of `ironwire-messaging`. They
   are for the other crates here, and still compile.
+
+### Fixed
+
+- `ironwire-web`: whether a request line with a version such as `HTTP/2.0` got 505 or 400 could depend on how
+  its bytes arrived.
 
 ## 0.14.0, 2026-12-23
 

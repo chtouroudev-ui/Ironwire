@@ -670,13 +670,12 @@ fn unneeded(size: usize, line: usize) -> usize {
     line.saturating_sub(digits + 2)
 }
 
-/// Whether the first line ends with a version such as `HTTP/2.0`.
+/// Whether the version is one such as `HTTP/2.0`. It may not be complete: the answer must not depend
+/// on how the bytes were cut on their way.
 fn is_other_major(input: &[u8]) -> bool {
-    let end = input.windows(2).position(|it| it == b"\r\n");
-    let version = end.and_then(|end| input[..end].last_chunk::<8>());
-    version.is_some_and(|it| {
-        it.starts_with(b"HTTP/") && it[5].is_ascii_digit() && it[5] != b'1' && it[6] == b'.' && it[7].is_ascii_digit()
-    })
+    let version = input.splitn(3, |it| *it == b' ').nth(2);
+    let major = version.and_then(|it| it.strip_prefix(b"HTTP/")).and_then(<[u8]>::first);
+    major.is_some_and(|it| it.is_ascii_digit() && *it != b'1')
 }
 
 /// Whether `value` can be a host with an optional port. It can be empty. The

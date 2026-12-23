@@ -335,6 +335,30 @@ impl<'de> Deserializer<'de> for Value<'_> {
     }
 }
 
+#[cfg(fuzzing)]
+pub mod fuzzing {
+    use super::Params;
+    use crate::InvalidField;
+    use serde::Deserialize;
+
+    pub fn pairs(query: &str) -> Option<Vec<(String, String)>> {
+        let all = Params::of_query(query).ok()?.all;
+        Some(all.into_iter().map(|(name, value)| (name.into_owned(), value.into_owned())).collect())
+    }
+
+    pub fn query<T: for<'de> Deserialize<'de>>(text: &str) -> Result<T, InvalidField> {
+        Params::of_query(text)?.read()
+    }
+
+    pub fn form<T: for<'de> Deserialize<'de>>(text: &str) -> Result<T, InvalidField> {
+        Params::of_form(text)?.read()
+    }
+
+    pub fn path<T: for<'de> Deserialize<'de>>(pattern: &str, path: &str) -> Result<T, InvalidField> {
+        Params::of_path(pattern, path)?.read()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
