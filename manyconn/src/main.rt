@@ -79,9 +79,11 @@ const TOO_LARGE: &[u8] = b"HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r
 
 /// A write may take only some of the bytes. A client that does not read
 /// stops it after the send time limit (`SO_SNDTIMEO`), and then it fails.
-#[unconfined]
 fn write_all(fd: u32, mut bytes: &[u8]) -> Result<(), ()>
     spec { λ run. limited_to (λ _ _ _. call_named "write") this-clauses run }
+    requires io { specs.Allowed io.old × (specs.accepted io.old fd ≡ true) }
+    always io { specs.Own specs.Allowed io.log }
+    ensures io { specs.Allowed io.new × specs.Keeps io.old io.new }
 {
     while bytes.len() > 0 {
         let answer = linux::write(fd, bytes);
@@ -99,10 +101,12 @@ fn write_all(fd: u32, mut bytes: &[u8]) -> Result<(), ()>
 
 /// The monotonic clock, in milliseconds. `None` if the call fails, or if
 /// its seconds do not fit in 32 bits (136 years after the machine started).
-#[unconfined]
 fn now_ms() -> Option<u64>
     ensures small { (t : ℕ) → result ≡ Some t → t < 4398046511104 }
     spec { λ run. limited_to (λ _. call_named "clock_gettime") this-clauses run }
+    requires io { specs.Allowed io.old }
+    always io { specs.Own specs.Allowed io.log }
+    ensures io { specs.Allowed io.new × specs.Keeps io.old io.new }
 {
     let mut time = [0u8; 16];
     if linux::clock_gettime(MONOTONIC, &mut time) < 0 {
@@ -117,9 +121,11 @@ fn now_ms() -> Option<u64>
 }
 
 /// Sends the answer on `fd`, with `Connection: close` if `close`.
-#[unconfined]
 fn send(fd: u32, answer: Answer, close: bool) -> Result<(), ()>
     spec { λ run. limited_to (λ _ _ _ _. call_named "write") this-clauses run }
+    requires io { specs.Allowed io.old × (specs.accepted io.old fd ≡ true) }
+    always io { specs.Own specs.Allowed io.log }
+    ensures io { specs.Allowed io.new × specs.Keeps io.old io.new }
 {
     let bytes = match answer {
         Answer::Home => if close { HOME_LAST } else { HOME },
@@ -156,9 +162,12 @@ struct Slot {
 const FREE: Slot = Slot { used: false, fd: 0, filled: 0, phase: Phase::Open, n: 0, deadline: 0, begun: false };
 
 /// Closes the connection of a slot, which epoll then forgets.
-#[unconfined]
 fn drop_slot(slot: &mut Slot)
     spec { λ run. limited_to (λ _ _. call_named "close") this-clauses run }
+    ensures { slot.new.used ≡ false }
+    requires io { specs.Allowed io.old × (slot.old.used ≡ true → specs.accepted io.old slot.old.fd ≡ true) }
+    always io { specs.Own specs.Allowed io.log }
+    ensures io { specs.Allowed io.new × specs.Keeps io.old io.new }
 {
     if slot.used {
         let _ = unsafe { linux::close(slot.fd) };
@@ -168,11 +177,14 @@ fn drop_slot(slot: &mut Slot)
 
 /// Answers what `buf[..slot.filled]` holds, as `lifecycle` says, after new
 /// bytes came. `Ok(true)` keeps the connection; `Ok(false)` and `Err` end it.
-#[unconfined]
 fn advance(slot: &mut Slot, buf: &mut [u8], now: u64) -> Result<bool, ()>
     requires { (slot.old.filled ≤ length buf.old) × (now < 4398046511104) }
     ensures { length buf.new ≡ length buf.old }
     spec { λ run. limited_to (λ _ _ _ _. call_named "write") this-clauses run }
+    ensures { slot.new.fd ≡ slot.old.fd }
+    requires io { specs.Allowed io.old × (specs.accepted io.old slot.old.fd ≡ true) }
+    always io { specs.Own specs.Allowed io.log }
+    ensures io { specs.Allowed io.new × specs.Keeps io.old io.new }
 {
     loop {
         if slot.filled > buf.len() {
@@ -224,11 +236,14 @@ fn advance(slot: &mut Slot, buf: &mut [u8], now: u64) -> Result<bool, ()>
 }
 
 /// Reads what came on a slot's connection, then answers it.
-#[unconfined]
 fn readable(slot: &mut Slot, buf: &mut [u8], now: u64) -> bool
     requires { (slot.old.filled ≤ length buf.old) × (slot.old.filled < length buf.old) × (now < 4398046511104) }
     ensures { length buf.new ≡ length buf.old }
     spec { λ run. limited_to (λ _ _ _ _. call_named "read" ∪ call_named "write") this-clauses run }
+    ensures { slot.new.fd ≡ slot.old.fd }
+    requires io { specs.Allowed io.old × (specs.accepted io.old slot.old.fd ≡ true) }
+    always io { specs.Own specs.Allowed io.log }
+    ensures io { specs.Allowed io.new × specs.Keeps io.old io.new }
 {
     let size = buf.len();
     let filled = slot.filled;
@@ -248,9 +263,11 @@ fn readable(slot: &mut Slot, buf: &mut [u8], now: u64) -> bool
 }
 
 /// A listening socket on 127.0.0.1:`PORT`, or `None`.
-#[unconfined]
 fn listener() -> Option<u32>
     spec { λ run. limited_to (λ _. call_named "socket" ∪ call_named "setsockopt_reuseaddr" ∪ call_named "bind" ∪ call_named "listen") this-clauses run }
+    requires io { specs.Allowed io.old }
+    always io { specs.Own specs.Allowed io.log }
+    ensures io { specs.Allowed io.new × specs.Keeps io.old io.new }
 {
     let answer = linux::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if answer < 0 || answer > 0x7fff_ffff {
@@ -272,9 +289,11 @@ fn listener() -> Option<u32>
 }
 
 /// Asks epoll to say when `fd` has bytes, with `token` in its events.
-#[unconfined]
 fn watch(epoll: u32, fd: u32, token: u64) -> bool
     spec { λ run. limited_to (λ _ _ _ _. call_named "epoll_ctl_add") this-clauses run }
+    requires io { specs.Allowed io.old }
+    always io { specs.Own specs.Allowed io.log }
+    ensures io { specs.Allowed io.new × specs.Keeps io.old io.new }
 {
     let t = token;
     let event = [
@@ -287,10 +306,13 @@ fn watch(epoll: u32, fd: u32, token: u64) -> bool
 
 /// Takes one waiting connection into a free slot, or closes it if none is
 /// free. `false` if `accept4` failed.
-#[unconfined]
 fn take(listen: u32, epoll: u32, slots: &mut [Slot], now: u64) -> bool
     requires { now < 4398046511104 }
     spec { λ run. limited_to (λ _ _ _ _ _. call_named "accept4" ∪ call_named "setsockopt_sndtimeo" ∪ call_named "epoll_ctl_add" ∪ call_named "close") this-clauses run }
+    ensures { length slots.new ≡ length slots.old }
+    requires io { specs.Allowed io.old × ((i : ℕ) (s : _) → get_elem? slots.old i ≡ some s → s.used ≡ true → specs.accepted io.old s.fd ≡ true) }
+    always io { specs.Own specs.Allowed io.log }
+    ensures io { specs.Allowed io.new × specs.Keeps io.old io.new × ((i : ℕ) (s : _) → get_elem? slots.new i ≡ some s → s.used ≡ true → specs.accepted io.new s.fd ≡ true) }
 {
     let mut peer = [0u8; 128];
     let mut size = [128u8, 0, 0, 0];
@@ -320,9 +342,12 @@ fn take(listen: u32, epoll: u32, slots: &mut [Slot], now: u64) -> bool
 }
 
 /// Ends the connections whose time is up, with `408` if a request had begun.
-#[unconfined]
 fn sweep(slots: &mut [Slot], now: u64)
     spec { λ run. limited_to (λ _ _ _. call_named "write" ∪ call_named "close") this-clauses run }
+    ensures { length slots.new ≡ length slots.old }
+    requires io { specs.Allowed io.old × ((i : ℕ) (s : _) → get_elem? slots.old i ≡ some s → s.used ≡ true → specs.accepted io.old s.fd ≡ true) }
+    always io { specs.Own specs.Allowed io.log }
+    ensures io { specs.Allowed io.new × specs.Keeps io.old io.new × ((i : ℕ) (s : _) → get_elem? slots.new i ≡ some s → s.used ≡ true → specs.accepted io.new s.fd ≡ true) }
 {
     let mut i = 0;
     while i < slots.len() {
@@ -349,9 +374,11 @@ fn token(events: &[u8], k: usize) -> usize {
     events[at] as usize + 256 * (events[at + 1] as usize + 256 * (events[at + 2] as usize + 256 * events[at + 3] as usize))
 }
 
-#[unconfined]
 fn serve() -> Result<(), ()>
     spec { λ run. limited_to (λ _. call_named "socket" ∪ call_named "setsockopt_reuseaddr" ∪ call_named "bind" ∪ call_named "listen" ∪ call_named "epoll_create1" ∪ call_named "epoll_ctl_add" ∪ call_named "epoll_wait" ∪ call_named "accept4" ∪ call_named "setsockopt_sndtimeo" ∪ call_named "read" ∪ call_named "write" ∪ call_named "close" ∪ call_named "clock_gettime") this-clauses run }
+    requires io { specs.Allowed io.old }
+    always io { specs.Own specs.Allowed io.log }
+    ensures io { specs.Allowed io.new }
 {
     let listen = match listener() {
         Some(fd) => fd,
@@ -402,9 +429,9 @@ fn serve() -> Result<(), ()>
     }
 }
 
-#[unconfined]
 fn main() -> u8
     spec { λ run. limited_to (λ _. call_named "socket" ∪ call_named "setsockopt_reuseaddr" ∪ call_named "bind" ∪ call_named "listen" ∪ call_named "epoll_create1" ∪ call_named "epoll_ctl_add" ∪ call_named "epoll_wait" ∪ call_named "accept4" ∪ call_named "setsockopt_sndtimeo" ∪ call_named "read" ∪ call_named "write" ∪ call_named "close" ∪ call_named "clock_gettime") this-clauses run }
+    always io { specs.Own specs.Allowed io.log }
 {
     match serve() {
         Ok(()) => 0,

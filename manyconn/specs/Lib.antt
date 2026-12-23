@@ -1,3 +1,52 @@
--- The specs of manyconn.
+-- What `manyconn` claims of its system calls: every read, write and close
+-- is of a descriptor that an earlier `accept4` gave. Its other calls are
+-- bounded by `main`'s limit.
 
 pub mod Allows
+
+pub from Rattle.std.specs.System.Io use Own, all_calls
+from Rattle.std.specs.System.Io use Exchange
+from RattleGuarantees.Calls use is_named
+from RattleIntegers.Integer use pos
+from RattleLanguage.Options use any
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+from Prim.Native.Nat use ℕ
+
+-- `call` is an `accept4` that gave descriptor `fd`.
+abbrev pub gave : ℕ → Exchange → Bool
+gave fd call =
+    is_named "accept4" call.request.name
+    && elim call.result as (λ _. Bool) [ pos n ↦ eqb n fd | _ ↦ false ]
+
+-- Some call of `calls` is an `accept4` that gave `fd`.
+abbrev pub accepted : List Exchange → ℕ → Bool
+accepted calls fd = any (gave fd) calls
+
+-- A call on a connection: a read, a write or a close.
+abbrev pub on_conn : Exchange → Bool
+on_conn call =
+    is_named "read" call.request.name || is_named "write" call.request.name || is_named "close" call.request.name
+
+-- A call on a connection is of a descriptor that `accept4` gave before it.
+abbrev pub ok : List Exchange → Exchange → Bool
+ok before call =
+    elim call.request.arguments as (λ _. Bool) [
+      [ own, _ ] ↦ cond (on_conn call) (accepted before own) true
+    | [ own ] ↦ cond (on_conn call) (accepted before own) true
+    | _ ↦ cond (on_conn call) false true
+    ]
+
+-- Each call meets `ok` with the calls before it.
+abbrev pub good : List Exchange → List Exchange → Bool
+good _ [] = true
+good seen (call ∷ rest) = ok seen call && good (seen ++ [ call ]) rest
+
+abbrev pub Allowed : List Exchange → Type 0
+Allowed calls = good [] calls ≡ true
+
+-- What was accepted stays accepted.
+abbrev pub Keeps : List Exchange → List Exchange → Type 0
+Keeps before after = (fd : ℕ) → accepted before fd ≡ true → accepted after fd ≡ true
