@@ -14,7 +14,7 @@ use crate::connection::{
     DRAIN, FREE, Refusal, Unread, WRITE, asked_to_leave, has_no_body, length_of, read_head, try_later, with_date,
     write_head,
 };
-use crate::server::{Held, Seat, Shared, Stage, allow, answer, refuse};
+use crate::server::{Held, Seat, Share, Shared, Stage, allow, answer, refuse};
 use crate::{AppError, Request, Response};
 use bytes::{Bytes, BytesMut};
 use h2::server::{Builder, SendResponse};
@@ -25,11 +25,12 @@ use std::future::poll_fn;
 use std::io;
 use std::net::SocketAddr;
 use std::pin::{Pin, pin};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::sync::OwnedSemaphorePermit;
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 
@@ -52,6 +53,15 @@ const FREE_RESETS: usize = 100;
 /// How many frames that carry no part of a request a client may send, besides those that
 /// it earns with requests and with what it reads.
 const FREE_FRAMES: usize = 1000;
+/// What a request takes besides its head and its body.
+const OF_A_REQUEST: usize = 4 << 10;
+/// How many bytes of answers the clients of one address may leave with the server, besides one
+/// answer for each connection.
+const MOST_UNSENT: usize = 128 << 20;
+/// With so many of them on one connection, its next handler waits for the client to take some.
+const WAITS_BEYOND: usize = 16 << 20;
+/// How long a request waits for a place, if its address or the server has none.
+const PATIENCE: Duration = Duration::from_secs(5);
 /// The price of an answer to a PING that nobody sent, for which `h2` writes a line in the log.
 const STRAY_PONG: usize = 200;
 
@@ -255,20 +265,155 @@ impl<I: AsyncWrite + Unpin> AsyncWrite for Watched<I> {
     }
 }
 
-/// The bytes of the bodies of one connection. The first `FREE` of all of them together do
-/// not count, so a connection takes no more memory than one of HTTP/1.1.
-struct Bodies(Mutex<(Held, usize)>);
+/// What the requests of one connection use, of what is there for all, for one address, and for
+/// this connection.
+struct Load {
+    shared: Arc<Shared>,
+    share: Arc<Share>,
+    state: Mutex<Used>,
+    /// Told when an answer is with the client.
+    room: Notify,
+}
 
-impl Bodies {
+struct Used {
+    /// Heads and bodies. The first `FREE` do not count, so a connection takes no more memory than
+    /// one of HTTP/1.1.
+    bytes: usize,
+    held: Held,
+    /// How many handlers are at work.
+    works: usize,
+    /// How many answers wait for the client to take them.
+    answers: usize,
+    /// Their bytes, without those of the first, which HTTP/1.1 would hold too.
+    unsent: usize,
+}
+
+impl Load {
+    fn new(shared: Arc<Shared>, share: Arc<Share>) -> Load {
+        let state = Used { bytes: 0, held: Held::new(shared.clone()), works: 0, answers: 0, unsent: 0 };
+        Load { shared, share, state: Mutex::new(state), room: Notify::new() }
+    }
+
+    fn state(&self) -> MutexGuard<'_, Used> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// False if there are too many now.
     fn change(&self, change: impl FnOnce(usize) -> usize) -> bool {
-        let (held, all) = &mut *self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        *all = change(*all);
-        held.set(all.saturating_sub(FREE))
+        let used = &mut *self.state();
+        let before = used.bytes.saturating_sub(FREE);
+        used.bytes = change(used.bytes);
+        let now = used.bytes.saturating_sub(FREE);
+        let of_address = match now.checked_sub(before) {
+            Some(more) => self.share.bytes.fetch_add(more, Ordering::Relaxed) + more,
+            None => self.share.bytes.fetch_sub(before - now, Ordering::Relaxed),
+        };
+        let config = &self.shared.config;
+        // Short of all of them, so that one address leaves some to the others.
+        let most = (config.max_bodies / 2).max(config.max_body);
+        used.held.set(now) && (now <= before || of_address <= most)
+    }
+
+    /// Waits until a handler may begin.
+    async fn turn(self: &Arc<Load>) -> Result<Turn, Refusal> {
+        let config = &self.shared.config;
+        let end = Instant::now() + config.request_timeout;
+        loop {
+            let mut room = pin!(self.room.notified());
+            room.as_mut().enable();
+            if self.state().unsent < WAITS_BEYOND {
+                break;
+            }
+            // A client that does not take its answers gets no others.
+            if timeout_at(end, room).await.is_err() {
+                return Err(Refusal::Invalid(try_later("a client does not take its answers")));
+            }
+        }
+        let is_only = {
+            let used = &mut *self.state();
+            used.works += 1;
+            used.works == 1
+        };
+        // From here on, it counts until it is dropped.
+        let mut turn = Turn { load: self.clone(), _places: None };
+        if !is_only {
+            let of_address = {
+                let most = Some(config.max_connections_per_address).filter(|it| *it > 0);
+                let most = most.unwrap_or(config.max_connections).min(Semaphore::MAX_PERMITS);
+                let mut places = self.share.requests.lock().unwrap_or_else(PoisonError::into_inner);
+                places.get_or_insert_with(|| Arc::new(Semaphore::new(most))).clone()
+            };
+            // First its own, so that one address has few in the queue of all.
+            let both = async {
+                let own = of_address.acquire_owned().await.ok()?;
+                Some((own, self.shared.more_requests.clone().acquire_owned().await.ok()?))
+            };
+            match timeout(PATIENCE, both).await {
+                Ok(Some(it)) => turn._places = Some(it),
+                _ => return Err(Refusal::Invalid(try_later("more requests than MAX_CONNECTIONS at once"))),
+            }
+        }
+        Ok(turn)
+    }
+
+    /// The place of an answer among those that wait for their client.
+    fn unsent(self: &Arc<Load>) -> Unsent {
+        let used = &mut *self.state();
+        used.answers += 1;
+        Unsent { load: self.clone(), is_first: used.answers == 1, bytes: 0 }
     }
 }
 
-/// The part of one request in them, until it is dropped.
-struct Part(Arc<Bodies>, usize);
+/// The right of a handler to be at work, until it is dropped.
+struct Turn {
+    load: Arc<Load>,
+    /// Of its address, and of all. None for the only one of a connection.
+    _places: Option<(OwnedSemaphorePermit, OwnedSemaphorePermit)>,
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        self.load.state().works -= 1;
+    }
+}
+
+/// An answer that the client has not taken, until it is dropped.
+struct Unsent {
+    load: Arc<Load>,
+    is_first: bool,
+    bytes: usize,
+}
+
+impl Unsent {
+    /// So many bytes of it are there now. False if that is too much for the clients of this address.
+    fn set(&mut self, bytes: usize) -> bool {
+        let bytes = if self.is_first { 0 } else { bytes };
+        let of_address = &self.load.share.unsent;
+        if of_address.fetch_add(bytes, Ordering::Relaxed) + bytes - self.bytes > MOST_UNSENT {
+            of_address.fetch_sub(bytes, Ordering::Relaxed);
+            return false;
+        }
+        of_address.fetch_sub(self.bytes, Ordering::Relaxed);
+        let mut used = self.load.state();
+        used.unsent = used.unsent + bytes - self.bytes;
+        drop(used);
+        if bytes < self.bytes {
+            self.load.room.notify_waiters();
+        }
+        self.bytes = bytes;
+        true
+    }
+}
+
+impl Drop for Unsent {
+    fn drop(&mut self) {
+        self.set(0);
+        self.load.state().answers -= 1;
+    }
+}
+
+/// The head and the body of one request in them, until it is dropped.
+struct Part(Arc<Load>, usize);
 
 impl Part {
     /// False if there are too many now.
@@ -299,6 +444,7 @@ pub(crate) async fn run<I>(
     peer: Option<SocketAddr>,
     shared: Arc<Shared>,
     seat: Option<Arc<Seat>>,
+    share: Arc<Share>,
     most_streams: usize,
 ) where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -333,7 +479,7 @@ pub(crate) async fn run<I>(
         Err(_) => return,
     };
 
-    let bodies = Arc::new(Bodies(Mutex::new((Held::new(shared.clone()), 0))));
+    let load = Arc::new(Load::new(shared.clone(), share));
     let mut running = JoinSet::new();
     let mut clock = pin!(sleep_until(idle));
     let mut requests = 0;
@@ -407,16 +553,12 @@ pub(crate) async fn run<I>(
                     respond.send_reset(Reason::REFUSED_STREAM);
                     continue;
                 }
-                let place = match running.is_empty() {
-                    true => Ok(None),
-                    false => shared.more_requests.clone().try_acquire_owned().map(Some),
-                };
                 if let Some(seat) = &seat {
                     seat.works();
                 }
-                let part = Part(bodies.clone(), 0);
+                let part = Part(load.clone(), 0);
                 let stream = Stream { respond, peer, shared: shared.clone(), watch: watch.clone() };
-                running.spawn(stream.serve(*request, part, place.ok()));
+                running.spawn(stream.serve(*request, part));
                 if requests == MOST_REQUESTS && closing.is_none() {
                     closing = Some(Instant::now());
                     connection.graceful_shutdown();
@@ -457,30 +599,39 @@ struct Stream {
 }
 
 impl Stream {
-    async fn serve(
-        mut self,
-        request: http::Request<RecvStream>,
-        mut part: Part,
-        // None if there are too many requests.
-        place: Option<Option<OwnedSemaphorePermit>>,
-    ) {
+    async fn serve(mut self, request: http::Request<RecvStream>, mut part: Part) {
+        let load = part.0.clone();
         let is_head = request.method() == Method::HEAD;
         let (request, mut body) = request.into_parts();
-        let request = match &place {
-            Some(_) => self.receive(request, &mut body, &mut part).await,
-            None => Err(Refusal::Invalid(try_later("more requests than MAX_CONNECTIONS at once"))),
+        // A place is for a request that is there, and not for one that somebody may send.
+        let request = match self.receive(request, &mut body, &mut part).await {
+            Ok(Some(request)) => load.turn().await.map(|turn| Some((request, turn))),
+            Ok(None) => Ok(None),
+            Err(refusal) => Err(refusal),
         };
-        let response = match request {
-            Ok(Some(request)) => answer(request, self.peer, self.shared.clone()).await,
+        // An answer in parts is still being made while it is sent.
+        let mut _place = None;
+        let mut response = match request {
+            Ok(Some((request, turn))) => {
+                let response = answer(request, self.peer, self.shared.clone()).await;
+                _place = response.body().full().is_none().then_some(turn);
+                response
+            }
             Ok(None) => return,
             Err(Refusal::TooLarge) => refuse(AppError::new(StatusCode::PAYLOAD_TOO_LARGE), self.peer, &self.shared),
             Err(Refusal::Invalid(error)) => refuse(error, self.peer, &self.shared),
         };
         // The handler has had the body.
         drop(part);
-        if self.write(response, is_head).await.is_ok() {
+        let bytes = response.body().full().map_or(0, Bytes::len);
+        let mut unsent = load.unsent();
+        if !unsent.set(bytes) {
+            response = refuse(try_later("a client does not take its answers"), self.peer, &self.shared);
+        }
+        if self.write(response, is_head, &mut unsent).await.is_ok() {
             self.watch.state().finished += 1;
         }
+        drop(unsent);
         // If the client has not sent all of its body, `h2` resets the stream now, without an error.
         drop(body);
     }
@@ -495,6 +646,11 @@ impl Stream {
         let config = &self.shared.config;
         let due = Instant::now() + config.read_timeout;
         let ends = body.is_end_stream();
+        // A few bytes on the wire can be a long head: a client may name a field that it has sent.
+        let bytes: usize = head.headers.iter().map(|it| it.0.as_str().len() + it.1.len() + 4).sum();
+        if !part.add(bytes + OF_A_REQUEST) {
+            return Err(Refusal::Invalid(try_later("MAX_BODIES_BYTES is reached")));
+        }
         let (request, length, expects_continue) = check(head, config.max_body)?;
         if ends {
             return match length.unwrap_or(0) {
@@ -505,6 +661,9 @@ impl Stream {
         if let Some(rule) = &self.shared.app.before_body
             && length != Some(0)
         {
+            // It works for a while, as handlers do.
+            let load = part.0.clone();
+            let _turn = load.turn().await?;
             allow(request.clone(), rule.clone(), &self.shared).await.map_err(Refusal::Invalid)?;
         }
         let mut data = BytesMut::with_capacity(length.unwrap_or(0).min(FREE));
@@ -564,7 +723,7 @@ impl Stream {
         Ok(Some(request.map(|()| data.freeze().into())))
     }
 
-    async fn write(&mut self, mut response: Response, is_head: bool) -> Result<(), Gone> {
+    async fn write(&mut self, mut response: Response, is_head: bool, unsent: &mut Unsent) -> Result<(), Gone> {
         let mut length = length_of(&response, is_head);
         // The rules for the head are those of HTTP/1.1, so what they accept can also go there, for
         // example behind a proxy.
@@ -621,7 +780,12 @@ impl Stream {
             match data {
                 Ok(data) => {
                     left = left.map(|it| it - data.len());
+                    if !unsent.set(data.len()) {
+                        stream.send_reset(Reason::CANCEL);
+                        return Err(Gone);
+                    }
                     self.send(&mut stream, data, false).await?;
+                    unsent.set(0);
                 }
                 Err(error) => {
                     tracing::error!(%error, "the body of a response failed");
@@ -692,7 +856,9 @@ fn check(head: http::request::Parts, max_body: usize) -> Result<(Request<()>, Op
         return Err(invalid("The path is not valid."));
     }
 
-    let mut text = Vec::with_capacity(512);
+    // As much as it takes, since the request keeps it.
+    let fields: usize = head.headers.iter().map(|it| it.0.as_str().len() + it.1.len() + 4).sum();
+    let mut text = Vec::with_capacity(fields + method.len() + target.len() + authority.map_or(0, str::len) + 32);
     for part in [method, " ", target, " HTTP/1.1\r\n"] {
         text.extend_from_slice(part.as_bytes());
     }
@@ -700,8 +866,10 @@ fn check(head: http::request::Parts, max_body: usize) -> Result<(Request<()>, Op
     // RFC 9113, section 8.3.1: both have to say the same.
     if let Some(authority) = authority {
         let mut hosts = head.headers.get_all(header::HOST).iter();
-        if !hosts.all(|it| it.as_bytes().eq_ignore_ascii_case(authority.as_bytes())) {
-            return Err(invalid("The Host field is not the authority of the request."));
+        if head.headers.get_all(header::HOST).iter().count() > 1
+            || !hosts.all(|it| it.as_bytes().eq_ignore_ascii_case(authority.as_bytes()))
+        {
+            return Err(invalid("The Host field is not the authority of the request, or there are two."));
         }
         valid &= push_field(&mut text, b"host", authority.as_bytes());
     }

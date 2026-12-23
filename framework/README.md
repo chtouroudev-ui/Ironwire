@@ -974,17 +974,36 @@ What this does not show: that the client sent what `h2` has decoded.
 - **Settings**: `HTTP2=false` turns it off without a new build. `HTTP2_MAX_STREAMS` (100) is how
   many requests of one connection are worked on at once.
 - **The limits of HTTP/1.1 hold for each request**: size of the head and of the body, time to
-  read it, upload rate, `WRITE_TIMEOUT_SECONDS`, 1,000 requests for each connection. All
-  bodies of a connection together count for `MAX_BODIES_BYTES`, but for the first 8 KiB.
-- **`MAX_CONNECTIONS` also bounds requests**: each connection has one, and all of them together
-  have as many more as the number says. Beyond it, a request gets a 503.
+  read it, upload rate, `WRITE_TIMEOUT_SECONDS`, 1,000 requests for each connection.
+- **`MAX_CONNECTIONS` also bounds requests that are worked on**: each connection has one, and all
+  of them together have as many more as the number says, of which those of one address have
+  `MAX_CONNECTIONS_PER_ADDRESS`. A request takes its place when all of it is there, and keeps it
+  until its handler, or its answer in parts, is done. One that finds no place waits up to 5
+  seconds, and then gets a 503.
+- **Heads and bodies count for `MAX_BODIES_BYTES`**: each head with its length after HPACK and
+  4 KiB more, but for the first 8 KiB of a connection. One address can have half of it.
+- **Answers that the client does not take**: those of one address can have 128 MiB, besides one
+  answer for each connection, which HTTP/1.1 would hold too. Beyond it, a request gets a 503, or
+  a reset if its answer has begun. With 16 MiB on one connection, its next handlers wait until
+  the client takes some, up to `REQUEST_TIMEOUT_SECONDS`. An answer for whose next 64 KiB there
+  is no room within `WRITE_TIMEOUT_SECONDS` is given up.
+- **What one address can take** with the default settings, measured with the clients in the same
+  process: 430 MiB for 1,000 connections with 100 requests each whose bodies do not come,
+  470 MiB if they also have heads of 12 KB; 160 MiB for 3 connections that ask 100 times for 3 MB
+  and take nothing, 430 MiB for 100 such connections. 1,000 of them could take 3 GB, as with
+  HTTP/1.1, where each holds one such answer. Meanwhile another address got all of its 30 answers
+  without a delay. Several addresses together can still take all that there is for all.
+- **Behind a proxy**, with `MAX_CONNECTIONS_PER_ADDRESS=0`, each connection has these shares for
+  itself, and `MAX_CONNECTIONS` places. So one connection can fill half of `MAX_BODIES_BYTES` and
+  hold 128 MiB of answers; the proxy has to limit its clients.
 - **A request that the client takes back goes on**, as in HTTP/1.1 when a client hangs up, and
   keeps its place among `HTTP2_MAX_STREAMS` until its handler is done.
 - **A connection ends** (`ENHANCE_YOUR_CALM`) after 100 resets more than requests that were
   finished, or 1,000 frames more than a client needs for what it asks and reads. That is for the
   known attacks: Rapid Reset, MadeYouReset, CONTINUATION, HPACK bombs, and floods of `PING`,
   `SETTINGS`, `PRIORITY`, `WINDOW_UPDATE` and empty frames; a test plays each of them.
-- **`:authority` is the `Host`** of the request. If there are both, they have to be the same.
+- **`:authority` is the `Host`** of the request. If there are both, they have to be the same, and there
+  can be one `Host` only.
   It is read a little more strictly than in HTTP/1.1.
 - At a stop, clients hear that they should ask no more (`GOAWAY`), and get the answers to what
   they have asked.
