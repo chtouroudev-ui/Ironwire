@@ -22,6 +22,11 @@ use tokio_rustls::rustls::{ClientConfig, RootCertStore};
 
 pub type Fields<'a> = Vec<(&'a [u8], &'a [u8])>;
 pub const PATIENCE: Duration = Duration::from_secs(20);
+
+/// How long to wait for an answer that shares the machine with thousands of others, in a build that is
+/// not optimized. Only what hangs takes as long.
+#[allow(dead_code)]
+pub const MUCH_PATIENCE: Duration = Duration::from_secs(120);
 pub const SHORT: Duration = Duration::from_millis(400);
 
 /// What handlers have done.

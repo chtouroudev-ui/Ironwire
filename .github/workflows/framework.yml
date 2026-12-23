@@ -1,0 +1,81 @@
+# Tests the Rust framework, and asks whether a crate that it uses has a known weakness, on each pull
+# request, on main, and each day, since a weakness can become known without a change here. The
+# proofs are the work of proofs.yml.
+#
+# The tests use the proven core of the last release (scripts/fetch-core.sh, checked by its SHA-256),
+# so they need no Bazel. **A change to ffi/src/lib.rt makes them fail until there is a release with
+# it**: `ironwire-core` compares its own interface with that of the library at the first call, and
+# refuses another. That is on purpose. Such a change is tested with a core of its own, from
+# scripts/build-core.sh. A change to the proven crates that leaves the interface as it is, is not in
+# the library here either.
+#
+# What needs a database or another server is not run here: scripts/README.md says how to.
+name: framework
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: framework-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+      # Without what a debugger needs, the build is half as large.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The proven core, prebuilt and checked
+        run: scripts/fetch-core.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: framework
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Tests of all crates
+        working-directory: framework
+        run: cargo test --locked --workspace
+      - name: Tests with HTTPS, HTTP/2 and HTTP/3
+        working-directory: framework
+        run: cargo test --locked -p ironwire-web --features http3
+
+  advisories:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      VERSION: 0.22.3
+      SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: cargo-deny, prebuilt and checked
+        run: |
+          set -euo pipefail
+          name=cargo-deny-$VERSION-x86_64-unknown-linux-musl
+          curl -fsSL -o "$RUNNER_TEMP/deny.tar.gz" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/$VERSION/$name.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/deny.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/deny.tar.gz" -C "$RUNNER_TEMP" --strip-components=1 "$name/cargo-deny"
+      # The exceptions, each with a reason and a day, are in framework/deny.toml.
+      - name: Known weaknesses, and where the crates come from
+        # From here, since it asks the cargo of this folder for the list of withdrawn versions.
+        working-directory: framework
+        run: '"$RUNNER_TEMP/cargo-deny" --locked check advisories sources'
