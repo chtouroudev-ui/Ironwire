@@ -581,9 +581,10 @@ is around it.
 Also planned on 2026-12-23, and listed here so that each has one owner:
 a proven loop that accepts and serves many connections, from `oneconn` (done: [`manyconn/`](manyconn/README.md), proven never to panic, to make no system call outside a fixed list, and to read, write and close only descriptors that its `accept4` gave; next, that a slot keeps the connection it was given, and writes that do not block the loop);
 a proven tree of routes (done, two levels: the index keeps the key of each pattern's first segment and how many routes in a row share it, and `dispatch_indexed` jumps over the whole group when the path's first segment cannot be that literal; proven; about 5% faster on the 25-route benchmark table, about 37% on a table of 110 routes, 56 ns against 89 ns); CI that checks the proofs on each PR; HTTP/2 and
-HTTP/3 as options of `ironwire-web`, tested and not proven; WebSocket in a
+HTTP/3 as options of `ironwire-web`, tested and not proven (done); WebSocket in a
 real browser, Kafka with several brokers, and the cost of new HTTPS
-connections; fuzzing of the Rust parsers.
+connections (done: [framework/README.md](framework/README.md) and
+[docs/benchmarks.md](docs/benchmarks.md)); fuzzing of the Rust parsers.
 
 Not planned: TLS, QUIC and cryptography in Rattle. They need an outside
 security review, and the reverse proxy already terminates HTTPS.
