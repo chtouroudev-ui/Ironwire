@@ -184,34 +184,55 @@ async fn make_room(places: &Arc<Semaphore>, seats: &[Weak<Seat>]) -> OwnedSemaph
     }
 }
 
-/// How many connections each address has.
+/// What each address has: its connections, and what they share.
 #[derive(Clone, Default)]
-struct Addresses(Arc<Mutex<HashMap<IpAddr, usize>>>);
+struct Addresses(Arc<Mutex<HashMap<IpAddr, (usize, Arc<Share>)>>>);
 
 /// The place of one connection among those of its address, until it is dropped.
-struct AddressPlace(Addresses, IpAddr);
+struct AddressPlace {
+    all: Addresses,
+    address: IpAddr,
+    #[cfg_attr(not(feature = "http2"), allow(dead_code))]
+    share: Arc<Share>,
+}
+
+/// What all connections of one address may use together, where one connection can have many
+/// requests. Without a limit for addresses, each connection has one of its own.
+#[derive(Default)]
+pub(crate) struct Share {
+    /// The requests at work that are not the only one of their connection.
+    #[cfg(feature = "http2")]
+    pub requests: Mutex<Option<Arc<Semaphore>>>,
+    /// The bytes of heads and bodies.
+    #[cfg(feature = "http2")]
+    pub bytes: AtomicUsize,
+    /// The bytes of answers that clients have not taken yet.
+    #[cfg(feature = "http2")]
+    pub unsent: AtomicUsize,
+}
 
 impl Addresses {
-    /// None if there are `limit` already.
+    /// None if there are `limit` already; 0 is no limit.
     fn enter(&self, peer: SocketAddr, limit: usize) -> Option<AddressPlace> {
         let address = PeerAddr(peer).network();
-        let mut counts = self.0.lock().unwrap_or_else(|it| it.into_inner());
-        let count = counts.entry(address).or_default();
-        if *count >= limit {
+        let mut all = self.0.lock().unwrap_or_else(|it| it.into_inner());
+        let (count, share) = all.entry(address).or_default();
+        if limit > 0 && *count >= limit {
             return None;
         }
         *count += 1;
-        Some(AddressPlace(self.clone(), address))
+        let share = if limit > 0 { share.clone() } else { Arc::default() };
+        Some(AddressPlace { all: self.clone(), address, share })
     }
 }
 
 impl Drop for AddressPlace {
     fn drop(&mut self) {
-        let mut counts = self.0.0.lock().unwrap_or_else(|it| it.into_inner());
-        if let Some(count) = counts.get_mut(&self.1) {
+        let mut all = self.all.0.lock().unwrap_or_else(|it| it.into_inner());
+        if let Some((count, _)) = all.get_mut(&self.address) {
             *count -= 1;
             if *count == 0 {
-                counts.remove(&self.1);
+                all.remove(&self.address);
             }
         }
     }
@@ -283,7 +304,7 @@ impl Server {
         let config = &self.0.config;
         let places = Arc::new(Semaphore::new(config.max_connections.min(Semaphore::MAX_PERMITS)));
         let addresses = Addresses::default();
-        let limit = Some(config.max_connections_per_address).filter(|it| *it > 0).unwrap_or(usize::MAX);
+        let limit = config.max_connections_per_address;
         let mut warned: Option<Instant> = None;
         let mut connections = JoinSet::new();
         let mut seats: Vec<Weak<Seat>> = Vec::new();
@@ -338,8 +359,10 @@ impl Server {
                                 match stream {
                                     #[cfg(feature = "http2")]
                                     Some(stream) if crate::tls::is_http2(&stream) => {
+                                        let share = of_address.share.clone();
                                         let most = tls.max_streams();
-                                        crate::http2::run(stream, Some(peer), server.0.clone(), seat, most).await;
+                                        crate::http2::run(stream, Some(peer), server.0.clone(), seat, share, most)
+                                            .await;
                                     }
                                     Some(stream) => connection::run(stream, Some(peer), server.0.clone(), seat).await,
                                     None => {}
