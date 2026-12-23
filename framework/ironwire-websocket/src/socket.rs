@@ -14,7 +14,7 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, Role, WebSocketConfig};
 use tokio_tungstenite::tungstenite::{Error, Message as Frame, error::ProtocolError};
 
-/// How long to wait for the client to hang up after the goodbye.
+/// How long to wait for the goodbye of the client, and then for it to hang up.
 const GOODBYE: Duration = Duration::from_secs(1);
 /// How many bytes of it to wait for.
 const DRAIN: usize = 1 << 20;
@@ -181,8 +181,9 @@ impl Inner {
         self.over.unwrap_or(Ok(())).map(|()| None)
     }
 
-    /// Says goodbye, and waits for the client to hang up: to close with bytes of it unread
-    /// would reset the connection, and it could lose the last message.
+    /// Says goodbye, and waits for that of the client: Firefox tells its page of an end that was not
+    /// clean if the server hangs up before. Then it waits for the client to hang up: to close with
+    /// bytes of it unread would reset the connection, and it could lose the last message.
     async fn finish(mut self, usual: CloseCode) {
         if self.over == Some(Err(WebSocketError::Gone)) {
             return;
@@ -196,10 +197,20 @@ impl Inner {
         };
         // An error is a client that has left.
         let _ = timeout(self.write_timeout, end).await;
+        let mut left = DRAIN;
+        let answer = async {
+            // Nothing comes after the goodbye of the client, or after an error.
+            while left > 0
+                && let Some(Ok(frame)) = self.stream.next().await
+            {
+                left = left.saturating_sub(frame.len() + 1);
+            }
+        };
+        let _ = timeout(GOODBYE, answer).await;
         let io = self.stream.get_mut();
         let drain = async {
             io.shutdown().await?;
-            let (mut buffer, mut left) = ([0; 1024], DRAIN);
+            let mut buffer = [0; 1024];
             while left > 0 {
                 match io.read(&mut buffer).await? {
                     0 => break,

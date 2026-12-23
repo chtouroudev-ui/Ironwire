@@ -334,6 +334,25 @@ async fn how_it_ends() {
     assert_eq!(next(&mut other).await, Frame::text("a"));
 }
 
+/// The server hangs up after the goodbye of the client, and not before (RFC 6455, section 7.1.1).
+#[tokio::test]
+async fn both_say_goodbye() {
+    let client = client();
+    let mut stream = client.connect();
+    send_raw(&mut stream, request("/echo", &[]).as_bytes()).await;
+    stream.write_all(b"\x81\x85\0\0\0\0leave").await.unwrap();
+    let mut bytes = [0; 4];
+    timeout(PATIENCE, stream.read_exact(&mut bytes)).await.unwrap().unwrap();
+    assert_eq!(bytes, [0x88, 2, 3, 0xe8]);
+    let early = timeout(Duration::from_millis(200), stream.read(&mut bytes)).await;
+    assert!(early.is_err(), "{early:?}");
+    // One that was on its way, and then the goodbye.
+    stream.write_all(b"\x81\x81\0\0\0\0a\x88\x82\0\0\0\0\x03\xe8").await.unwrap();
+    let start = Instant::now();
+    assert_eq!(timeout(PATIENCE, stream.read(&mut bytes)).await.unwrap().unwrap(), 0);
+    assert!(start.elapsed() < Duration::from_millis(500), "it does not wait for more");
+}
+
 /// An application with one route, which says how `talk` ended.
 fn told<F: Future<Output = Result<(), BoxError>> + Send + 'static>(
     config: Config,

@@ -73,6 +73,10 @@
   own, on 127.0.0.1 only, for the tests of `ironwire-ldap`.
 - `search.sh start [opensearch|elasticsearch]` and `search.sh remove`: one of the two in
   a container of its own, on 127.0.0.1 only, for the tests of `ironwire-search`.
+- `test-kafka-cluster.sh [PROGRAM]`: events through three Kafka servers of its own, of which one at a
+  time is killed, stopped or frozen. Needs docker, 3 GB of memory, 6 minutes, and `postgres.sh start`.
+- `browser-websocket.sh [PROGRAM]`: talks with `ironwire-websocket` from Chromium, Firefox and WebKit,
+  over HTTP and HTTPS, in the image of Playwright. Needs docker.
 - `test-websocket.sh`: lets the Autobahn test suite, in a container, judge
   `ironwire-websocket`.
 - `nats-server.sh`: copies the NATS server for the tests out of its image to

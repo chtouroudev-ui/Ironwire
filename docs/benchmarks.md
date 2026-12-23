@@ -774,16 +774,37 @@ are in [`benchmarks/2026-12-23-tls/`](benchmarks/2026-12-23-tls/).
 
 - **On open connections, HTTPS costs about a quarter more processor time.** A new connection
   costs five times as much or more, so clients should keep theirs open.
-- **At full load, a handshake costs five times what it does with a light client.** We do not know
-  why. In runs by hand, a server with 2 threads got slower too when only the client had more, so
-  a lock in the server does not explain it, and to tell aws-lc to leave out the random generator
-  of the processor changed nothing.
-  On another machine (4 cores, 32 connections, one run each), it did not happen: 622 µs with a
-  client of one thread and 368 µs with one of four.
+- **The last cost of a new connection was that of the limit, not of the handshake.** The 6 threads
+  were a CPU quota of the container (`--cpus 6`). When client and server use it up, Linux stops them
+  for a part of each tenth of a second, and this processor then runs at 800 MHz instead of 4,000:
+  everything takes several times the processor time, plain HTTP too.
+  [Measured apart](#2026-12-23-what-a-new-https-connection-costs-under-a-cpu-quota), it is 310 to
+  350 µs at full load.
 - Client and server share the machine, and the client does a handshake too: requests per second
   say what both can do together. The machine runs other services, and rounds differ by up to 18%.
 - Each handshake is a whole one: the client does not resume sessions, which browsers do.
 - No proxy was measured, so this does not say whether Caddy costs more or less.
+
+## 2026-12-23, what a new HTTPS connection costs under a CPU quota
+
+Why did a new connection cost 1.5 ms [above](#2026-12-23-https-in-ironwire-web)? The same programs,
+32 connections at a time, 10,000 or 20,000 in all, client and server in one container of an
+i5-12400F (6 cores, 12 threads, `intel_pstate` with `powersave`), Linux 7.0:
+
+| Limit of the container | user | system | together | clock, middle of the samples |
+|---|---|---|---|---|
+| none | 274 to 305 µs | 33 to 41 µs | 309 to 346 µs | 4,000 MHz |
+| 6 threads of 3 cores (`--cpuset-cpus 0-5`) | 288 to 317 µs | 30 to 39 µs | 318 to 351 µs | 4,000 MHz |
+| a quota of 6 (`--cpus 6`) that is not used up | 295 to 302 µs | 34 to 39 µs | 332 to 337 µs | 4,000 MHz |
+| **the same, used up** | 727 to 1,297 µs | 83 to 136 µs | **810 to 1,433 µs** | **800 MHz** |
+
+- **It is not a lock, and not the handshake.** User and system time grow by the same factor, there are
+  as many context switches, and plain HTTP goes from 38 to 146 µs in the same way.
+- Whether the quota is used up is chance: other work on the machine keeps the two below it. The clock
+  was sampled in one run of the last line, and in eight of the others.
+- **If a limit of a container is there to be reached, give it cores (`--cpuset-cpus`) and no quota**, or
+  a quota with room. A loop that only counts did not get slower under the same quota, so this is about
+  programs that wait and wake up, on this processor with this setting. Others were not tried.
 
 ## 2026-12-23, HTTP/2 in `ironwire-web`
 
