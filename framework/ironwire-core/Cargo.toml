@@ -1,11 +1,19 @@
 [package]
 name = "ironwire-core"
-version = "0.0.0"
+version = "0.14.0"
 edition = "2024"
-publish = false
 links = "ironwire_core"
 description = "Safe Rust calls to Ironwire's proven HTTP core, through its shared library"
 license = "Apache-2.0"
+repository = "https://github.com/chtouroudev-ui/Ironwire"
+homepage = "https://github.com/chtouroudev-ui/Ironwire"
+readme = "../README.md"
+keywords = ["http", "web", "framework", "formal-verification", "server"]
+categories = ["web-programming::http-server", "network-programming"]
+# What goes into the package on crates.io: the code, and the prebuilt core
+# for x86_64 Linux with the ffi/src/lib.rt it was built from, which
+# docs/publishing.md puts in prebuilt/.
+include = ["Cargo.toml", "build.rs", "src/**", "prebuilt/lib.rt", "prebuilt/x86_64-linux/libironwire_core.so"]
 
 [dev-dependencies]
 libc = "0.2"

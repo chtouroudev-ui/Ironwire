@@ -1,15 +1,19 @@
 [package]
 name = "ironwire-test"
-version = "0.0.0"
+version = "0.14.0"
 edition = "2024"
-publish = false
 description = "Tests an ironwire-web application without a socket"
 license = "Apache-2.0"
+repository = "https://github.com/chtouroudev-ui/Ironwire"
+homepage = "https://github.com/chtouroudev-ui/Ironwire"
+readme = "../README.md"
+keywords = ["http", "web", "framework", "formal-verification", "server"]
+categories = ["web-programming::http-server", "network-programming"]
 
 [dependencies]
 http = "1"
 httparse = "1"
-ironwire-web = { path = "../ironwire-web" }
+ironwire-web = { path = "../ironwire-web", version = "=0.14.0" }
 serde = "1"
 serde_json = "1"
 tokio = { version = "1", features = ["io-util", "rt", "time"] }
