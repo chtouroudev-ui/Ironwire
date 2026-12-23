@@ -1,0 +1,56 @@
+pub mod ironwire_ldap
+#[non_exhaustive] pub enum ironwire_ldap::DirectoryError
+pub ironwire_ldap::DirectoryError::Ambiguous
+pub ironwire_ldap::DirectoryError::Busy
+pub ironwire_ldap::DirectoryError::Login
+pub ironwire_ldap::DirectoryError::NoId
+pub ironwire_ldap::DirectoryError::Refused(u32)
+pub ironwire_ldap::DirectoryError::Unreachable
+impl ironwire_ldap::DirectoryError
+pub fn ironwire_ldap::DirectoryError::is_temporary(&self) -> bool
+impl core::convert::From<ironwire_ldap::DirectoryError> for ironwire_web::error::AppError
+pub fn ironwire_web::error::AppError::from(ironwire_ldap::DirectoryError) -> ironwire_web::error::AppError
+impl core::fmt::Display for ironwire_ldap::DirectoryError
+pub fn ironwire_ldap::DirectoryError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl ironwire_web::response::IntoResponse for ironwire_ldap::DirectoryError
+pub fn ironwire_ldap::DirectoryError::into_response(self) -> ironwire_web::Response
+pub enum ironwire_ldap::Tls
+pub ironwire_ldap::Tls::None
+pub ironwire_ldap::Tls::StartTls
+impl core::str::traits::FromStr for ironwire_ldap::Tls
+pub type ironwire_ldap::Tls::Err = core::io::error::Error
+pub fn ironwire_ldap::Tls::from_str(&str) -> core::io::error::Result<ironwire_ldap::Tls>
+pub struct ironwire_ldap::Directory(_)
+impl ironwire_ldap::Directory
+pub async fn ironwire_ldap::Directory::check(&self) -> core::result::Result<(), ironwire_ldap::DirectoryError>
+pub async fn ironwire_ldap::Directory::find(&self, &str) -> core::result::Result<core::option::Option<ironwire_ldap::Person>, ironwire_ldap::DirectoryError>
+pub fn ironwire_ldap::Directory::new(&ironwire_ldap::LdapConfig) -> core::io::error::Result<ironwire_ldap::Directory>
+pub async fn ironwire_ldap::Directory::sign_in(&self, core::option::Option<ironwire_web::extract::PeerAddr>, &str, &str) -> core::result::Result<core::option::Option<ironwire_ldap::Person>, ironwire_ldap::DirectoryError>
+pub struct ironwire_ldap::LdapConfig
+pub ironwire_ldap::LdapConfig::attributes: alloc::vec::Vec<alloc::string::String>
+pub ironwire_ldap::LdapConfig::ca_file: core::option::Option<std::path::PathBuf>
+pub ironwire_ldap::LdapConfig::connections: usize
+pub ironwire_ldap::LdapConfig::group_base: core::option::Option<alloc::string::String>
+pub ironwire_ldap::LdapConfig::group_filter: alloc::string::String
+pub ironwire_ldap::LdapConfig::group_name: alloc::string::String
+pub ironwire_ldap::LdapConfig::id_attribute: alloc::string::String
+pub ironwire_ldap::LdapConfig::login: core::option::Option<(alloc::string::String, alloc::string::String)>
+pub ironwire_ldap::LdapConfig::sign_ins_per_address: usize
+pub ironwire_ldap::LdapConfig::timeout: core::time::Duration
+pub ironwire_ldap::LdapConfig::tls: ironwire_ldap::Tls
+pub ironwire_ldap::LdapConfig::url: alloc::string::String
+pub ironwire_ldap::LdapConfig::user_base: alloc::string::String
+pub ironwire_ldap::LdapConfig::user_filter: alloc::string::String
+impl ironwire_ldap::LdapConfig
+pub fn ironwire_ldap::LdapConfig::from_env() -> core::io::error::Result<ironwire_ldap::LdapConfig>
+pub fn ironwire_ldap::LdapConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_ldap::LdapConfig>
+pub fn ironwire_ldap::LdapConfig::new(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> ironwire_ldap::LdapConfig
+impl core::fmt::Debug for ironwire_ldap::LdapConfig
+pub fn ironwire_ldap::LdapConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_ldap::Person
+pub ironwire_ldap::Person::dn: alloc::string::String
+pub ironwire_ldap::Person::groups: alloc::vec::Vec<alloc::string::String>
+pub ironwire_ldap::Person::id: alloc::string::String
+impl ironwire_ldap::Person
+pub fn ironwire_ldap::Person::attribute(&self, &str) -> core::option::Option<&str>
+pub fn ironwire_ldap::Person::user(&self) -> ironwire_security::user::AuthUser

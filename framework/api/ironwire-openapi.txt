@@ -1,0 +1,138 @@
+pub mod ironwire_openapi
+pub struct ironwire_openapi::Api<S>
+impl<S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static> ironwire_openapi::Api<S>
+pub fn ironwire_openapi::Api<S>::build(self, ironwire_openapi::Info) -> (ironwire_web::router::Router<S>, ironwire_openapi::Document)
+pub fn ironwire_openapi::Api<S>::merge(self, ironwire_openapi::Api<S>) -> ironwire_openapi::Api<S>
+pub fn ironwire_openapi::Api<S>::nest(self, &str, ironwire_openapi::Api<S>) -> ironwire_openapi::Api<S>
+pub fn ironwire_openapi::Api<S>::new() -> ironwire_openapi::Api<S>
+pub fn ironwire_openapi::Api<S>::route(self, &str, ironwire_openapi::Methods<S>) -> ironwire_openapi::Api<S>
+pub fn ironwire_openapi::Api<S>::with(self, impl core::ops::function::FnOnce(ironwire_web::router::Router<S>) -> ironwire_web::router::Router<S>) -> ironwire_openapi::Api<S>
+impl<S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static> core::default::Default for ironwire_openapi::Api<S>
+pub fn ironwire_openapi::Api<S>::default() -> ironwire_openapi::Api<S>
+pub struct ironwire_openapi::Document
+impl ironwire_openapi::Document
+pub fn ironwire_openapi::Document::json(&self) -> &serde_json::value::Value
+pub fn ironwire_openapi::Document::json_route<S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static>(&self, &str) -> ironwire_web::router::Router<S>
+pub fn ironwire_openapi::Document::mismatches(&self) -> alloc::vec::Vec<alloc::string::String>
+pub fn ironwire_openapi::Document::page_route<S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static>(&self, &str) -> ironwire_web::router::Router<S>
+pub struct ironwire_openapi::Info
+impl ironwire_openapi::Info
+pub fn ironwire_openapi::Info::description(self, &str) -> ironwire_openapi::Info
+pub fn ironwire_openapi::Info::errors(self, &str, serde_json::value::Value) -> ironwire_openapi::Info
+pub fn ironwire_openapi::Info::new(&str, &str) -> ironwire_openapi::Info
+pub fn ironwire_openapi::Info::security(self, &str, serde_json::value::Value) -> ironwire_openapi::Info
+pub fn ironwire_openapi::Info::server(self, &str) -> ironwire_openapi::Info
+pub struct ironwire_openapi::Methods<S>
+impl<S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static> ironwire_openapi::Methods<S>
+pub fn ironwire_openapi::Methods<S>::delete<A: 'static>(self, impl ironwire_openapi::Documented<A, S>) -> ironwire_openapi::Methods<S>
+pub fn ironwire_openapi::Methods<S>::get<A: 'static>(self, impl ironwire_openapi::Documented<A, S>) -> ironwire_openapi::Methods<S>
+pub fn ironwire_openapi::Methods<S>::patch<A: 'static>(self, impl ironwire_openapi::Documented<A, S>) -> ironwire_openapi::Methods<S>
+pub fn ironwire_openapi::Methods<S>::post<A: 'static>(self, impl ironwire_openapi::Documented<A, S>) -> ironwire_openapi::Methods<S>
+pub fn ironwire_openapi::Methods<S>::put<A: 'static>(self, impl ironwire_openapi::Documented<A, S>) -> ironwire_openapi::Methods<S>
+impl<S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static> ironwire_openapi::Methods<S>
+pub fn ironwire_openapi::Methods<S>::description(self, &str) -> ironwire_openapi::Methods<S>
+pub fn ironwire_openapi::Methods<S>::error(self, http::status::StatusCode, &str) -> ironwire_openapi::Methods<S>
+pub fn ironwire_openapi::Methods<S>::on<A: 'static>(self, http::method::Method, impl ironwire_openapi::Documented<A, S>) -> ironwire_openapi::Methods<S>
+pub fn ironwire_openapi::Methods<S>::secured(self, &str, &[&str]) -> ironwire_openapi::Methods<S>
+pub fn ironwire_openapi::Methods<S>::status(self, http::status::StatusCode) -> ironwire_openapi::Methods<S>
+pub fn ironwire_openapi::Methods<S>::summary(self, &str) -> ironwire_openapi::Methods<S>
+pub fn ironwire_openapi::Methods<S>::tag(self, &str) -> ironwire_openapi::Methods<S>
+pub struct ironwire_openapi::Operation<'a>
+impl ironwire_openapi::Operation<'_>
+pub fn ironwire_openapi::Operation<'_>::error(&mut self, http::status::StatusCode, &str)
+pub fn ironwire_openapi::Operation<'_>::header<T: schemars::JsonSchema>(&mut self, &str, bool)
+pub fn ironwire_openapi::Operation<'_>::secured(&mut self, &str)
+pub trait ironwire_openapi::DescribeAnswer
+pub fn ironwire_openapi::DescribeAnswer::describe(&mut ironwire_openapi::Operation<'_>)
+impl ironwire_openapi::DescribeAnswer for &'static str
+pub fn &'static str::describe(&mut ironwire_openapi::Operation<'_>)
+impl ironwire_openapi::DescribeAnswer for ()
+pub fn ()::describe(&mut ironwire_openapi::Operation<'_>)
+impl ironwire_openapi::DescribeAnswer for alloc::string::String
+pub fn alloc::string::String::describe(&mut ironwire_openapi::Operation<'_>)
+impl ironwire_openapi::DescribeAnswer for alloc::vec::Vec<u8>
+pub fn alloc::vec::Vec<u8>::describe(&mut ironwire_openapi::Operation<'_>)
+impl ironwire_openapi::DescribeAnswer for bytes::bytes::Bytes
+pub fn bytes::bytes::Bytes::describe(&mut ironwire_openapi::Operation<'_>)
+impl ironwire_openapi::DescribeAnswer for core::convert::Infallible
+pub fn core::convert::Infallible::describe(&mut ironwire_openapi::Operation<'_>)
+impl ironwire_openapi::DescribeAnswer for http::status::StatusCode
+pub fn http::status::StatusCode::describe(&mut ironwire_openapi::Operation<'_>)
+impl ironwire_openapi::DescribeAnswer for ironwire_web::Response
+pub fn ironwire_web::Response::describe(&mut ironwire_openapi::Operation<'_>)
+impl ironwire_openapi::DescribeAnswer for ironwire_web::body::Body
+pub fn ironwire_web::body::Body::describe(&mut ironwire_openapi::Operation<'_>)
+impl ironwire_openapi::DescribeAnswer for ironwire_web::error::AppError
+pub fn ironwire_web::error::AppError::describe(&mut ironwire_openapi::Operation<'_>)
+impl<H, T> ironwire_openapi::DescribeAnswer for (http::status::StatusCode, H, T) where (H, T): ironwire_openapi::DescribeAnswer
+pub fn (http::status::StatusCode, H, T)::describe(&mut ironwire_openapi::Operation<'_>)
+impl<K, V, T: ironwire_openapi::DescribeAnswer, const N: usize> ironwire_openapi::DescribeAnswer for ([(K, V); N], T)
+pub fn ([(K, V); N], T)::describe(&mut ironwire_openapi::Operation<'_>)
+impl<T: ironwire_openapi::DescribeAnswer, E: ironwire_openapi::DescribeAnswer> ironwire_openapi::DescribeAnswer for core::result::Result<T, E>
+pub fn core::result::Result<T, E>::describe(&mut ironwire_openapi::Operation<'_>)
+impl<T: ironwire_openapi::DescribeAnswer> ironwire_openapi::DescribeAnswer for (http::header::map::HeaderMap, T)
+pub fn (http::header::map::HeaderMap, T)::describe(&mut ironwire_openapi::Operation<'_>)
+impl<T: ironwire_openapi::DescribeAnswer> ironwire_openapi::DescribeAnswer for (http::status::StatusCode, T)
+pub fn (http::status::StatusCode, T)::describe(&mut ironwire_openapi::Operation<'_>)
+impl<T: schemars::JsonSchema> ironwire_openapi::DescribeAnswer for ironwire_web::extract::Json<T>
+pub fn ironwire_web::extract::Json<T>::describe(&mut ironwire_openapi::Operation<'_>)
+pub trait ironwire_openapi::DescribeArgument
+pub fn ironwire_openapi::DescribeArgument::describe(&mut ironwire_openapi::Operation<'_>)
+impl ironwire_openapi::DescribeArgument for alloc::string::String
+pub fn alloc::string::String::describe(&mut ironwire_openapi::Operation<'_>)
+impl ironwire_openapi::DescribeArgument for bytes::bytes::Bytes
+pub fn bytes::bytes::Bytes::describe(&mut ironwire_openapi::Operation<'_>)
+impl ironwire_openapi::DescribeArgument for http::header::map::HeaderMap
+pub fn http::header::map::HeaderMap::describe(&mut ironwire_openapi::Operation<'_>)
+impl ironwire_openapi::DescribeArgument for http::method::Method
+pub fn http::method::Method::describe(&mut ironwire_openapi::Operation<'_>)
+impl ironwire_openapi::DescribeArgument for http::uri::Uri
+pub fn http::uri::Uri::describe(&mut ironwire_openapi::Operation<'_>)
+impl ironwire_openapi::DescribeArgument for ironwire_client::caller::Caller
+pub fn ironwire_client::caller::Caller::describe(&mut ironwire_openapi::Operation<'_>)
+impl ironwire_openapi::DescribeArgument for ironwire_security::user::AuthUser
+pub fn ironwire_security::user::AuthUser::describe(&mut ironwire_openapi::Operation<'_>)
+impl ironwire_openapi::DescribeArgument for ironwire_web::Request
+pub fn ironwire_web::Request::describe(&mut ironwire_openapi::Operation<'_>)
+impl ironwire_openapi::DescribeArgument for ironwire_web::extract::PeerAddr
+pub fn ironwire_web::extract::PeerAddr::describe(&mut ironwire_openapi::Operation<'_>)
+impl ironwire_openapi::DescribeArgument for ironwire_web::extract::RequestId
+pub fn ironwire_web::extract::RequestId::describe(&mut ironwire_openapi::Operation<'_>)
+impl<E: ironwire_openapi::DescribeArgument> ironwire_openapi::DescribeArgument for ironwire_web::validate::Valid<E>
+pub fn ironwire_web::validate::Valid<E>::describe(&mut ironwire_openapi::Operation<'_>)
+impl<T: ironwire_openapi::DescribeArgument, E> ironwire_openapi::DescribeArgument for core::result::Result<T, E>
+pub fn core::result::Result<T, E>::describe(&mut ironwire_openapi::Operation<'_>)
+impl<T: schemars::JsonSchema> ironwire_openapi::DescribeArgument for ironwire_web::extract::Json<T>
+pub fn ironwire_web::extract::Json<T>::describe(&mut ironwire_openapi::Operation<'_>)
+impl<T: schemars::JsonSchema> ironwire_openapi::DescribeArgument for ironwire_web::extract::Path<T>
+pub fn ironwire_web::extract::Path<T>::describe(&mut ironwire_openapi::Operation<'_>)
+impl<T: schemars::JsonSchema> ironwire_openapi::DescribeArgument for ironwire_web::extract::Query<T>
+pub fn ironwire_web::extract::Query<T>::describe(&mut ironwire_openapi::Operation<'_>)
+impl<T> ironwire_openapi::DescribeArgument for ironwire_web::extract::State<T>
+pub fn ironwire_web::extract::State<T>::describe(&mut ironwire_openapi::Operation<'_>)
+pub trait ironwire_openapi::Documented<A, S>: ironwire_web::handler::Handler<A, S>
+pub fn ironwire_openapi::Documented::describe(&mut ironwire_openapi::Operation<'_>)
+impl<F, R, T, S, A1, A2, A3, A4, A5, A6, A7, A8> ironwire_openapi::Documented<(A1, A2, A3, A4, A5, A6, A7, A8), S> for F where F: core::ops::function::Fn(A1, A2, A3, A4, A5, A6, A7, A8) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = T> + core::marker::Send, T: ironwire_web::response::IntoResponse + ironwire_openapi::DescribeAnswer, S: core::marker::Send + core::marker::Sync, A1: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A2: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A3: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A4: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A5: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A6: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A7: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A8: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send
+pub fn F::describe(&mut ironwire_openapi::Operation<'_>)
+impl<F, R, T, S, A1, A2, A3, A4, A5, A6, A7> ironwire_openapi::Documented<(A1, A2, A3, A4, A5, A6, A7), S> for F where F: core::ops::function::Fn(A1, A2, A3, A4, A5, A6, A7) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = T> + core::marker::Send, T: ironwire_web::response::IntoResponse + ironwire_openapi::DescribeAnswer, S: core::marker::Send + core::marker::Sync, A1: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A2: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A3: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A4: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A5: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A6: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A7: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send
+pub fn F::describe(&mut ironwire_openapi::Operation<'_>)
+impl<F, R, T, S, A1, A2, A3, A4, A5, A6> ironwire_openapi::Documented<(A1, A2, A3, A4, A5, A6), S> for F where F: core::ops::function::Fn(A1, A2, A3, A4, A5, A6) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = T> + core::marker::Send, T: ironwire_web::response::IntoResponse + ironwire_openapi::DescribeAnswer, S: core::marker::Send + core::marker::Sync, A1: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A2: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A3: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A4: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A5: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A6: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send
+pub fn F::describe(&mut ironwire_openapi::Operation<'_>)
+impl<F, R, T, S, A1, A2, A3, A4, A5> ironwire_openapi::Documented<(A1, A2, A3, A4, A5), S> for F where F: core::ops::function::Fn(A1, A2, A3, A4, A5) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = T> + core::marker::Send, T: ironwire_web::response::IntoResponse + ironwire_openapi::DescribeAnswer, S: core::marker::Send + core::marker::Sync, A1: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A2: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A3: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A4: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A5: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send
+pub fn F::describe(&mut ironwire_openapi::Operation<'_>)
+impl<F, R, T, S, A1, A2, A3, A4> ironwire_openapi::Documented<(A1, A2, A3, A4), S> for F where F: core::ops::function::Fn(A1, A2, A3, A4) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = T> + core::marker::Send, T: ironwire_web::response::IntoResponse + ironwire_openapi::DescribeAnswer, S: core::marker::Send + core::marker::Sync, A1: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A2: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A3: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A4: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send
+pub fn F::describe(&mut ironwire_openapi::Operation<'_>)
+impl<F, R, T, S, A1, A2, A3> ironwire_openapi::Documented<(A1, A2, A3), S> for F where F: core::ops::function::Fn(A1, A2, A3) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = T> + core::marker::Send, T: ironwire_web::response::IntoResponse + ironwire_openapi::DescribeAnswer, S: core::marker::Send + core::marker::Sync, A1: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A2: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A3: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send
+pub fn F::describe(&mut ironwire_openapi::Operation<'_>)
+impl<F, R, T, S, A1, A2> ironwire_openapi::Documented<(A1, A2), S> for F where F: core::ops::function::Fn(A1, A2) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = T> + core::marker::Send, T: ironwire_web::response::IntoResponse + ironwire_openapi::DescribeAnswer, S: core::marker::Send + core::marker::Sync, A1: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send, A2: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send
+pub fn F::describe(&mut ironwire_openapi::Operation<'_>)
+impl<F, R, T, S, A1> ironwire_openapi::Documented<(A1), S> for F where F: core::ops::function::Fn(A1) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = T> + core::marker::Send, T: ironwire_web::response::IntoResponse + ironwire_openapi::DescribeAnswer, S: core::marker::Send + core::marker::Sync, A1: ironwire_web::extract::FromRequest<S> + ironwire_openapi::DescribeArgument + core::marker::Send
+pub fn F::describe(&mut ironwire_openapi::Operation<'_>)
+impl<F, R, T, S> ironwire_openapi::Documented<(), S> for F where F: core::ops::function::Fn() -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = T> + core::marker::Send, T: ironwire_web::response::IntoResponse + ironwire_openapi::DescribeAnswer, S: core::marker::Send + core::marker::Sync
+pub fn F::describe(&mut ironwire_openapi::Operation<'_>)
+pub fn ironwire_openapi::delete<A: 'static, S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static>(impl ironwire_openapi::Documented<A, S>) -> ironwire_openapi::Methods<S>
+pub fn ironwire_openapi::get<A: 'static, S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static>(impl ironwire_openapi::Documented<A, S>) -> ironwire_openapi::Methods<S>
+pub fn ironwire_openapi::on<A: 'static, S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static>(http::method::Method, impl ironwire_openapi::Documented<A, S>) -> ironwire_openapi::Methods<S>
+pub fn ironwire_openapi::patch<A: 'static, S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static>(impl ironwire_openapi::Documented<A, S>) -> ironwire_openapi::Methods<S>
+pub fn ironwire_openapi::post<A: 'static, S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static>(impl ironwire_openapi::Documented<A, S>) -> ironwire_openapi::Methods<S>
+pub fn ironwire_openapi::put<A: 'static, S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static>(impl ironwire_openapi::Documented<A, S>) -> ironwire_openapi::Methods<S>

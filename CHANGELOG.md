@@ -1,0 +1,33 @@
+# Changes
+
+What changes for somebody who uses Ironwire, the newest first. What a version promises is in
+[docs/stability.md](docs/stability.md), and what to do for a new one in
+[docs/upgrading.md](docs/upgrading.md). Releases up to 0.13.0 are described on the
+[page of releases](https://github.com/chtouroudev-ui/Ironwire/releases).
+
+## Not released yet
+
+### Added
+
+- The public items of each crate, in `framework/api/`, and the rules for versions (`docs/stability.md`).
+
+### Changed
+
+- The template for an application uses PostgreSQL 17.12 instead of 17.6 (#139).
+- Not shown in the documents any more, and no promise: `log_layer`, `upgrade::is_https` and
+  `trace::{Tracer, set_tracer, adopt, inject}` of `ironwire-web`, and `testing` of `ironwire-messaging`. They
+  are for the other crates here, and still compile.
+
+## 0.14.0, 2026-12-23
+
+### Added
+
+- `ironwire-web`: HTTP/2 over HTTPS, with the feature `http2` (#124), with shares for each client address (#128).
+- `ironwire-web`: HTTP/3 as an experiment, with the feature `http3` (#131, #135).
+- `scripts/fetch-core.sh` fetches the prebuilt core, so that cargo needs no Bazel (#127).
+- `manyconn/`: a proven server for many connections (#126, #129).
+- `SECURITY.md`, and a daily look for known weaknesses in the crates that the framework uses (#136).
+
+### Changed
+
+- The proven router skips routes, and groups of them, by their first segment. It gives the same answers, faster (#130, #134).

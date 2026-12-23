@@ -1,0 +1,19 @@
+pub mod ironwire_cache
+pub struct ironwire_cache::Cache<K, V>(_)
+impl<K, V> ironwire_cache::Cache<K, V> where K: core::hash::Hash + core::cmp::Eq + core::clone::Clone + core::marker::Send + core::marker::Sync + 'static, V: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static
+pub fn ironwire_cache::Cache<K, V>::clear(&self)
+pub async fn ironwire_cache::Cache<K, V>::get(&self, &K) -> core::option::Option<V>
+pub async fn ironwire_cache::Cache<K, V>::get_or_load<F>(&self, K, impl core::ops::function::FnOnce() -> F) -> core::result::Result<V, ironwire_web::error::AppError> where F: core::future::future::Future<Output = core::result::Result<V, ironwire_web::error::AppError>>
+pub fn ironwire_cache::Cache<K, V>::new(u64, core::time::Duration) -> ironwire_cache::Cache<K, V>
+pub async fn ironwire_cache::Cache<K, V>::remove(&self, &K)
+pub async fn ironwire_cache::Cache<K, V>::stats(&self) -> ironwire_cache::Stats
+pub fn ironwire_cache::Cache<K, V>::with_sizes(u64, core::time::Duration, impl core::ops::function::Fn(&K, &V) -> u32 + core::marker::Send + core::marker::Sync + 'static) -> ironwire_cache::Cache<K, V>
+impl<K, V> core::clone::Clone for ironwire_cache::Cache<K, V>
+pub fn ironwire_cache::Cache<K, V>::clone(&self) -> ironwire_cache::Cache<K, V>
+impl<K, V> core::fmt::Debug for ironwire_cache::Cache<K, V>
+pub fn ironwire_cache::Cache<K, V>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_cache::Stats
+pub ironwire_cache::Stats::asked: u64
+pub ironwire_cache::Stats::failed: u64
+pub ironwire_cache::Stats::loaded: u64
+pub ironwire_cache::Stats::size: u64

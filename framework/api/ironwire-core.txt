@@ -1,0 +1,104 @@
+pub mod ironwire_core
+pub enum ironwire_core::Action
+pub ironwire_core::Action::Answer
+pub ironwire_core::Action::Answer::close: bool
+pub ironwire_core::Action::BadRequest
+pub ironwire_core::Action::Close
+pub ironwire_core::Action::Drain
+pub ironwire_core::Action::Read
+pub ironwire_core::Action::Shutdown
+pub ironwire_core::Action::TooLarge
+pub ironwire_core::Action::Wait
+pub enum ironwire_core::ChunkSize
+pub ironwire_core::ChunkSize::Complete
+pub ironwire_core::ChunkSize::Complete::line: usize
+pub ironwire_core::ChunkSize::Complete::size: usize
+pub ironwire_core::ChunkSize::Invalid
+pub ironwire_core::ChunkSize::Partial
+pub enum ironwire_core::Dispatch<'a>
+pub ironwire_core::Dispatch::Found
+pub ironwire_core::Dispatch::Found::pattern: &'a [u8]
+pub ironwire_core::Dispatch::Found::route: usize
+pub ironwire_core::Dispatch::MethodNotAllowed
+pub ironwire_core::Dispatch::NotFound
+pub enum ironwire_core::Event
+pub ironwire_core::Event::Complete
+pub ironwire_core::Event::Complete::close: bool
+pub ironwire_core::Event::Eof
+pub ironwire_core::Event::Flushed
+pub ironwire_core::Event::Idle
+pub ironwire_core::Event::Invalid
+pub ironwire_core::Event::Partial
+pub ironwire_core::Event::Partial::full: bool
+pub enum ironwire_core::Field
+pub ironwire_core::Field::BadName
+pub ironwire_core::Field::BadValue
+pub ironwire_core::Field::Complete(ironwire_core::FieldAt, usize)
+pub ironwire_core::Field::Partial
+pub enum ironwire_core::Framing
+pub ironwire_core::Framing::Chunked
+pub ironwire_core::Framing::Invalid
+pub ironwire_core::Framing::NoBody
+pub ironwire_core::Framing::Sized(usize)
+pub enum ironwire_core::Head
+pub ironwire_core::Head::Complete(ironwire_core::Complete)
+pub ironwire_core::Head::Invalid(ironwire_core::HeadError)
+pub ironwire_core::Head::Partial
+pub enum ironwire_core::HeadError
+pub ironwire_core::HeadError::BadField
+pub ironwire_core::HeadError::BadMethod
+pub ironwire_core::HeadError::BadTarget
+pub ironwire_core::HeadError::BadVersion
+pub ironwire_core::HeadError::BlockTooLong
+pub ironwire_core::HeadError::LineTooLong
+pub ironwire_core::HeadError::TooManyFields
+pub enum ironwire_core::Phase
+pub ironwire_core::Phase::Closing
+pub ironwire_core::Phase::Done
+pub ironwire_core::Phase::Draining
+pub ironwire_core::Phase::Open
+pub enum ironwire_core::Version
+pub ironwire_core::Version::Http10
+pub ironwire_core::Version::Http11
+pub struct ironwire_core::Complete
+pub ironwire_core::Complete::end: usize
+pub ironwire_core::Complete::field_count: usize
+pub ironwire_core::Complete::method_len: usize
+pub ironwire_core::Complete::target_len: usize
+pub ironwire_core::Complete::version: ironwire_core::Version
+#[repr(C)] pub struct ironwire_core::FieldAt
+impl ironwire_core::FieldAt
+pub fn ironwire_core::FieldAt::name<'a>(&self, &'a [u8]) -> &'a [u8]
+pub fn ironwire_core::FieldAt::value<'a>(&self, &'a [u8]) -> &'a [u8]
+pub struct ironwire_core::Lifecycle
+impl ironwire_core::Lifecycle
+pub fn ironwire_core::Lifecycle::new() -> ironwire_core::Lifecycle
+pub fn ironwire_core::Lifecycle::on(&mut self, ironwire_core::Event) -> ironwire_core::Action
+pub fn ironwire_core::Lifecycle::phase(&self) -> ironwire_core::Phase
+pub fn ironwire_core::Lifecycle::served(&self) -> usize
+impl core::default::Default for ironwire_core::Lifecycle
+pub fn ironwire_core::Lifecycle::default() -> ironwire_core::Lifecycle
+pub struct ironwire_core::Mismatch
+impl core::error::Error for ironwire_core::Mismatch
+impl core::fmt::Display for ironwire_core::Mismatch
+pub fn ironwire_core::Mismatch::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_core::RouteTable
+impl ironwire_core::RouteTable
+pub fn ironwire_core::RouteTable::dispatch(&self, &[u8], &[u8]) -> ironwire_core::Dispatch<'_>
+pub fn ironwire_core::RouteTable::index(&self) -> &[usize]
+pub fn ironwire_core::RouteTable::new(impl core::convert::Into<alloc::vec::Vec<u8>>) -> ironwire_core::RouteTable
+pub fn ironwire_core::RouteTable::table(&self) -> &[u8]
+pub fn ironwire_core::check_library() -> core::result::Result<(), ironwire_core::Mismatch>
+pub fn ironwire_core::check_value(&[u8], bool) -> core::option::Option<usize>
+pub fn ironwire_core::chunk_size(&[u8]) -> ironwire_core::ChunkSize
+pub fn ironwire_core::framing(&[u8], usize) -> ironwire_core::Framing
+pub fn ironwire_core::param<'a>(&[u8], &'a [u8], usize) -> core::option::Option<&'a [u8]>
+pub fn ironwire_core::parse_field(&[u8]) -> ironwire_core::Field
+pub fn ironwire_core::parse_head(&[u8]) -> ironwire_core::Head
+pub fn ironwire_core::path_len(&[u8]) -> usize
+pub fn ironwire_core::persistent(ironwire_core::Version, &[u8], usize) -> bool
+pub fn ironwire_core::push_content_length(&mut alloc::vec::Vec<u8>, usize)
+pub fn ironwire_core::push_field(&mut alloc::vec::Vec<u8>, &[u8], &[u8]) -> bool
+pub fn ironwire_core::push_status(&mut alloc::vec::Vec<u8>, u16, &[u8]) -> bool
+pub fn ironwire_core::query_value<'a>(&'a [u8], &[u8]) -> core::option::Option<&'a [u8]>
+pub fn ironwire_core::read_fields(&[u8], &mut [ironwire_core::FieldAt]) -> usize

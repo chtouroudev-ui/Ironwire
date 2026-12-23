@@ -1,0 +1,18 @@
+pub mod ironwire_config
+pub enum ironwire_config::Origin
+pub ironwire_config::Origin::Environment
+pub ironwire_config::Origin::File(alloc::string::String)
+impl core::fmt::Display for ironwire_config::Origin
+pub fn ironwire_config::Origin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_config::Settings(_)
+impl ironwire_config::Settings
+pub fn ironwire_config::Settings::check_unused(&self) -> core::io::error::Result<()>
+pub fn ironwire_config::Settings::from_env(&[&str]) -> core::io::error::Result<ironwire_config::Settings>
+pub fn ironwire_config::Settings::from_environment(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String> + core::marker::Send + core::marker::Sync + 'static, &[&str]) -> core::io::error::Result<ironwire_config::Settings>
+pub fn ironwire_config::Settings::get(&self, &str) -> core::option::Option<alloc::string::String>
+pub fn ironwire_config::Settings::optional<T: core::str::traits::FromStr>(&self, &str) -> core::io::error::Result<core::option::Option<T>> where <T as core::str::traits::FromStr>::Err: core::fmt::Display
+pub fn ironwire_config::Settings::origins(&self) -> alloc::collections::btree::map::BTreeMap<alloc::string::String, ironwire_config::Origin>
+pub fn ironwire_config::Settings::required(&self, &str) -> core::io::error::Result<alloc::string::String>
+pub fn ironwire_config::Settings::variables(&self) -> impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String> + core::marker::Send + core::marker::Sync + 'static
+impl core::fmt::Debug for ironwire_config::Settings
+pub fn ironwire_config::Settings::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result

@@ -538,7 +538,7 @@ copied into this repository.
 
 ### Toward a framework that others can use
 
-Planned on 2026-12-23. None has started. Even once Rattle is stable, its
+Planned on 2026-12-23. Even once Rattle is stable, its
 proofs cover only the proven core; what a team needs to use the framework
 is around it.
 
@@ -563,6 +563,12 @@ is around it.
    release, and a guide to move from one version to the next.
    - Gate: a release that changes a public item says so, and the guide
      shows the change.
+   - Done: [`CHANGELOG.md`](CHANGELOG.md), [what a version
+     promises](docs/stability.md), [the guide](docs/upgrading.md), and
+     the public items of all crates in `framework/api/`, which CI compares
+     with the code. That a change has its line in the list is for the
+     review to see. Next: a new major version of PostgreSQL in the
+     template, with the migration of the data.
 3. **Documentation for users.** API docs (docs.rs once the crates are
    published), one tutorial from an empty folder to a deployed
    application, and a template so that one command starts a project.

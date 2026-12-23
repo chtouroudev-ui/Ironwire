@@ -1,0 +1,78 @@
+pub mod ironwire_search
+pub use ironwire_search::opensearch
+#[non_exhaustive] pub enum ironwire_search::SearchError
+pub ironwire_search::SearchError::Busy
+pub ironwire_search::SearchError::Form(alloc::string::String)
+pub ironwire_search::SearchError::Incomplete
+pub ironwire_search::SearchError::NotSaved(alloc::vec::Vec<(alloc::string::String, alloc::string::String)>)
+pub ironwire_search::SearchError::Refused
+pub ironwire_search::SearchError::Refused::name: alloc::string::String
+pub ironwire_search::SearchError::Refused::status: u16
+pub ironwire_search::SearchError::Unreachable
+impl ironwire_search::SearchError
+pub fn ironwire_search::SearchError::is_temporary(&self) -> bool
+impl core::convert::From<ironwire_search::SearchError> for ironwire_web::error::AppError
+pub fn ironwire_web::error::AppError::from(ironwire_search::SearchError) -> ironwire_web::error::AppError
+impl core::fmt::Display for ironwire_search::SearchError
+pub fn ironwire_search::SearchError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl ironwire_web::response::IntoResponse for ironwire_search::SearchError
+pub fn ironwire_search::SearchError::into_response(self) -> ironwire_web::Response
+pub struct ironwire_search::Found<T>
+pub ironwire_search::Found::items: alloc::vec::Vec<T>
+pub ironwire_search::Found::total: u64
+pub struct ironwire_search::Index<T>(_)
+impl<T: ironwire_search::Document> ironwire_search::Index<T>
+pub async fn ironwire_search::Index<T>::create(&self, &ironwire_search::Search, serde_json::value::Value) -> core::result::Result<bool, ironwire_search::SearchError>
+pub async fn ironwire_search::Index<T>::delete(&self, &ironwire_search::Search, &str) -> core::result::Result<bool, ironwire_search::SearchError>
+pub async fn ironwire_search::Index<T>::find(&self, &ironwire_search::Search, ironwire_search::Query, ironwire_search::Page) -> core::result::Result<ironwire_search::Found<T>, ironwire_search::SearchError>
+pub async fn ironwire_search::Index<T>::get(&self, &ironwire_search::Search, &str) -> core::result::Result<core::option::Option<T>, ironwire_search::SearchError>
+pub async fn ironwire_search::Index<T>::refresh(&self, &ironwire_search::Search) -> core::result::Result<(), ironwire_search::SearchError>
+pub async fn ironwire_search::Index<T>::remove(&self, &ironwire_search::Search) -> core::result::Result<bool, ironwire_search::SearchError>
+pub async fn ironwire_search::Index<T>::save(&self, &ironwire_search::Search, &T) -> core::result::Result<bool, ironwire_search::SearchError>
+pub async fn ironwire_search::Index<T>::save_all(&self, &ironwire_search::Search, &[T]) -> core::result::Result<(), ironwire_search::SearchError>
+pub async fn ironwire_search::Index<T>::save_and_wait(&self, &ironwire_search::Search, &T) -> core::result::Result<bool, ironwire_search::SearchError>
+impl<T> ironwire_search::Index<T>
+pub const fn ironwire_search::Index<T>::new() -> ironwire_search::Index<T>
+impl<T> core::default::Default for ironwire_search::Index<T>
+pub fn ironwire_search::Index<T>::default() -> Self
+pub struct ironwire_search::Page
+impl ironwire_search::Page
+pub fn ironwire_search::Page::of(u32) -> ironwire_search::Page
+pub fn ironwire_search::Page::skip(self, u32) -> ironwire_search::Page
+pub fn ironwire_search::Page::sort_by(self, &'static str) -> ironwire_search::Page
+pub fn ironwire_search::Page::sort_by_descending(self, &'static str) -> ironwire_search::Page
+pub struct ironwire_search::Query
+impl ironwire_search::Query
+pub fn ironwire_search::Query::and_words(self, &[&'static str], &str) -> ironwire_search::Query
+pub fn ironwire_search::Query::any_of<V: serde_core::ser::Serialize>(self, &'static str, impl core::iter::traits::collect::IntoIterator<Item = V>) -> ironwire_search::Query
+pub fn ironwire_search::Query::eq(self, &'static str, impl serde_core::ser::Serialize) -> ironwire_search::Query
+pub fn ironwire_search::Query::gt(self, &'static str, impl serde_core::ser::Serialize) -> ironwire_search::Query
+pub fn ironwire_search::Query::gte(self, &'static str, impl serde_core::ser::Serialize) -> ironwire_search::Query
+pub fn ironwire_search::Query::lt(self, &'static str, impl serde_core::ser::Serialize) -> ironwire_search::Query
+pub fn ironwire_search::Query::lte(self, &'static str, impl serde_core::ser::Serialize) -> ironwire_search::Query
+pub fn ironwire_search::Query::ne(self, &'static str, impl serde_core::ser::Serialize) -> ironwire_search::Query
+pub fn ironwire_search::Query::new() -> ironwire_search::Query
+pub fn ironwire_search::Query::typed(&[&'static str], &str) -> ironwire_search::Query
+pub fn ironwire_search::Query::words(&[&'static str], &str) -> ironwire_search::Query
+pub struct ironwire_search::Search
+impl ironwire_search::Search
+pub async fn ironwire_search::Search::check(&self) -> core::result::Result<(), ironwire_search::SearchError>
+pub fn ironwire_search::Search::client(&self) -> &opensearch::client::OpenSearch
+pub fn ironwire_search::Search::new(&ironwire_search::SearchConfig) -> core::io::error::Result<ironwire_search::Search>
+pub struct ironwire_search::SearchConfig
+pub ironwire_search::SearchConfig::ca_file: core::option::Option<std::path::PathBuf>
+pub ironwire_search::SearchConfig::connections: usize
+pub ironwire_search::SearchConfig::login: core::option::Option<(alloc::string::String, alloc::string::String)>
+pub ironwire_search::SearchConfig::plain_text: bool
+pub ironwire_search::SearchConfig::timeout: core::time::Duration
+pub ironwire_search::SearchConfig::url: alloc::string::String
+impl ironwire_search::SearchConfig
+pub fn ironwire_search::SearchConfig::from_env() -> core::io::error::Result<ironwire_search::SearchConfig>
+pub fn ironwire_search::SearchConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_search::SearchConfig>
+pub fn ironwire_search::SearchConfig::new(impl core::convert::Into<alloc::string::String>) -> ironwire_search::SearchConfig
+impl core::fmt::Debug for ironwire_search::SearchConfig
+pub fn ironwire_search::SearchConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub trait ironwire_search::Document: serde_core::ser::Serialize + serde_core::de::DeserializeOwned + core::marker::Send + core::marker::Sync + 'static
+pub const ironwire_search::Document::INDEX: &'static str
+pub fn ironwire_search::Document::id(&self) -> alloc::string::String
+pub fn ironwire_search::Document::version(&self) -> core::option::Option<i64>

@@ -1,0 +1,29 @@
+pub mod ironwire_test
+pub struct ironwire_test::TestClient(_, _)
+impl ironwire_test::TestClient
+pub fn ironwire_test::TestClient::connect(&self) -> tokio::io::util::mem::DuplexStream
+pub fn ironwire_test::TestClient::delete(&self, &str) -> ironwire_test::TestRequest<'_>
+pub fn ironwire_test::TestClient::from_address(&self, core::net::socket_addr::SocketAddr) -> ironwire_test::TestClient
+pub fn ironwire_test::TestClient::get(&self, &str) -> ironwire_test::TestRequest<'_>
+pub fn ironwire_test::TestClient::new(ironwire_web::router::App) -> ironwire_test::TestClient
+pub fn ironwire_test::TestClient::patch(&self, &str) -> ironwire_test::TestRequest<'_>
+pub fn ironwire_test::TestClient::post(&self, &str) -> ironwire_test::TestRequest<'_>
+pub fn ironwire_test::TestClient::put(&self, &str) -> ironwire_test::TestRequest<'_>
+pub async fn ironwire_test::TestClient::raw(&self, &[u8]) -> alloc::vec::Vec<u8>
+pub fn ironwire_test::TestClient::request(&self, &str, &str) -> ironwire_test::TestRequest<'_>
+pub fn ironwire_test::TestClient::with_config(ironwire_web::router::App, ironwire_web::config::Config) -> ironwire_test::TestClient
+pub struct ironwire_test::TestRequest<'a>
+impl ironwire_test::TestRequest<'_>
+pub fn ironwire_test::TestRequest<'_>::body(self, impl core::convert::Into<alloc::vec::Vec<u8>>) -> Self
+pub fn ironwire_test::TestRequest<'_>::header(self, &str, &str) -> Self
+pub fn ironwire_test::TestRequest<'_>::json(self, &impl serde_core::ser::Serialize) -> Self
+pub async fn ironwire_test::TestRequest<'_>::send(self) -> ironwire_test::TestResponse
+pub struct ironwire_test::TestResponse
+impl ironwire_test::TestResponse
+pub fn ironwire_test::TestResponse::body(&self) -> &[u8]
+pub fn ironwire_test::TestResponse::header(&self, &str) -> &str
+pub fn ironwire_test::TestResponse::headers(&self) -> &http::header::map::HeaderMap
+pub fn ironwire_test::TestResponse::json<T: serde_core::de::DeserializeOwned>(&self) -> T
+pub fn ironwire_test::TestResponse::parse(&[u8], bool) -> (ironwire_test::TestResponse, usize)
+pub fn ironwire_test::TestResponse::status(&self) -> http::status::StatusCode
+pub fn ironwire_test::TestResponse::text(&self) -> &str

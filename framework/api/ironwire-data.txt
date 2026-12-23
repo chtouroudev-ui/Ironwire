@@ -1,0 +1,83 @@
+pub mod ironwire_data
+pub use ironwire_data::sea_orm
+pub use ironwire_data::sea_orm_migration
+pub use ironwire_data::sqlx
+pub mod ironwire_data::sqlite
+pub struct ironwire_data::sqlite::SqliteConfig
+pub ironwire_data::sqlite::SqliteConfig::busy_timeout: core::time::Duration
+pub ironwire_data::sqlite::SqliteConfig::path: std::path::PathBuf
+pub ironwire_data::sqlite::SqliteConfig::pool_size: u32
+pub ironwire_data::sqlite::SqliteConfig::statement_timeout: core::time::Duration
+impl ironwire_data::sqlite::SqliteConfig
+pub fn ironwire_data::sqlite::SqliteConfig::from_env() -> core::io::error::Result<ironwire_data::sqlite::SqliteConfig>
+pub fn ironwire_data::sqlite::SqliteConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_data::sqlite::SqliteConfig>
+pub fn ironwire_data::sqlite::SqliteConfig::new(impl core::convert::Into<std::path::PathBuf>) -> ironwire_data::sqlite::SqliteConfig
+pub struct ironwire_data::sqlite::SqliteDatabase
+impl ironwire_data::sqlite::SqliteDatabase
+pub async fn ironwire_data::sqlite::SqliteDatabase::begin(&self) -> core::result::Result<sea_orm::database::transaction::DatabaseTransaction, ironwire_data::DataError>
+pub async fn ironwire_data::sqlite::SqliteDatabase::close(&self)
+pub async fn ironwire_data::sqlite::SqliteDatabase::connect(&ironwire_data::sqlite::SqliteConfig) -> core::result::Result<ironwire_data::sqlite::SqliteDatabase, ironwire_web::error::BoxError>
+pub async fn ironwire_data::sqlite::SqliteDatabase::migrate<M: sea_orm_migration::migrator::MigratorTrait>(&self) -> core::result::Result<(), ironwire_web::error::BoxError>
+pub async fn ironwire_data::sqlite::SqliteDatabase::ping(&self) -> core::result::Result<(), ironwire_web::error::BoxError>
+pub fn ironwire_data::sqlite::SqliteDatabase::reader(&self) -> &sea_orm::database::db_connection::DatabaseConnection
+pub fn ironwire_data::sqlite::SqliteDatabase::reader_pool(&self) -> &sqlx_sqlite::SqlitePool
+pub fn ironwire_data::sqlite::SqliteDatabase::writer(&self) -> &sea_orm::database::db_connection::DatabaseConnection
+pub fn ironwire_data::sqlite::SqliteDatabase::writer_pool(&self) -> &sqlx_sqlite::SqlitePool
+pub mod ironwire_data::testing
+pub struct ironwire_data::testing::TestDatabase
+pub ironwire_data::testing::TestDatabase::config: ironwire_data::DataConfig
+pub ironwire_data::testing::TestDatabase::name: alloc::string::String
+impl ironwire_data::testing::TestDatabase
+pub async fn ironwire_data::testing::TestDatabase::admin(&self, &str)
+pub async fn ironwire_data::testing::TestDatabase::connect(&self) -> ironwire_data::Database
+pub async fn ironwire_data::testing::TestDatabase::create() -> ironwire_data::testing::TestDatabase
+pub async fn ironwire_data::testing::TestDatabase::remove(self)
+pub struct ironwire_data::DataConfig
+pub ironwire_data::DataConfig::pool_size: u32
+pub ironwire_data::DataConfig::pool_timeout: core::time::Duration
+pub ironwire_data::DataConfig::statement_timeout: core::time::Duration
+pub ironwire_data::DataConfig::url: alloc::string::String
+impl ironwire_data::DataConfig
+pub fn ironwire_data::DataConfig::from_env() -> core::io::error::Result<ironwire_data::DataConfig>
+pub fn ironwire_data::DataConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_data::DataConfig>
+pub fn ironwire_data::DataConfig::new(impl core::convert::Into<alloc::string::String>) -> ironwire_data::DataConfig
+impl core::fmt::Debug for ironwire_data::DataConfig
+pub fn ironwire_data::DataConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_data::DataError(_)
+impl ironwire_data::DataError
+pub fn ironwire_data::DataError::cause(&self) -> &sea_orm::error::DbErr
+pub fn ironwire_data::DataError::is_temporary(&self) -> bool
+pub fn ironwire_data::DataError::is_unique_violation(&self) -> bool
+impl core::convert::From<ironwire_data::DataError> for ironwire_web::error::AppError
+pub fn ironwire_web::error::AppError::from(ironwire_data::DataError) -> ironwire_web::error::AppError
+impl core::convert::From<sea_orm::error::DbErr> for ironwire_data::DataError
+pub fn ironwire_data::DataError::from(sea_orm::error::DbErr) -> ironwire_data::DataError
+impl core::convert::From<sqlx_core::error::Error> for ironwire_data::DataError
+pub fn ironwire_data::DataError::from(sqlx_core::error::Error) -> ironwire_data::DataError
+impl core::fmt::Display for ironwire_data::DataError
+pub fn ironwire_data::DataError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl ironwire_web::response::IntoResponse for ironwire_data::DataError
+pub fn ironwire_data::DataError::into_response(self) -> ironwire_web::Response
+pub struct ironwire_data::Database
+impl ironwire_data::Database
+pub async fn ironwire_data::Database::begin(&self) -> core::result::Result<sea_orm::database::transaction::DatabaseTransaction, ironwire_data::DataError>
+pub async fn ironwire_data::Database::close(&self)
+pub async fn ironwire_data::Database::connect(&ironwire_data::DataConfig) -> core::result::Result<ironwire_data::Database, ironwire_web::error::BoxError>
+pub async fn ironwire_data::Database::migrate<M: sea_orm_migration::migrator::MigratorTrait>(&self) -> core::result::Result<(), ironwire_web::error::BoxError>
+pub fn ironwire_data::Database::orm(&self) -> &sea_orm::database::db_connection::DatabaseConnection
+pub async fn ironwire_data::Database::ping(&self) -> core::result::Result<(), ironwire_web::error::BoxError>
+pub fn ironwire_data::Database::pool(&self) -> &sqlx_postgres::PgPool
+impl<'p> sqlx_core::executor::Executor<'p> for &ironwire_data::Database
+pub type &ironwire_data::Database::Database = sqlx_postgres::database::Postgres
+pub fn &ironwire_data::Database::fetch_many<'e, 'q: 'e, E>(self, E) -> futures_core::stream::BoxStream<'e, core::result::Result<either::Either<sqlx_postgres::query_result::PgQueryResult, sqlx_postgres::row::PgRow>, sqlx_core::error::Error>> where E: 'q + sqlx_core::executor::Execute<'q, sqlx_postgres::database::Postgres>, 'p: 'e
+pub fn &ironwire_data::Database::fetch_optional<'e, 'q: 'e, E>(self, E) -> futures_core::future::BoxFuture<'e, core::result::Result<core::option::Option<sqlx_postgres::row::PgRow>, sqlx_core::error::Error>> where E: 'q + sqlx_core::executor::Execute<'q, sqlx_postgres::database::Postgres>, 'p: 'e
+pub fn &ironwire_data::Database::prepare_with<'e>(self, sqlx_core::sql_str::SqlStr, &'e [sqlx_postgres::type_info::PgTypeInfo]) -> futures_core::future::BoxFuture<'e, core::result::Result<sqlx_postgres::statement::PgStatement, sqlx_core::error::Error>> where 'p: 'e
+pub struct ironwire_data::Repository<T, ID>(_)
+impl<T, E, ID> ironwire_data::Repository<T, ID> where E: sea_orm::entity::base_entity::EntityTrait<Model = T>, T: sea_orm::entity::model::ModelTrait<Entity = E> + sea_orm::entity::active_model::IntoActiveModel<<E as sea_orm::entity::base_entity::EntityTrait>::ActiveModel>, <E as sea_orm::entity::base_entity::EntityTrait>::ActiveModel: sea_orm::entity::active_model::ActiveModelBehavior + core::marker::Send, ID: core::convert::Into<<<<T as sea_orm::entity::model::ModelTrait>::Entity as sea_orm::entity::base_entity::EntityTrait>::PrimaryKey as sea_orm::entity::primary_key::PrimaryKeyTrait>::ValueType>
+pub async fn ironwire_data::Repository<T, ID>::delete(&self, &impl sea_orm::database::connection::ConnectionTrait, ID) -> core::result::Result<bool, ironwire_data::DataError>
+pub async fn ironwire_data::Repository<T, ID>::find_by_id(&self, &impl sea_orm::database::connection::ConnectionTrait, ID) -> core::result::Result<core::option::Option<T>, ironwire_data::DataError>
+pub async fn ironwire_data::Repository<T, ID>::save(&self, &impl sea_orm::database::connection::ConnectionTrait, impl sea_orm::entity::active_model::IntoActiveModel<<<T as sea_orm::entity::model::ModelTrait>::Entity as sea_orm::entity::base_entity::EntityTrait>::ActiveModel>) -> core::result::Result<T, ironwire_data::DataError>
+impl<T, ID> ironwire_data::Repository<T, ID>
+pub const fn ironwire_data::Repository<T, ID>::new() -> ironwire_data::Repository<T, ID>
+impl<T, ID> core::default::Default for ironwire_data::Repository<T, ID>
+pub fn ironwire_data::Repository<T, ID>::default() -> Self

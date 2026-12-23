@@ -1,0 +1,11 @@
+# Prints the public items of a crate. scripts/api.sh runs it.
+[package]
+name = "api"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+public-api = "0.52"
+
+[workspace]

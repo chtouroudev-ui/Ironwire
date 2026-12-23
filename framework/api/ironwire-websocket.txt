@@ -1,0 +1,39 @@
+pub mod ironwire_websocket
+pub enum ironwire_websocket::Message
+pub ironwire_websocket::Message::Binary(bytes::bytes::Bytes)
+pub ironwire_websocket::Message::Text(alloc::string::String)
+impl core::convert::From<&str> for ironwire_websocket::Message
+pub fn ironwire_websocket::Message::from(&str) -> ironwire_websocket::Message
+impl core::convert::From<alloc::string::String> for ironwire_websocket::Message
+pub fn ironwire_websocket::Message::from(alloc::string::String) -> ironwire_websocket::Message
+impl core::convert::From<alloc::vec::Vec<u8>> for ironwire_websocket::Message
+pub fn ironwire_websocket::Message::from(alloc::vec::Vec<u8>) -> ironwire_websocket::Message
+impl core::convert::From<bytes::bytes::Bytes> for ironwire_websocket::Message
+pub fn ironwire_websocket::Message::from(bytes::bytes::Bytes) -> ironwire_websocket::Message
+#[non_exhaustive] pub enum ironwire_websocket::WebSocketError
+pub ironwire_websocket::WebSocketError::Gone
+pub ironwire_websocket::WebSocketError::Invalid
+pub ironwire_websocket::WebSocketError::TooLong
+impl core::error::Error for ironwire_websocket::WebSocketError
+impl core::fmt::Display for ironwire_websocket::WebSocketError
+pub fn ironwire_websocket::WebSocketError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_websocket::WebSocket
+impl ironwire_websocket::WebSocket
+pub fn ironwire_websocket::WebSocket::close(&mut self, u16, &str)
+pub async fn ironwire_websocket::WebSocket::receive(&mut self) -> core::result::Result<core::option::Option<ironwire_websocket::Message>, ironwire_websocket::WebSocketError>
+pub async fn ironwire_websocket::WebSocket::send(&mut self, impl core::convert::Into<ironwire_websocket::Message>) -> core::result::Result<(), ironwire_websocket::WebSocketError>
+impl core::fmt::Debug for ironwire_websocket::WebSocket
+pub fn ironwire_websocket::WebSocket::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::ops::drop::Drop for ironwire_websocket::WebSocket
+pub fn ironwire_websocket::WebSocket::drop(&mut self)
+pub struct ironwire_websocket::WebSocketUpgrade
+impl ironwire_websocket::WebSocketUpgrade
+pub fn ironwire_websocket::WebSocketUpgrade::allow_origin(self, &str) -> Self
+pub fn ironwire_websocket::WebSocketUpgrade::idle(self, core::time::Duration) -> Self
+pub fn ironwire_websocket::WebSocketUpgrade::max_message(self, usize) -> Self
+pub fn ironwire_websocket::WebSocketUpgrade::protocol(&self) -> core::option::Option<&'static str>
+pub fn ironwire_websocket::WebSocketUpgrade::protocols(self, &[&'static str]) -> Self
+pub fn ironwire_websocket::WebSocketUpgrade::start<F>(self, impl core::ops::function::FnOnce(ironwire_websocket::WebSocket) -> F + core::marker::Send + 'static) -> core::result::Result<ironwire_web::Response, ironwire_web::error::AppError> where F: core::future::future::Future<Output = core::result::Result<(), ironwire_web::error::BoxError>> + core::marker::Send + 'static
+impl<S: core::marker::Sync> ironwire_web::extract::FromRequest<S> for ironwire_websocket::WebSocketUpgrade
+pub type ironwire_websocket::WebSocketUpgrade::Rejection = ironwire_web::error::AppError
+pub async fn ironwire_websocket::WebSocketUpgrade::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, ironwire_web::error::AppError>

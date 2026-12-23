@@ -1,0 +1,51 @@
+pub mod ironwire_redis
+pub use ironwire_redis::redis
+pub mod ironwire_redis::testing
+pub struct ironwire_redis::testing::TestRedis
+pub ironwire_redis::testing::TestRedis::config: ironwire_redis::RedisConfig
+impl ironwire_redis::testing::TestRedis
+pub async fn ironwire_redis::testing::TestRedis::connect(&self) -> ironwire_redis::Redis
+pub async fn ironwire_redis::testing::TestRedis::create() -> ironwire_redis::testing::TestRedis
+pub async fn ironwire_redis::testing::TestRedis::keys(&self) -> alloc::vec::Vec<alloc::string::String>
+pub async fn ironwire_redis::testing::TestRedis::remove(self)
+pub struct ironwire_redis::Redis(_)
+impl ironwire_redis::Redis
+pub async fn ironwire_redis::Redis::can_forget(&self) -> core::result::Result<bool, ironwire_redis::RedisError>
+pub async fn ironwire_redis::Redis::connect(&ironwire_redis::RedisConfig) -> core::result::Result<ironwire_redis::Redis, ironwire_web::error::BoxError>
+pub fn ironwire_redis::Redis::key(&self, impl core::fmt::Display) -> alloc::string::String
+pub async fn ironwire_redis::Redis::ping(&self) -> core::result::Result<(), ironwire_web::error::BoxError>
+pub async fn ironwire_redis::Redis::run<T, F>(&self, impl core::ops::function::FnOnce(redis::aio::connection_manager::ConnectionManager) -> F) -> core::result::Result<T, ironwire_redis::RedisError> where F: core::future::future::Future<Output = redis::types::RedisResult<T>>
+pub async fn ironwire_redis::Redis::run_again<T, F>(&self, impl core::ops::function::Fn(redis::aio::connection_manager::ConnectionManager) -> F) -> core::result::Result<T, ironwire_redis::RedisError> where F: core::future::future::Future<Output = redis::types::RedisResult<T>>
+impl core::fmt::Debug for ironwire_redis::Redis
+pub fn ironwire_redis::Redis::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_redis::RedisConfig
+pub ironwire_redis::RedisConfig::prefix: alloc::string::String
+pub ironwire_redis::RedisConfig::timeout: core::time::Duration
+pub ironwire_redis::RedisConfig::url: alloc::string::String
+impl ironwire_redis::RedisConfig
+pub fn ironwire_redis::RedisConfig::from_env() -> core::io::error::Result<ironwire_redis::RedisConfig>
+pub fn ironwire_redis::RedisConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_redis::RedisConfig>
+pub fn ironwire_redis::RedisConfig::new(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> ironwire_redis::RedisConfig
+impl core::fmt::Debug for ironwire_redis::RedisConfig
+pub fn ironwire_redis::RedisConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_redis::RedisError(_)
+impl ironwire_redis::RedisError
+pub fn ironwire_redis::RedisError::driver(&self) -> core::option::Option<&redis::errors::redis_error::RedisError>
+pub fn ironwire_redis::RedisError::is_temporary(&self) -> bool
+impl core::convert::From<ironwire_redis::RedisError> for ironwire_web::error::AppError
+pub fn ironwire_web::error::AppError::from(ironwire_redis::RedisError) -> ironwire_web::error::AppError
+impl core::convert::From<redis::errors::redis_error::RedisError> for ironwire_redis::RedisError
+pub fn ironwire_redis::RedisError::from(redis::errors::redis_error::RedisError) -> ironwire_redis::RedisError
+impl core::fmt::Display for ironwire_redis::RedisError
+pub fn ironwire_redis::RedisError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl ironwire_web::response::IntoResponse for ironwire_redis::RedisError
+pub fn ironwire_redis::RedisError::into_response(self) -> ironwire_web::Response
+pub struct ironwire_redis::SharedCache<V>
+impl<V: serde_core::ser::Serialize + serde_core::de::DeserializeOwned> ironwire_redis::SharedCache<V>
+pub async fn ironwire_redis::SharedCache<V>::get_or_load<F>(&self, impl core::fmt::Display, impl core::ops::function::FnOnce() -> F) -> core::result::Result<V, ironwire_web::error::AppError> where F: core::future::future::Future<Output = core::result::Result<V, ironwire_web::error::AppError>>
+pub fn ironwire_redis::SharedCache<V>::new(&ironwire_redis::Redis, &str, core::time::Duration) -> ironwire_redis::SharedCache<V>
+pub async fn ironwire_redis::SharedCache<V>::remove(&self, impl core::fmt::Display) -> core::result::Result<(), ironwire_redis::RedisError>
+impl<V> core::clone::Clone for ironwire_redis::SharedCache<V>
+pub fn ironwire_redis::SharedCache<V>::clone(&self) -> ironwire_redis::SharedCache<V>
+impl<V> core::fmt::Debug for ironwire_redis::SharedCache<V>
+pub fn ironwire_redis::SharedCache<V>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result

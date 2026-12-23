@@ -1,0 +1,81 @@
+pub mod ironwire_mail
+pub mod ironwire_mail::testing
+pub struct ironwire_mail::testing::Received
+pub ironwire_mail::testing::Received::from: alloc::string::String
+pub ironwire_mail::testing::Received::message: alloc::string::String
+pub ironwire_mail::testing::Received::to: alloc::vec::Vec<alloc::string::String>
+impl ironwire_mail::testing::Received
+pub fn ironwire_mail::testing::Received::header(&self, &str) -> &str
+pub struct ironwire_mail::testing::TestMailbox
+impl ironwire_mail::testing::TestMailbox
+pub fn ironwire_mail::testing::TestMailbox::config(&self) -> ironwire_mail::MailConfig
+pub fn ironwire_mail::testing::TestMailbox::received(&self) -> alloc::vec::Vec<ironwire_mail::testing::Received>
+pub async fn ironwire_mail::testing::TestMailbox::start() -> ironwire_mail::testing::TestMailbox
+impl core::ops::drop::Drop for ironwire_mail::testing::TestMailbox
+pub fn ironwire_mail::testing::TestMailbox::drop(&mut self)
+#[non_exhaustive] pub enum ironwire_mail::MailError
+pub ironwire_mail::MailError::Address
+pub ironwire_mail::MailError::Busy
+pub ironwire_mail::MailError::Later(u16)
+pub ironwire_mail::MailError::Login
+pub ironwire_mail::MailError::Mail(&'static str)
+pub ironwire_mail::MailError::Refused(u16)
+pub ironwire_mail::MailError::Unreachable
+pub ironwire_mail::MailError::Unsure
+impl ironwire_mail::MailError
+pub fn ironwire_mail::MailError::is_temporary(&self) -> bool
+impl core::convert::From<ironwire_mail::MailError> for ironwire_web::error::AppError
+pub fn ironwire_web::error::AppError::from(ironwire_mail::MailError) -> ironwire_web::error::AppError
+impl core::fmt::Display for ironwire_mail::MailError
+pub fn ironwire_mail::MailError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl ironwire_web::response::IntoResponse for ironwire_mail::MailError
+pub fn ironwire_mail::MailError::into_response(self) -> ironwire_web::Response
+pub enum ironwire_mail::Tls
+pub ironwire_mail::Tls::Implicit
+pub ironwire_mail::Tls::None
+pub ironwire_mail::Tls::StartTls
+impl core::str::traits::FromStr for ironwire_mail::Tls
+pub type ironwire_mail::Tls::Err = core::io::error::Error
+pub fn ironwire_mail::Tls::from_str(&str) -> core::io::error::Result<ironwire_mail::Tls>
+pub struct ironwire_mail::Mail
+impl ironwire_mail::Mail
+pub fn ironwire_mail::Mail::and_to(self, impl core::convert::Into<ironwire_mail::Recipient>) -> ironwire_mail::Mail
+pub fn ironwire_mail::Mail::attach(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::vec::Vec<u8>>) -> ironwire_mail::Mail
+pub fn ironwire_mail::Mail::bcc(self, impl core::convert::Into<ironwire_mail::Recipient>) -> ironwire_mail::Mail
+pub fn ironwire_mail::Mail::cc(self, impl core::convert::Into<ironwire_mail::Recipient>) -> ironwire_mail::Mail
+pub fn ironwire_mail::Mail::html(self, impl core::convert::Into<alloc::string::String>) -> ironwire_mail::Mail
+pub fn ironwire_mail::Mail::reply_to(self, impl core::convert::Into<ironwire_mail::Recipient>) -> ironwire_mail::Mail
+pub fn ironwire_mail::Mail::subject(self, impl core::convert::Into<alloc::string::String>) -> ironwire_mail::Mail
+pub fn ironwire_mail::Mail::text(self, impl core::convert::Into<alloc::string::String>) -> ironwire_mail::Mail
+pub fn ironwire_mail::Mail::to(impl core::convert::Into<ironwire_mail::Recipient>) -> ironwire_mail::Mail
+impl core::fmt::Debug for ironwire_mail::Mail
+pub fn ironwire_mail::Mail::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_mail::MailConfig
+pub ironwire_mail::MailConfig::ca_file: core::option::Option<std::path::PathBuf>
+pub ironwire_mail::MailConfig::connections: usize
+pub ironwire_mail::MailConfig::from: alloc::string::String
+pub ironwire_mail::MailConfig::host: alloc::string::String
+pub ironwire_mail::MailConfig::login: core::option::Option<(alloc::string::String, alloc::string::String)>
+pub ironwire_mail::MailConfig::port: core::option::Option<u16>
+pub ironwire_mail::MailConfig::timeout: core::time::Duration
+pub ironwire_mail::MailConfig::tls: ironwire_mail::Tls
+impl ironwire_mail::MailConfig
+pub fn ironwire_mail::MailConfig::from_env() -> core::io::error::Result<ironwire_mail::MailConfig>
+pub fn ironwire_mail::MailConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_mail::MailConfig>
+pub fn ironwire_mail::MailConfig::new(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> ironwire_mail::MailConfig
+impl core::fmt::Debug for ironwire_mail::MailConfig
+pub fn ironwire_mail::MailConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_mail::Mailer(_)
+impl ironwire_mail::Mailer
+pub fn ironwire_mail::Mailer::new(&ironwire_mail::MailConfig) -> core::io::error::Result<ironwire_mail::Mailer>
+pub async fn ironwire_mail::Mailer::ping(&self) -> core::result::Result<(), ironwire_web::error::BoxError>
+pub async fn ironwire_mail::Mailer::send(&self, &ironwire_mail::Mail) -> core::result::Result<(), ironwire_mail::MailError>
+impl core::fmt::Debug for ironwire_mail::Mailer
+pub fn ironwire_mail::Mailer::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_mail::Recipient
+impl core::convert::From<&alloc::string::String> for ironwire_mail::Recipient
+pub fn ironwire_mail::Recipient::from(&alloc::string::String) -> ironwire_mail::Recipient
+impl core::convert::From<&str> for ironwire_mail::Recipient
+pub fn ironwire_mail::Recipient::from(&str) -> ironwire_mail::Recipient
+impl core::convert::From<(&str, &str)> for ironwire_mail::Recipient
+pub fn ironwire_mail::Recipient::from((&str, &str)) -> ironwire_mail::Recipient

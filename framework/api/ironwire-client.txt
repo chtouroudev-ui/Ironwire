@@ -1,0 +1,88 @@
+pub mod ironwire_client
+#[non_exhaustive] pub enum ironwire_client::Failure
+pub ironwire_client::Failure::Broken
+pub ironwire_client::Failure::Invalid(&'static str)
+pub ironwire_client::Failure::Json
+pub ironwire_client::Failure::Json::column: usize
+pub ironwire_client::Failure::Json::line: usize
+pub ironwire_client::Failure::LeftAlone(core::time::Duration)
+pub ironwire_client::Failure::Status(http::status::StatusCode)
+pub ironwire_client::Failure::Timeout
+pub ironwire_client::Failure::TooLong
+pub ironwire_client::Failure::Unreachable
+pub struct ironwire_client::Answer
+impl ironwire_client::Answer
+pub fn ironwire_client::Answer::body(&self) -> &bytes::bytes::Bytes
+pub fn ironwire_client::Answer::headers(&self) -> &http::header::map::HeaderMap
+pub fn ironwire_client::Answer::json<T: serde_core::de::DeserializeOwned>(self) -> core::result::Result<T, ironwire_client::ClientError>
+pub fn ironwire_client::Answer::status(&self) -> http::status::StatusCode
+pub fn ironwire_client::Answer::success(self) -> core::result::Result<ironwire_client::Answer, ironwire_client::ClientError>
+impl core::fmt::Debug for ironwire_client::Answer
+pub fn ironwire_client::Answer::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_client::BlockingClient
+impl ironwire_client::BlockingClient
+pub fn ironwire_client::BlockingClient::new(ironwire_client::ClientConfig) -> core::io::error::Result<ironwire_client::BlockingClient>
+pub fn ironwire_client::BlockingClient::send(&self, ironwire_client::Call) -> core::result::Result<ironwire_client::Answer, ironwire_client::ClientError>
+impl core::ops::deref::Deref for ironwire_client::BlockingClient
+pub type ironwire_client::BlockingClient::Target = ironwire_client::Client
+pub fn ironwire_client::BlockingClient::deref(&self) -> &ironwire_client::Client
+impl core::ops::drop::Drop for ironwire_client::BlockingClient
+pub fn ironwire_client::BlockingClient::drop(&mut self)
+pub struct ironwire_client::Call
+impl ironwire_client::Call
+pub fn ironwire_client::Call::body(self, &'static str, impl core::convert::Into<bytes::bytes::Bytes>) -> ironwire_client::Call
+pub fn ironwire_client::Call::caller(self, &ironwire_client::Caller) -> ironwire_client::Call
+pub fn ironwire_client::Call::header(self, http::header::name::HeaderName, http::header::value::HeaderValue) -> ironwire_client::Call
+pub fn ironwire_client::Call::json(self, &impl serde_core::ser::Serialize) -> ironwire_client::Call
+pub fn ironwire_client::Call::query(self, &str, impl core::fmt::Display) -> ironwire_client::Call
+pub fn ironwire_client::Call::safe_to_repeat(self) -> ironwire_client::Call
+pub fn ironwire_client::Call::segment(self, impl core::fmt::Display) -> ironwire_client::Call
+pub async fn ironwire_client::Call::send(self) -> core::result::Result<ironwire_client::Answer, ironwire_client::ClientError>
+pub fn ironwire_client::Call::timeout(self, core::time::Duration) -> ironwire_client::Call
+pub struct ironwire_client::Caller
+impl ironwire_client::Caller
+pub fn ironwire_client::Caller::from_headers(&http::header::map::HeaderMap) -> ironwire_client::Caller
+impl core::fmt::Debug for ironwire_client::Caller
+pub fn ironwire_client::Caller::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<S: core::marker::Sync> ironwire_web::extract::FromRequest<S> for ironwire_client::Caller
+pub type ironwire_client::Caller::Rejection = core::convert::Infallible
+pub async fn ironwire_client::Caller::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<ironwire_client::Caller, core::convert::Infallible>
+pub struct ironwire_client::Client(_)
+impl ironwire_client::Client
+pub fn ironwire_client::Client::delete(&self, &str) -> ironwire_client::Call
+pub fn ironwire_client::Client::get(&self, &str) -> ironwire_client::Call
+pub fn ironwire_client::Client::new(ironwire_client::ClientConfig) -> core::io::error::Result<ironwire_client::Client>
+pub fn ironwire_client::Client::patch(&self, &str) -> ironwire_client::Call
+pub fn ironwire_client::Client::post(&self, &str) -> ironwire_client::Call
+pub fn ironwire_client::Client::put(&self, &str) -> ironwire_client::Call
+pub fn ironwire_client::Client::request(&self, http::method::Method, &str) -> ironwire_client::Call
+impl core::fmt::Debug for ironwire_client::Client
+pub fn ironwire_client::Client::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_client::ClientConfig
+pub ironwire_client::ClientConfig::base_url: core::option::Option<alloc::string::String>
+pub ironwire_client::ClientConfig::connect_timeout: core::time::Duration
+pub ironwire_client::ClientConfig::forward_auth_to: alloc::vec::Vec<alloc::string::String>
+pub ironwire_client::ClientConfig::left_alone: core::time::Duration
+pub ironwire_client::ClientConfig::max_answer: usize
+pub ironwire_client::ClientConfig::max_failures: u32
+pub ironwire_client::ClientConfig::pause: core::time::Duration
+pub ironwire_client::ClientConfig::retries: u32
+pub ironwire_client::ClientConfig::timeout: core::time::Duration
+pub ironwire_client::ClientConfig::try_timeout: core::time::Duration
+impl ironwire_client::ClientConfig
+pub fn ironwire_client::ClientConfig::from_env() -> core::io::error::Result<ironwire_client::ClientConfig>
+pub fn ironwire_client::ClientConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_client::ClientConfig>
+pub fn ironwire_client::ClientConfig::new(impl core::convert::Into<alloc::string::String>) -> ironwire_client::ClientConfig
+pub fn ironwire_client::ClientConfig::with_base_url(self, impl core::convert::Into<alloc::string::String>) -> ironwire_client::ClientConfig
+impl core::default::Default for ironwire_client::ClientConfig
+pub fn ironwire_client::ClientConfig::default() -> ironwire_client::ClientConfig
+pub struct ironwire_client::ClientError
+impl ironwire_client::ClientError
+pub fn ironwire_client::ClientError::failure(&self) -> &ironwire_client::Failure
+pub fn ironwire_client::ClientError::status(&self) -> core::option::Option<http::status::StatusCode>
+impl core::convert::From<ironwire_client::ClientError> for ironwire_web::error::AppError
+pub fn ironwire_web::error::AppError::from(ironwire_client::ClientError) -> ironwire_web::error::AppError
+impl core::fmt::Display for ironwire_client::ClientError
+pub fn ironwire_client::ClientError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl ironwire_web::response::IntoResponse for ironwire_client::ClientError
+pub fn ironwire_client::ClientError::into_response(self) -> ironwire_web::Response

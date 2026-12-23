@@ -1,0 +1,83 @@
+pub mod ironwire_messaging
+pub struct ironwire_messaging::Background
+impl ironwire_messaging::Background
+pub async fn ironwire_messaging::Background::stop(self)
+pub struct ironwire_messaging::Event
+pub ironwire_messaging::Event::data: bytes::bytes::Bytes
+pub ironwire_messaging::Event::id: alloc::string::String
+pub ironwire_messaging::Event::subject: alloc::string::String
+impl ironwire_messaging::Event
+pub fn ironwire_messaging::Event::json<T: serde_core::de::DeserializeOwned>(&self) -> core::result::Result<T, ironwire_web::error::AppError>
+impl core::fmt::Debug for ironwire_messaging::Event
+pub fn ironwire_messaging::Event::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_messaging::EventTables
+impl sea_orm_migration::MigrationName for ironwire_messaging::EventTables
+pub fn ironwire_messaging::EventTables::name(&self) -> &str
+impl sea_orm_migration::MigrationTrait for ironwire_messaging::EventTables
+pub fn ironwire_messaging::EventTables::down<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 sea_orm_migration::manager::SchemaManager<'_>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), sea_orm::error::DbErr>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn ironwire_messaging::EventTables::up<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 sea_orm_migration::manager::SchemaManager<'_>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), sea_orm::error::DbErr>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub struct ironwire_messaging::KafkaConfig
+pub ironwire_messaging::KafkaConfig::brokers: alloc::string::String
+pub ironwire_messaging::KafkaConfig::ca_file: core::option::Option<std::path::PathBuf>
+pub ironwire_messaging::KafkaConfig::max_age: core::time::Duration
+pub ironwire_messaging::KafkaConfig::max_deliveries: u32
+pub ironwire_messaging::KafkaConfig::mechanism: alloc::string::String
+pub ironwire_messaging::KafkaConfig::partitions: u32
+pub ironwire_messaging::KafkaConfig::password: core::option::Option<alloc::string::String>
+pub ironwire_messaging::KafkaConfig::pause: core::time::Duration
+pub ironwire_messaging::KafkaConfig::poll: core::time::Duration
+pub ironwire_messaging::KafkaConfig::replicas: core::option::Option<u16>
+pub ironwire_messaging::KafkaConfig::timeout: core::time::Duration
+pub ironwire_messaging::KafkaConfig::tls: bool
+pub ironwire_messaging::KafkaConfig::topic: alloc::string::String
+pub ironwire_messaging::KafkaConfig::user: core::option::Option<alloc::string::String>
+impl ironwire_messaging::KafkaConfig
+pub fn ironwire_messaging::KafkaConfig::from_env() -> core::io::error::Result<ironwire_messaging::KafkaConfig>
+pub fn ironwire_messaging::KafkaConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_messaging::KafkaConfig>
+pub fn ironwire_messaging::KafkaConfig::new(impl core::convert::Into<alloc::string::String>) -> ironwire_messaging::KafkaConfig
+impl core::fmt::Debug for ironwire_messaging::KafkaConfig
+pub fn ironwire_messaging::KafkaConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_messaging::Messaging
+impl ironwire_messaging::Messaging
+pub async fn ironwire_messaging::Messaging::connect(&ironwire_messaging::MessagingConfig) -> core::result::Result<ironwire_messaging::Messaging, ironwire_web::error::BoxError>
+impl ironwire_messaging::Messaging
+pub fn ironwire_messaging::Messaging::connect_kafka(&ironwire_messaging::KafkaConfig) -> core::result::Result<ironwire_messaging::Messaging, ironwire_web::error::BoxError>
+impl ironwire_messaging::Messaging
+pub fn ironwire_messaging::Messaging::connect_rabbitmq(&ironwire_messaging::RabbitConfig) -> core::result::Result<ironwire_messaging::Messaging, ironwire_web::error::BoxError>
+impl ironwire_messaging::Messaging
+pub fn ironwire_messaging::Messaging::start_consumer(&self, &str, &str, ironwire_data::database::Database, impl ironwire_messaging::Handler) -> ironwire_messaging::Background
+pub fn ironwire_messaging::Messaging::start_relay(&self, ironwire_data::database::Database) -> ironwire_messaging::Background
+pub struct ironwire_messaging::MessagingConfig
+pub ironwire_messaging::MessagingConfig::credentials: core::option::Option<std::path::PathBuf>
+pub ironwire_messaging::MessagingConfig::max_age: core::time::Duration
+pub ironwire_messaging::MessagingConfig::max_deliveries: u32
+pub ironwire_messaging::MessagingConfig::pause: core::time::Duration
+pub ironwire_messaging::MessagingConfig::poll: core::time::Duration
+pub ironwire_messaging::MessagingConfig::replicas: usize
+pub ironwire_messaging::MessagingConfig::stream: alloc::string::String
+pub ironwire_messaging::MessagingConfig::timeout: core::time::Duration
+pub ironwire_messaging::MessagingConfig::url: alloc::string::String
+impl ironwire_messaging::MessagingConfig
+pub fn ironwire_messaging::MessagingConfig::from_env() -> core::io::error::Result<ironwire_messaging::MessagingConfig>
+pub fn ironwire_messaging::MessagingConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_messaging::MessagingConfig>
+pub fn ironwire_messaging::MessagingConfig::new(impl core::convert::Into<alloc::string::String>) -> ironwire_messaging::MessagingConfig
+impl core::fmt::Debug for ironwire_messaging::MessagingConfig
+pub fn ironwire_messaging::MessagingConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_messaging::RabbitConfig
+pub ironwire_messaging::RabbitConfig::ca_file: core::option::Option<std::path::PathBuf>
+pub ironwire_messaging::RabbitConfig::exchange: alloc::string::String
+pub ironwire_messaging::RabbitConfig::max_deliveries: u32
+pub ironwire_messaging::RabbitConfig::pause: core::time::Duration
+pub ironwire_messaging::RabbitConfig::poll: core::time::Duration
+pub ironwire_messaging::RabbitConfig::remember: core::time::Duration
+pub ironwire_messaging::RabbitConfig::timeout: core::time::Duration
+pub ironwire_messaging::RabbitConfig::url: alloc::string::String
+impl ironwire_messaging::RabbitConfig
+pub fn ironwire_messaging::RabbitConfig::from_env() -> core::io::error::Result<ironwire_messaging::RabbitConfig>
+pub fn ironwire_messaging::RabbitConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_messaging::RabbitConfig>
+pub fn ironwire_messaging::RabbitConfig::new(impl core::convert::Into<alloc::string::String>) -> ironwire_messaging::RabbitConfig
+impl core::fmt::Debug for ironwire_messaging::RabbitConfig
+pub fn ironwire_messaging::RabbitConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub trait ironwire_messaging::Handler: core::marker::Send + core::marker::Sync + 'static
+pub fn ironwire_messaging::Handler::handle(&self, &ironwire_messaging::Event, &sea_orm::database::transaction::DatabaseTransaction) -> impl core::future::future::Future<Output = core::result::Result<(), ironwire_web::error::AppError>> + core::marker::Send
+pub async fn ironwire_messaging::publish(&sea_orm::database::transaction::DatabaseTransaction, &str, &impl serde_core::ser::Serialize) -> core::result::Result<alloc::string::String, ironwire_web::error::AppError>

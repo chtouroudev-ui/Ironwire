@@ -8,6 +8,7 @@ use std::sync::{Arc, OnceLock};
 use tracing::Span;
 
 /// How a trace goes from one service to another, in headers.
+#[doc(hidden)]
 #[derive(Clone, Copy, Debug)]
 pub struct Tracer {
     /// Writes the trace context of a span.
@@ -19,11 +20,13 @@ pub struct Tracer {
 static TRACER: OnceLock<Tracer> = OnceLock::new();
 
 /// Sets the tracer of this program. False if there is one already.
+#[doc(hidden)]
 pub fn set_tracer(tracer: Tracer) -> bool {
     TRACER.set(tracer).is_ok()
 }
 
 /// Replaces the trace context in the headers by that of a span, if it has one.
+#[doc(hidden)]
 pub fn inject(span: &Span, headers: &mut HeaderMap) {
     if let Some(tracer) = TRACER.get() {
         (tracer.inject)(span, headers);
@@ -32,6 +35,7 @@ pub fn inject(span: &Span, headers: &mut HeaderMap) {
 
 /// Makes a span part of the trace in the headers, if there is one. Before
 /// anything enters the span.
+#[doc(hidden)]
 pub fn adopt(span: &Span, headers: &HeaderMap) {
     if let Some(tracer) = TRACER.get() {
         (tracer.adopt)(span, headers);

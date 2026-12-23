@@ -70,6 +70,7 @@ mod outbox;
 #[cfg(feature = "rabbitmq")]
 mod rabbitmq;
 #[cfg(feature = "testing")]
+#[doc(hidden)]
 pub mod testing;
 
 pub use background::Background;

@@ -1,0 +1,345 @@
+pub mod ironwire_web
+pub use ironwire_web::Bytes
+pub use ironwire_web::HeaderMap
+pub use ironwire_web::HeaderName
+pub use ironwire_web::HeaderValue
+pub use ironwire_web::Method
+pub use ironwire_web::StatusCode
+pub use ironwire_web::Uri
+pub use ironwire_web::Version
+pub use ironwire_web::header
+pub mod ironwire_web::settings
+pub fn ironwire_web::settings::invalid(impl core::convert::Into<alloc::string::String>) -> core::io::error::Error
+pub fn ironwire_web::settings::list<T: core::str::traits::FromStr>(&impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>, &str) -> core::io::error::Result<core::option::Option<alloc::vec::Vec<T>>> where <T as core::str::traits::FromStr>::Err: core::fmt::Display
+pub fn ironwire_web::settings::optional<T: core::str::traits::FromStr>(&impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>, &str) -> core::io::error::Result<core::option::Option<T>> where <T as core::str::traits::FromStr>::Err: core::fmt::Display
+pub fn ironwire_web::settings::required(&impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>, &str) -> core::io::error::Result<alloc::string::String>
+pub mod ironwire_web::trace
+pub struct ironwire_web::trace::RouteName(_)
+impl ironwire_web::trace::RouteName
+pub fn ironwire_web::trace::RouteName::get(&self) -> core::option::Option<&str>
+pub mod ironwire_web::upgrade
+pub struct ironwire_web::upgrade::Upgraded
+impl ironwire_web::upgrade::Upgraded
+pub fn ironwire_web::upgrade::Upgraded::stopping(&self) -> impl core::future::future::Future<Output = ()> + core::marker::Send + 'static
+pub fn ironwire_web::upgrade::Upgraded::write_timeout(&self) -> core::time::Duration
+impl tokio::io::async_read::AsyncRead for ironwire_web::upgrade::Upgraded
+pub fn ironwire_web::upgrade::Upgraded::poll_read(core::pin::Pin<&mut Self>, &mut core::task::wake::Context<'_>, &mut tokio::io::read_buf::ReadBuf<'_>) -> core::task::poll::Poll<core::io::error::Result<()>>
+impl tokio::io::async_write::AsyncWrite for ironwire_web::upgrade::Upgraded
+pub fn ironwire_web::upgrade::Upgraded::poll_flush(core::pin::Pin<&mut Self>, &mut core::task::wake::Context<'_>) -> core::task::poll::Poll<core::io::error::Result<()>>
+pub fn ironwire_web::upgrade::Upgraded::poll_shutdown(core::pin::Pin<&mut Self>, &mut core::task::wake::Context<'_>) -> core::task::poll::Poll<core::io::error::Result<()>>
+pub fn ironwire_web::upgrade::Upgraded::poll_write(core::pin::Pin<&mut Self>, &mut core::task::wake::Context<'_>, &[u8]) -> core::task::poll::Poll<core::io::error::Result<usize>>
+pub fn ironwire_web::upgrade::switch<F>(&'static str, impl core::ops::function::FnOnce(ironwire_web::upgrade::Upgraded) -> F + core::marker::Send + 'static) -> ironwire_web::Response where F: core::future::future::Future<Output = ()> + core::marker::Send + 'static
+pub struct ironwire_web::App
+pub struct ironwire_web::AppError(_)
+impl ironwire_web::AppError
+pub fn ironwire_web::AppError::bad_request(impl core::convert::Into<alloc::borrow::Cow<'static, str>>) -> ironwire_web::AppError
+pub fn ironwire_web::AppError::cause(&self) -> core::option::Option<&ironwire_web::BoxError>
+pub fn ironwire_web::AppError::conflict(impl core::convert::Into<alloc::borrow::Cow<'static, str>>) -> ironwire_web::AppError
+pub fn ironwire_web::AppError::copy(&self) -> ironwire_web::AppError
+pub fn ironwire_web::AppError::detail(&self) -> core::option::Option<&str>
+pub fn ironwire_web::AppError::fields(&self) -> &[ironwire_web::InvalidField]
+pub fn ironwire_web::AppError::internal(impl core::convert::Into<ironwire_web::BoxError>) -> ironwire_web::AppError
+pub fn ironwire_web::AppError::new(http::status::StatusCode) -> ironwire_web::AppError
+pub fn ironwire_web::AppError::not_found() -> ironwire_web::AppError
+pub fn ironwire_web::AppError::status(&self) -> http::status::StatusCode
+pub fn ironwire_web::AppError::with_cause(self, impl core::convert::Into<ironwire_web::BoxError>) -> ironwire_web::AppError
+pub fn ironwire_web::AppError::with_detail(self, impl core::convert::Into<alloc::borrow::Cow<'static, str>>) -> ironwire_web::AppError
+pub fn ironwire_web::AppError::with_fields(self, alloc::vec::Vec<ironwire_web::InvalidField>) -> ironwire_web::AppError
+pub fn ironwire_web::AppError::with_header(self, http::header::name::HeaderName, http::header::value::HeaderValue) -> ironwire_web::AppError
+impl core::fmt::Display for ironwire_web::AppError
+pub fn ironwire_web::AppError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl ironwire_web::IntoResponse for ironwire_web::AppError
+pub fn ironwire_web::AppError::into_response(self) -> ironwire_web::Response
+impl serde_core::ser::Serialize for ironwire_web::AppError
+pub fn ironwire_web::AppError::serialize<S: serde_core::ser::Serializer>(&self, S) -> core::result::Result<<S as serde_core::ser::Serializer>::Ok, <S as serde_core::ser::Serializer>::Error>
+impl<E: core::error::Error + core::marker::Send + core::marker::Sync + 'static> core::convert::From<E> for ironwire_web::AppError
+pub fn ironwire_web::AppError::from(E) -> ironwire_web::AppError
+pub struct ironwire_web::Body(_)
+impl ironwire_web::Body
+pub fn ironwire_web::Body::new<B>(B) -> ironwire_web::Body where B: http_body::Body<Data = bytes::bytes::Bytes> + core::marker::Send + 'static, <B as http_body::Body>::Error: core::convert::Into<ironwire_web::BoxError>
+impl core::convert::From<&'static str> for ironwire_web::Body
+pub fn ironwire_web::Body::from(&'static str) -> ironwire_web::Body
+impl core::convert::From<alloc::string::String> for ironwire_web::Body
+pub fn ironwire_web::Body::from(alloc::string::String) -> ironwire_web::Body
+impl core::convert::From<alloc::vec::Vec<u8>> for ironwire_web::Body
+pub fn ironwire_web::Body::from(alloc::vec::Vec<u8>) -> ironwire_web::Body
+impl core::convert::From<bytes::bytes::Bytes> for ironwire_web::Body
+pub fn ironwire_web::Body::from(bytes::bytes::Bytes) -> ironwire_web::Body
+impl core::fmt::Debug for ironwire_web::Body
+pub fn ironwire_web::Body::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl http_body::Body for ironwire_web::Body
+pub type ironwire_web::Body::Data = bytes::bytes::Bytes
+pub type ironwire_web::Body::Error = alloc::boxed::Box<(dyn core::error::Error + core::marker::Send + core::marker::Sync)>
+pub fn ironwire_web::Body::is_end_stream(&self) -> bool
+pub fn ironwire_web::Body::poll_frame(core::pin::Pin<&mut Self>, &mut core::task::wake::Context<'_>) -> core::task::poll::Poll<core::option::Option<core::result::Result<http_body::frame::Frame<bytes::bytes::Bytes>, ironwire_web::BoxError>>>
+pub fn ironwire_web::Body::size_hint(&self) -> http_body::size_hint::SizeHint
+impl ironwire_web::IntoResponse for ironwire_web::Body
+pub fn ironwire_web::Body::into_response(self) -> ironwire_web::Response
+pub struct ironwire_web::Config
+pub ironwire_web::Config::access_log: bool
+pub ironwire_web::Config::address: core::net::socket_addr::SocketAddr
+pub ironwire_web::Config::app_url: core::option::Option<alloc::string::String>
+pub ironwire_web::Config::first_request_timeout: core::time::Duration
+pub ironwire_web::Config::idle_timeout: core::time::Duration
+pub ironwire_web::Config::make_room: bool
+pub ironwire_web::Config::max_bodies: usize
+pub ironwire_web::Config::max_body: usize
+pub ironwire_web::Config::max_connections: usize
+pub ironwire_web::Config::max_connections_per_address: usize
+pub ironwire_web::Config::min_upload_rate: usize
+pub ironwire_web::Config::read_timeout: core::time::Duration
+pub ironwire_web::Config::request_timeout: core::time::Duration
+pub ironwire_web::Config::shutdown_delay: core::time::Duration
+pub ironwire_web::Config::shutdown_timeout: core::time::Duration
+pub ironwire_web::Config::upload_grace: core::time::Duration
+pub ironwire_web::Config::write_timeout: core::time::Duration
+impl ironwire_web::Config
+pub fn ironwire_web::Config::from_env() -> core::io::error::Result<ironwire_web::Config>
+pub fn ironwire_web::Config::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_web::Config>
+impl core::default::Default for ironwire_web::Config
+pub fn ironwire_web::Config::default() -> ironwire_web::Config
+pub struct ironwire_web::Form<T>(pub T)
+impl<S: core::marker::Sync, T: serde_core::de::DeserializeOwned> ironwire_web::FromRequest<S> for ironwire_web::Form<T>
+pub type ironwire_web::Form<T>::Rejection = ironwire_web::AppError
+pub async fn ironwire_web::Form<T>::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, ironwire_web::AppError>
+impl<T: ironwire_web::Validate> ironwire_web::Validate for ironwire_web::Form<T>
+pub fn ironwire_web::Form<T>::validate(&self, &mut ironwire_web::Invalid)
+pub struct ironwire_web::Invalid(_)
+impl ironwire_web::Invalid
+pub fn ironwire_web::Invalid::check(&mut self, bool, &str, &str)
+pub fn ironwire_web::Invalid::into_result(self) -> core::result::Result<(), ironwire_web::AppError>
+pub fn ironwire_web::Invalid::nested(&mut self, &str, &impl ironwire_web::Validate)
+pub struct ironwire_web::InvalidField
+pub ironwire_web::InvalidField::field: alloc::string::String
+pub ironwire_web::InvalidField::message: alloc::string::String
+impl serde_core::ser::Serialize for ironwire_web::InvalidField
+pub fn ironwire_web::InvalidField::serialize<S: serde_core::ser::Serializer>(&self, S) -> core::result::Result<<S as serde_core::ser::Serializer>::Ok, <S as serde_core::ser::Serializer>::Error>
+pub struct ironwire_web::Json<T>(pub T)
+impl<S: core::marker::Sync, T: serde_core::de::DeserializeOwned> ironwire_web::FromRequest<S> for ironwire_web::Json<T>
+pub type ironwire_web::Json<T>::Rejection = ironwire_web::AppError
+pub async fn ironwire_web::Json<T>::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, ironwire_web::AppError>
+impl<T: ironwire_web::Validate> ironwire_web::Validate for ironwire_web::Json<T>
+pub fn ironwire_web::Json<T>::validate(&self, &mut ironwire_web::Invalid)
+impl<T: serde_core::ser::Serialize> ironwire_web::IntoResponse for ironwire_web::Json<T>
+pub fn ironwire_web::Json<T>::into_response(self) -> ironwire_web::Response
+pub struct ironwire_web::Methods<S>(_)
+impl<S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static> ironwire_web::Methods<S>
+pub fn ironwire_web::Methods<S>::delete<A: 'static>(self, impl ironwire_web::Handler<A, S>) -> ironwire_web::Methods<S>
+pub fn ironwire_web::Methods<S>::get<A: 'static>(self, impl ironwire_web::Handler<A, S>) -> ironwire_web::Methods<S>
+pub fn ironwire_web::Methods<S>::patch<A: 'static>(self, impl ironwire_web::Handler<A, S>) -> ironwire_web::Methods<S>
+pub fn ironwire_web::Methods<S>::post<A: 'static>(self, impl ironwire_web::Handler<A, S>) -> ironwire_web::Methods<S>
+pub fn ironwire_web::Methods<S>::put<A: 'static>(self, impl ironwire_web::Handler<A, S>) -> ironwire_web::Methods<S>
+impl<S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static> ironwire_web::Methods<S>
+pub fn ironwire_web::Methods<S>::on<A: 'static>(self, http::method::Method, impl ironwire_web::Handler<A, S>) -> ironwire_web::Methods<S>
+pub struct ironwire_web::Next(_)
+impl<B> tower_service::Service<http::request::Request<B>> for ironwire_web::Next where B: http_body::Body<Data = bytes::bytes::Bytes> + core::marker::Send + 'static, <B as http_body::Body>::Error: core::convert::Into<ironwire_web::BoxError>
+pub type ironwire_web::Next::Error = core::convert::Infallible
+pub type ironwire_web::Next::Future = core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<http::response::Response<ironwire_web::Body>, core::convert::Infallible>> + core::marker::Send)>>
+pub type ironwire_web::Next::Response = http::response::Response<ironwire_web::Body>
+pub fn ironwire_web::Next::call(&mut self, ironwire_web::Request<B>) -> Self::Future
+pub fn ironwire_web::Next::poll_ready(&mut self, &mut core::task::wake::Context<'_>) -> core::task::poll::Poll<core::result::Result<(), core::convert::Infallible>>
+pub struct ironwire_web::Path<T>(pub T)
+impl<S: core::marker::Sync, T: serde_core::de::DeserializeOwned> ironwire_web::FromRequest<S> for ironwire_web::Path<T>
+pub type ironwire_web::Path<T>::Rejection = ironwire_web::AppError
+pub async fn ironwire_web::Path<T>::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, ironwire_web::AppError>
+impl<T: ironwire_web::Validate> ironwire_web::Validate for ironwire_web::Path<T>
+pub fn ironwire_web::Path<T>::validate(&self, &mut ironwire_web::Invalid)
+pub struct ironwire_web::PeerAddr(pub core::net::socket_addr::SocketAddr)
+impl ironwire_web::PeerAddr
+pub fn ironwire_web::PeerAddr::network(&self) -> core::net::ip_addr::IpAddr
+pub fn ironwire_web::PeerAddr::of(&http::extensions::Extensions) -> core::option::Option<ironwire_web::PeerAddr>
+impl<S: core::marker::Sync> ironwire_web::FromRequest<S> for ironwire_web::PeerAddr
+pub type ironwire_web::PeerAddr::Rejection = ironwire_web::AppError
+pub async fn ironwire_web::PeerAddr::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, ironwire_web::AppError>
+pub struct ironwire_web::Query<T>(pub T)
+impl<S: core::marker::Sync, T: serde_core::de::DeserializeOwned> ironwire_web::FromRequest<S> for ironwire_web::Query<T>
+pub type ironwire_web::Query<T>::Rejection = ironwire_web::AppError
+pub async fn ironwire_web::Query<T>::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, ironwire_web::AppError>
+impl<T: ironwire_web::Validate> ironwire_web::Validate for ironwire_web::Query<T>
+pub fn ironwire_web::Query<T>::validate(&self, &mut ironwire_web::Invalid)
+pub struct ironwire_web::RequestId(pub alloc::sync::Arc<str>)
+impl<S: core::marker::Sync> ironwire_web::FromRequest<S> for ironwire_web::RequestId
+pub type ironwire_web::RequestId::Rejection = ironwire_web::AppError
+pub async fn ironwire_web::RequestId::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, ironwire_web::AppError>
+pub struct ironwire_web::Router<S>
+impl<S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static> ironwire_web::Router<S>
+pub fn ironwire_web::Router<S>::before_body<F>(self, impl core::ops::function::Fn(S, ironwire_web::Request<()>) -> F + core::marker::Send + core::marker::Sync + 'static) -> ironwire_web::Router<S> where F: core::future::future::Future<Output = core::result::Result<(), ironwire_web::AppError>> + core::marker::Send + 'static
+pub fn ironwire_web::Router<S>::layer<L, B>(self, L) -> ironwire_web::Router<S> where L: tower_layer::Layer<ironwire_web::Next> + core::marker::Send + core::marker::Sync + 'static, <L as tower_layer::Layer>::Service: tower_service::Service<ironwire_web::Request, Response = ironwire_web::Response<B>> + core::clone::Clone + core::marker::Send + core::marker::Sync + 'static, <<L as tower_layer::Layer>::Service as tower_service::Service<ironwire_web::Request>>::Error: core::convert::Into<ironwire_web::BoxError>, <<L as tower_layer::Layer>::Service as tower_service::Service<ironwire_web::Request>>::Future: core::marker::Send, B: http_body::Body<Data = bytes::bytes::Bytes> + core::marker::Send + 'static, <B as http_body::Body>::Error: core::convert::Into<ironwire_web::BoxError>
+pub fn ironwire_web::Router<S>::merge(self, ironwire_web::Router<S>) -> ironwire_web::Router<S>
+pub fn ironwire_web::Router<S>::nest(self, &str, ironwire_web::Router<S>) -> ironwire_web::Router<S>
+pub fn ironwire_web::Router<S>::new() -> ironwire_web::Router<S>
+pub fn ironwire_web::Router<S>::on_error<R: ironwire_web::IntoResponse>(self, impl core::ops::function::Fn(&ironwire_web::AppError) -> R + core::marker::Send + core::marker::Sync + 'static) -> ironwire_web::Router<S>
+pub fn ironwire_web::Router<S>::ready_check<F, E>(self, impl core::ops::function::Fn(S) -> F + core::marker::Send + core::marker::Sync + 'static) -> ironwire_web::Router<S> where F: core::future::future::Future<Output = core::result::Result<(), E>> + core::marker::Send + 'static, E: core::convert::Into<ironwire_web::BoxError>
+pub fn ironwire_web::Router<S>::route(self, &str, ironwire_web::Methods<S>) -> ironwire_web::Router<S>
+pub fn ironwire_web::Router<S>::route_layer<L, B>(self, L) -> ironwire_web::Router<S> where L: tower_layer::Layer<ironwire_web::Next> + core::marker::Send + core::marker::Sync + 'static, <L as tower_layer::Layer>::Service: tower_service::Service<ironwire_web::Request, Response = ironwire_web::Response<B>> + core::clone::Clone + core::marker::Send + core::marker::Sync + 'static, <<L as tower_layer::Layer>::Service as tower_service::Service<ironwire_web::Request>>::Error: core::convert::Into<ironwire_web::BoxError>, <<L as tower_layer::Layer>::Service as tower_service::Service<ironwire_web::Request>>::Future: core::marker::Send, B: http_body::Body<Data = bytes::bytes::Bytes> + core::marker::Send + 'static, <B as http_body::Body>::Error: core::convert::Into<ironwire_web::BoxError>
+pub fn ironwire_web::Router<S>::with_state(self, S) -> ironwire_web::App
+impl<S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static> core::default::Default for ironwire_web::Router<S>
+pub fn ironwire_web::Router<S>::default() -> ironwire_web::Router<S>
+pub struct ironwire_web::SafeHeaders
+impl<S> tower_layer::Layer<S> for ironwire_web::SafeHeaders
+pub type ironwire_web::SafeHeaders::Service = ironwire_web::WithSafeHeaders<S>
+pub fn ironwire_web::SafeHeaders::layer(&self, S) -> ironwire_web::WithSafeHeaders<S>
+pub struct ironwire_web::Server(_)
+impl ironwire_web::Server
+pub fn ironwire_web::Server::connection<I>(&self, I, core::option::Option<core::net::socket_addr::SocketAddr>) -> impl core::future::future::Future<Output = ()> + core::marker::Send + 'static where I: tokio::io::async_read::AsyncRead + tokio::io::async_write::AsyncWrite + core::marker::Unpin + core::marker::Send + 'static
+pub fn ironwire_web::Server::new(ironwire_web::App, ironwire_web::Config) -> ironwire_web::Server
+pub async fn ironwire_web::Server::run(self) -> core::io::error::Result<()>
+pub async fn ironwire_web::Server::serve(self, tokio::net::tcp::listener::TcpListener, impl core::future::future::Future<Output = ()>)
+pub fn ironwire_web::Server::with_tls(ironwire_web::App, ironwire_web::Config, &ironwire_web::TlsConfig) -> core::io::error::Result<ironwire_web::Server>
+pub struct ironwire_web::State<T>(pub T)
+impl<S: core::marker::Sync, T: ironwire_web::FromRef<S>> ironwire_web::FromRequest<S> for ironwire_web::State<T>
+pub type ironwire_web::State<T>::Rejection = core::convert::Infallible
+pub async fn ironwire_web::State<T>::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, core::convert::Infallible>
+pub struct ironwire_web::TlsConfig
+pub ironwire_web::TlsConfig::certificate: std::path::PathBuf
+pub ironwire_web::TlsConfig::handshake_timeout: core::time::Duration
+pub ironwire_web::TlsConfig::hsts: core::time::Duration
+pub ironwire_web::TlsConfig::http2: bool
+pub ironwire_web::TlsConfig::http2_max_streams: u32
+pub ironwire_web::TlsConfig::http3: bool
+pub ironwire_web::TlsConfig::key: std::path::PathBuf
+pub ironwire_web::TlsConfig::redirect: core::option::Option<u16>
+pub ironwire_web::TlsConfig::reload: core::time::Duration
+pub ironwire_web::TlsConfig::url: core::option::Option<alloc::string::String>
+impl ironwire_web::TlsConfig
+pub fn ironwire_web::TlsConfig::from_env() -> core::io::error::Result<core::option::Option<ironwire_web::TlsConfig>>
+pub fn ironwire_web::TlsConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<core::option::Option<ironwire_web::TlsConfig>>
+pub fn ironwire_web::TlsConfig::new(impl core::convert::Into<std::path::PathBuf>, impl core::convert::Into<std::path::PathBuf>) -> ironwire_web::TlsConfig
+pub struct ironwire_web::Valid<E>(pub E)
+impl<S: core::marker::Sync, E: ironwire_web::FromRequest<S, Rejection = ironwire_web::AppError> + ironwire_web::Validate> ironwire_web::FromRequest<S> for ironwire_web::Valid<E>
+pub type ironwire_web::Valid<E>::Rejection = ironwire_web::AppError
+pub async fn ironwire_web::Valid<E>::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, ironwire_web::AppError>
+pub struct ironwire_web::WithSafeHeaders<S>(_)
+impl<S> tower_service::Service<http::request::Request<ironwire_web::Body>> for ironwire_web::WithSafeHeaders<S> where S: tower_service::Service<ironwire_web::Request, Response = ironwire_web::Response>, <S as tower_service::Service>::Future: core::marker::Send + 'static
+pub type ironwire_web::WithSafeHeaders<S>::Error = <S as tower_service::Service<http::request::Request<ironwire_web::Body>>>::Error
+pub type ironwire_web::WithSafeHeaders<S>::Future = core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<http::response::Response<ironwire_web::Body>, <S as tower_service::Service<http::request::Request<ironwire_web::Body>>>::Error>> + core::marker::Send)>>
+pub type ironwire_web::WithSafeHeaders<S>::Response = http::response::Response<ironwire_web::Body>
+pub fn ironwire_web::WithSafeHeaders<S>::call(&mut self, ironwire_web::Request) -> Self::Future
+pub fn ironwire_web::WithSafeHeaders<S>::poll_ready(&mut self, &mut core::task::wake::Context<'_>) -> core::task::poll::Poll<core::result::Result<(), <S as tower_service::Service>::Error>>
+pub trait ironwire_web::FromRef<S>
+pub fn ironwire_web::FromRef::from_ref(&S) -> Self
+impl<T: core::clone::Clone> ironwire_web::FromRef<T> for T
+pub fn T::from_ref(&T) -> T
+pub trait ironwire_web::FromRequest<S>: core::marker::Sized
+pub type ironwire_web::FromRequest::Rejection: ironwire_web::IntoResponse
+pub fn ironwire_web::FromRequest::from_request(&mut ironwire_web::Request, &S) -> impl core::future::future::Future<Output = core::result::Result<Self, Self::Rejection>> + core::marker::Send
+impl<S: core::marker::Sync, E: ironwire_web::FromRequest<S, Rejection = ironwire_web::AppError> + ironwire_web::Validate> ironwire_web::FromRequest<S> for ironwire_web::Valid<E>
+pub type ironwire_web::Valid<E>::Rejection = ironwire_web::AppError
+pub async fn ironwire_web::Valid<E>::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, ironwire_web::AppError>
+impl<S: core::marker::Sync, T: ironwire_web::FromRef<S>> ironwire_web::FromRequest<S> for ironwire_web::State<T>
+pub type ironwire_web::State<T>::Rejection = core::convert::Infallible
+pub async fn ironwire_web::State<T>::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, core::convert::Infallible>
+impl<S: core::marker::Sync, T: ironwire_web::FromRequest<S>> ironwire_web::FromRequest<S> for core::result::Result<T, <T as ironwire_web::FromRequest>::Rejection>
+pub type core::result::Result<T, <T as ironwire_web::FromRequest>::Rejection>::Rejection = core::convert::Infallible
+pub async fn core::result::Result<T, <T as ironwire_web::FromRequest>::Rejection>::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, core::convert::Infallible>
+impl<S: core::marker::Sync, T: serde_core::de::DeserializeOwned> ironwire_web::FromRequest<S> for ironwire_web::Form<T>
+pub type ironwire_web::Form<T>::Rejection = ironwire_web::AppError
+pub async fn ironwire_web::Form<T>::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, ironwire_web::AppError>
+impl<S: core::marker::Sync, T: serde_core::de::DeserializeOwned> ironwire_web::FromRequest<S> for ironwire_web::Json<T>
+pub type ironwire_web::Json<T>::Rejection = ironwire_web::AppError
+pub async fn ironwire_web::Json<T>::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, ironwire_web::AppError>
+impl<S: core::marker::Sync, T: serde_core::de::DeserializeOwned> ironwire_web::FromRequest<S> for ironwire_web::Path<T>
+pub type ironwire_web::Path<T>::Rejection = ironwire_web::AppError
+pub async fn ironwire_web::Path<T>::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, ironwire_web::AppError>
+impl<S: core::marker::Sync, T: serde_core::de::DeserializeOwned> ironwire_web::FromRequest<S> for ironwire_web::Query<T>
+pub type ironwire_web::Query<T>::Rejection = ironwire_web::AppError
+pub async fn ironwire_web::Query<T>::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, ironwire_web::AppError>
+impl<S: core::marker::Sync> ironwire_web::FromRequest<S> for alloc::string::String
+pub type alloc::string::String::Rejection = ironwire_web::AppError
+pub async fn alloc::string::String::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, ironwire_web::AppError>
+impl<S: core::marker::Sync> ironwire_web::FromRequest<S> for bytes::bytes::Bytes
+pub type bytes::bytes::Bytes::Rejection = ironwire_web::AppError
+pub async fn bytes::bytes::Bytes::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, ironwire_web::AppError>
+impl<S: core::marker::Sync> ironwire_web::FromRequest<S> for http::header::map::HeaderMap
+pub type http::header::map::HeaderMap::Rejection = core::convert::Infallible
+pub async fn http::header::map::HeaderMap::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, core::convert::Infallible>
+impl<S: core::marker::Sync> ironwire_web::FromRequest<S> for http::method::Method
+pub type http::method::Method::Rejection = core::convert::Infallible
+pub async fn http::method::Method::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, core::convert::Infallible>
+impl<S: core::marker::Sync> ironwire_web::FromRequest<S> for http::uri::Uri
+pub type http::uri::Uri::Rejection = core::convert::Infallible
+pub async fn http::uri::Uri::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, core::convert::Infallible>
+impl<S: core::marker::Sync> ironwire_web::FromRequest<S> for ironwire_web::PeerAddr
+pub type ironwire_web::PeerAddr::Rejection = ironwire_web::AppError
+pub async fn ironwire_web::PeerAddr::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, ironwire_web::AppError>
+impl<S: core::marker::Sync> ironwire_web::FromRequest<S> for ironwire_web::Request
+pub type ironwire_web::Request::Rejection = core::convert::Infallible
+pub async fn ironwire_web::Request::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, core::convert::Infallible>
+impl<S: core::marker::Sync> ironwire_web::FromRequest<S> for ironwire_web::RequestId
+pub type ironwire_web::RequestId::Rejection = ironwire_web::AppError
+pub async fn ironwire_web::RequestId::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, ironwire_web::AppError>
+pub trait ironwire_web::Handler<A, S>: core::marker::Send + core::marker::Sync + 'static
+pub fn ironwire_web::Handler::call(&self, ironwire_web::Request, &S) -> impl core::future::future::Future<Output = ironwire_web::Response> + core::marker::Send
+impl<F, R, T, S, A1, A2, A3, A4, A5, A6, A7, A8> ironwire_web::Handler<(A1, A2, A3, A4, A5, A6, A7, A8), S> for F where F: core::ops::function::Fn(A1, A2, A3, A4, A5, A6, A7, A8) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = T> + core::marker::Send, T: ironwire_web::IntoResponse, S: core::marker::Send + core::marker::Sync, A1: ironwire_web::FromRequest<S> + core::marker::Send, A2: ironwire_web::FromRequest<S> + core::marker::Send, A3: ironwire_web::FromRequest<S> + core::marker::Send, A4: ironwire_web::FromRequest<S> + core::marker::Send, A5: ironwire_web::FromRequest<S> + core::marker::Send, A6: ironwire_web::FromRequest<S> + core::marker::Send, A7: ironwire_web::FromRequest<S> + core::marker::Send, A8: ironwire_web::FromRequest<S> + core::marker::Send
+pub async fn F::call(&self, ironwire_web::Request, &S) -> ironwire_web::Response
+impl<F, R, T, S, A1, A2, A3, A4, A5, A6, A7> ironwire_web::Handler<(A1, A2, A3, A4, A5, A6, A7), S> for F where F: core::ops::function::Fn(A1, A2, A3, A4, A5, A6, A7) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = T> + core::marker::Send, T: ironwire_web::IntoResponse, S: core::marker::Send + core::marker::Sync, A1: ironwire_web::FromRequest<S> + core::marker::Send, A2: ironwire_web::FromRequest<S> + core::marker::Send, A3: ironwire_web::FromRequest<S> + core::marker::Send, A4: ironwire_web::FromRequest<S> + core::marker::Send, A5: ironwire_web::FromRequest<S> + core::marker::Send, A6: ironwire_web::FromRequest<S> + core::marker::Send, A7: ironwire_web::FromRequest<S> + core::marker::Send
+pub async fn F::call(&self, ironwire_web::Request, &S) -> ironwire_web::Response
+impl<F, R, T, S, A1, A2, A3, A4, A5, A6> ironwire_web::Handler<(A1, A2, A3, A4, A5, A6), S> for F where F: core::ops::function::Fn(A1, A2, A3, A4, A5, A6) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = T> + core::marker::Send, T: ironwire_web::IntoResponse, S: core::marker::Send + core::marker::Sync, A1: ironwire_web::FromRequest<S> + core::marker::Send, A2: ironwire_web::FromRequest<S> + core::marker::Send, A3: ironwire_web::FromRequest<S> + core::marker::Send, A4: ironwire_web::FromRequest<S> + core::marker::Send, A5: ironwire_web::FromRequest<S> + core::marker::Send, A6: ironwire_web::FromRequest<S> + core::marker::Send
+pub async fn F::call(&self, ironwire_web::Request, &S) -> ironwire_web::Response
+impl<F, R, T, S, A1, A2, A3, A4, A5> ironwire_web::Handler<(A1, A2, A3, A4, A5), S> for F where F: core::ops::function::Fn(A1, A2, A3, A4, A5) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = T> + core::marker::Send, T: ironwire_web::IntoResponse, S: core::marker::Send + core::marker::Sync, A1: ironwire_web::FromRequest<S> + core::marker::Send, A2: ironwire_web::FromRequest<S> + core::marker::Send, A3: ironwire_web::FromRequest<S> + core::marker::Send, A4: ironwire_web::FromRequest<S> + core::marker::Send, A5: ironwire_web::FromRequest<S> + core::marker::Send
+pub async fn F::call(&self, ironwire_web::Request, &S) -> ironwire_web::Response
+impl<F, R, T, S, A1, A2, A3, A4> ironwire_web::Handler<(A1, A2, A3, A4), S> for F where F: core::ops::function::Fn(A1, A2, A3, A4) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = T> + core::marker::Send, T: ironwire_web::IntoResponse, S: core::marker::Send + core::marker::Sync, A1: ironwire_web::FromRequest<S> + core::marker::Send, A2: ironwire_web::FromRequest<S> + core::marker::Send, A3: ironwire_web::FromRequest<S> + core::marker::Send, A4: ironwire_web::FromRequest<S> + core::marker::Send
+pub async fn F::call(&self, ironwire_web::Request, &S) -> ironwire_web::Response
+impl<F, R, T, S, A1, A2, A3> ironwire_web::Handler<(A1, A2, A3), S> for F where F: core::ops::function::Fn(A1, A2, A3) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = T> + core::marker::Send, T: ironwire_web::IntoResponse, S: core::marker::Send + core::marker::Sync, A1: ironwire_web::FromRequest<S> + core::marker::Send, A2: ironwire_web::FromRequest<S> + core::marker::Send, A3: ironwire_web::FromRequest<S> + core::marker::Send
+pub async fn F::call(&self, ironwire_web::Request, &S) -> ironwire_web::Response
+impl<F, R, T, S, A1, A2> ironwire_web::Handler<(A1, A2), S> for F where F: core::ops::function::Fn(A1, A2) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = T> + core::marker::Send, T: ironwire_web::IntoResponse, S: core::marker::Send + core::marker::Sync, A1: ironwire_web::FromRequest<S> + core::marker::Send, A2: ironwire_web::FromRequest<S> + core::marker::Send
+pub async fn F::call(&self, ironwire_web::Request, &S) -> ironwire_web::Response
+impl<F, R, T, S, A1> ironwire_web::Handler<(A1), S> for F where F: core::ops::function::Fn(A1) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = T> + core::marker::Send, T: ironwire_web::IntoResponse, S: core::marker::Send + core::marker::Sync, A1: ironwire_web::FromRequest<S> + core::marker::Send
+pub async fn F::call(&self, ironwire_web::Request, &S) -> ironwire_web::Response
+impl<F, R, T, S> ironwire_web::Handler<(), S> for F where F: core::ops::function::Fn() -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = T> + core::marker::Send, T: ironwire_web::IntoResponse, S: core::marker::Send + core::marker::Sync
+pub async fn F::call(&self, ironwire_web::Request, &S) -> ironwire_web::Response
+pub trait ironwire_web::IntoResponse
+pub fn ironwire_web::IntoResponse::into_response(self) -> ironwire_web::Response
+impl ironwire_web::IntoResponse for &'static str
+pub fn &'static str::into_response(self) -> ironwire_web::Response
+impl ironwire_web::IntoResponse for ()
+pub fn ()::into_response(self) -> ironwire_web::Response
+impl ironwire_web::IntoResponse for alloc::string::String
+pub fn alloc::string::String::into_response(self) -> ironwire_web::Response
+impl ironwire_web::IntoResponse for alloc::vec::Vec<u8>
+pub fn alloc::vec::Vec<u8>::into_response(self) -> ironwire_web::Response
+impl ironwire_web::IntoResponse for bytes::bytes::Bytes
+pub fn bytes::bytes::Bytes::into_response(self) -> ironwire_web::Response
+impl ironwire_web::IntoResponse for core::convert::Infallible
+pub fn core::convert::Infallible::into_response(self) -> ironwire_web::Response
+impl ironwire_web::IntoResponse for http::status::StatusCode
+pub fn http::status::StatusCode::into_response(self) -> ironwire_web::Response
+impl ironwire_web::IntoResponse for ironwire_web::AppError
+pub fn ironwire_web::AppError::into_response(self) -> ironwire_web::Response
+impl ironwire_web::IntoResponse for ironwire_web::Body
+pub fn ironwire_web::Body::into_response(self) -> ironwire_web::Response
+impl ironwire_web::IntoResponse for ironwire_web::Response
+pub fn ironwire_web::Response::into_response(self) -> ironwire_web::Response
+impl<H, T> ironwire_web::IntoResponse for (http::status::StatusCode, H, T) where (H, T): ironwire_web::IntoResponse
+pub fn (http::status::StatusCode, H, T)::into_response(self) -> ironwire_web::Response
+impl<K, V, T, const N: usize> ironwire_web::IntoResponse for ([(K, V); N], T) where K: core::convert::TryInto<http::header::name::HeaderName>, V: core::convert::TryInto<http::header::value::HeaderValue>, T: ironwire_web::IntoResponse
+pub fn ([(K, V); N], T)::into_response(self) -> ironwire_web::Response
+impl<T: ironwire_web::IntoResponse, E: ironwire_web::IntoResponse> ironwire_web::IntoResponse for core::result::Result<T, E>
+pub fn core::result::Result<T, E>::into_response(self) -> ironwire_web::Response
+impl<T: ironwire_web::IntoResponse> ironwire_web::IntoResponse for (http::header::map::HeaderMap, T)
+pub fn (http::header::map::HeaderMap, T)::into_response(self) -> ironwire_web::Response
+impl<T: ironwire_web::IntoResponse> ironwire_web::IntoResponse for (http::status::StatusCode, T)
+pub fn (http::status::StatusCode, T)::into_response(self) -> ironwire_web::Response
+impl<T: serde_core::ser::Serialize> ironwire_web::IntoResponse for ironwire_web::Json<T>
+pub fn ironwire_web::Json<T>::into_response(self) -> ironwire_web::Response
+pub trait ironwire_web::Validate
+pub fn ironwire_web::Validate::validate(&self, &mut ironwire_web::Invalid)
+impl<T: ironwire_web::Validate> ironwire_web::Validate for ironwire_web::Form<T>
+pub fn ironwire_web::Form<T>::validate(&self, &mut ironwire_web::Invalid)
+impl<T: ironwire_web::Validate> ironwire_web::Validate for ironwire_web::Json<T>
+pub fn ironwire_web::Json<T>::validate(&self, &mut ironwire_web::Invalid)
+impl<T: ironwire_web::Validate> ironwire_web::Validate for ironwire_web::Path<T>
+pub fn ironwire_web::Path<T>::validate(&self, &mut ironwire_web::Invalid)
+impl<T: ironwire_web::Validate> ironwire_web::Validate for ironwire_web::Query<T>
+pub fn ironwire_web::Query<T>::validate(&self, &mut ironwire_web::Invalid)
+pub fn ironwire_web::delete<A: 'static, S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static>(impl ironwire_web::Handler<A, S>) -> ironwire_web::Methods<S>
+pub fn ironwire_web::get<A: 'static, S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static>(impl ironwire_web::Handler<A, S>) -> ironwire_web::Methods<S>
+pub fn ironwire_web::init_logging()
+pub fn ironwire_web::on<A: 'static, S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static>(http::method::Method, impl ironwire_web::Handler<A, S>) -> ironwire_web::Methods<S>
+pub fn ironwire_web::patch<A: 'static, S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static>(impl ironwire_web::Handler<A, S>) -> ironwire_web::Methods<S>
+pub fn ironwire_web::post<A: 'static, S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static>(impl ironwire_web::Handler<A, S>) -> ironwire_web::Methods<S>
+pub fn ironwire_web::put<A: 'static, S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static>(impl ironwire_web::Handler<A, S>) -> ironwire_web::Methods<S>
+pub fn ironwire_web::to_https(&str) -> core::io::error::Result<ironwire_web::App>
+pub type ironwire_web::BoxError = alloc::boxed::Box<(dyn core::error::Error + core::marker::Send + core::marker::Sync)>
+pub type ironwire_web::Request<B> = http::request::Request<B>
+pub type ironwire_web::Response<B> = http::response::Response<B>
