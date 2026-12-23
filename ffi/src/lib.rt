@@ -71,6 +71,27 @@ fn answer(status: usize, a: usize, b: usize, c: usize) -> RawAnswer {
     RawAnswer { status, a, b, c }
 }
 
+/// The text of this file. `framework/ironwire-core` compares it with the
+/// copy that it was built with, and calls nothing else here unless the two
+/// are the same, byte for byte: a library from another version of this file
+/// could give answers that mean something else there.
+const INTERFACE: &str = include_str!("lib.rt");
+
+/// Writes the text of this file to `out` if it has room for all of it, and
+/// returns its length.
+#[unsafe(no_mangle)]
+pub extern "C" fn ironwire_interface(out: &mut [u8]) -> usize {
+    let text = INTERFACE.as_bytes();
+    if text.len() <= out.len() {
+        let mut i = 0;
+        while i < text.len() {
+            out[i] = text[i];
+            i += 1;
+        }
+    }
+    text.len()
+}
+
 /// `request::parse_head`.
 #[unsafe(no_mangle)]
 pub extern "C" fn ironwire_parse_head(buf: &[u8]) -> RawHead {

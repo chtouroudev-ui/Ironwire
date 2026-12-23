@@ -23,6 +23,7 @@ fn append(out: &mut Vec<u8>, most: usize, name: &str, write: impl FnOnce(&mut [u
 pub fn push_status(out: &mut Vec<u8>, code: u16, reason: &[u8]) -> bool {
     // `HTTP/1.1 200 `, the reason and CRLF.
     append(out, reason.len() + 15, "push_status", |room| {
+        crate::checked();
         // SAFETY: both are live slices, and only `room` is written to.
         unsafe { raw::ironwire_push_status(room.as_mut_ptr(), room.len(), code, reason.as_ptr(), reason.len()) }
     })
@@ -32,6 +33,7 @@ pub fn push_status(out: &mut Vec<u8>, code: u16, reason: &[u8]) -> bool {
 /// they could make a client read another field or another value.
 pub fn push_field(out: &mut Vec<u8>, name: &[u8], value: &[u8]) -> bool {
     append(out, name.len() + value.len() + 4, "push_field", |room| {
+        crate::checked();
         // SAFETY: all are live slices, and only `room` is written to.
         unsafe {
             raw::ironwire_push_field(
@@ -50,6 +52,7 @@ pub fn push_field(out: &mut Vec<u8>, name: &[u8], value: &[u8]) -> bool {
 pub fn push_content_length(out: &mut Vec<u8>, n: usize) {
     // The name takes 16 bytes, a `usize` at most 20 digits, CRLF 2.
     append(out, 38, "push_content_length", |room| {
+        crate::checked();
         // SAFETY: a live slice.
         unsafe { raw::ironwire_push_content_length(room.as_mut_ptr(), room.len(), n) }
     });

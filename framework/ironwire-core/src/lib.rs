@@ -20,6 +20,60 @@ pub use routes::{Dispatch, RouteTable, check_value, param, query_value};
 pub use write::{push_content_length, push_field, push_status};
 
 use raw::{RawAnswer, RawHead};
+use std::fmt;
+use std::sync::OnceLock;
+
+/// The text of `ffi/src/lib.rt` that this crate was built with, which the
+/// library has to have been built with too.
+const INTERFACE: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../ffi/src/lib.rt"));
+
+/// The library was built from another `ffi/src/lib.rt` than this crate.
+///
+/// A struct or an answer's numbers may then mean something else on each side,
+/// which would give wrong answers with no error, so no function here calls
+/// such a library: each panics with this error instead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mismatch;
+
+impl fmt::Display for Mismatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(
+            "libironwire_core.so was built from another version of ffi/src/lib.rt than this program: \
+             run scripts/build-core.sh, then build the program again",
+        )
+    }
+}
+
+impl std::error::Error for Mismatch {}
+
+/// Whether the library was built from the same `ffi/src/lib.rt` as this
+/// crate, byte for byte. It asks the library once, the first time.
+///
+/// Every other function here checks it first, and panics on a mismatch. A
+/// program can call this when it starts, to stop with an error instead.
+pub fn check_library() -> Result<(), Mismatch> {
+    static SAME: OnceLock<bool> = OnceLock::new();
+    let same = *SAME.get_or_init(|| {
+        let mut text = vec![0; INTERFACE.len()];
+        // SAFETY: a live slice, which is only written to.
+        let len = unsafe { raw::ironwire_interface(text.as_mut_ptr(), text.len()) };
+        len == INTERFACE.len() && text == INTERFACE
+    });
+    if same { Ok(()) } else { Err(Mismatch) }
+}
+
+/// Panics unless the library and this crate come from the same `ffi/`.
+#[inline]
+fn checked() {
+    if check_library().is_err() {
+        mismatch();
+    }
+}
+
+#[cold]
+fn mismatch() -> ! {
+    panic!("{}", Mismatch)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Version {
@@ -66,10 +120,11 @@ pub enum Head {
 ///
 /// # Panics
 ///
-/// If the library's answer is not one that the parser can give, as with a
-/// library built from another version of `ffi/`.
+/// If the library was built from another `ffi/src/lib.rt` (see
+/// [`check_library`]), or if its answer is not one that the parser can give.
 #[inline]
 pub fn parse_head(buf: &[u8]) -> Head {
+    crate::checked();
     // SAFETY: the pointer and length are a live slice's, the function only
     // reads those bytes and keeps no pointer, and the struct is the same on
     // both sides. It may be called on any thread.
@@ -132,6 +187,7 @@ fn part(buf: &[u8], start: usize, len: usize) -> &[u8] {
 /// How many bytes of a target come before its `?`, or all of them.
 #[inline]
 pub fn path_len(target: &[u8]) -> usize {
+    crate::checked();
     // SAFETY: a live slice that is only read.
     unsafe { raw::ironwire_path_len(target.as_ptr(), target.len()) }
 }
@@ -174,6 +230,7 @@ pub enum Field {
 /// Reads one field line at the start of `buf`.
 pub fn parse_field(buf: &[u8]) -> Field {
     let mut at = FieldAt::default();
+    crate::checked();
     // SAFETY: a live slice that is only read, and a live struct that has the
     // same layout on both sides.
     let answer = unsafe { raw::ironwire_parse_field(buf.as_ptr(), buf.len(), &mut at) };
@@ -191,6 +248,7 @@ pub fn parse_field(buf: &[u8]) -> Field {
 /// block of a complete head, `out[..field_count]` is all its fields.
 #[inline]
 pub fn read_fields(block: &[u8], out: &mut [FieldAt]) -> usize {
+    crate::checked();
     // SAFETY: a live slice that is only read, and one of structs that have the
     // same layout on both sides.
     unsafe { raw::ironwire_parse_fields(block.as_ptr(), block.len(), out.as_mut_ptr(), out.len()) }
@@ -213,6 +271,7 @@ pub enum Framing {
 /// refuse.
 #[inline]
 pub fn framing(block: &[u8], field_count: usize) -> Framing {
+    crate::checked();
     // SAFETY: a live slice that is only read.
     let answer = unsafe { raw::ironwire_framing(block.as_ptr(), block.len(), field_count) };
     match answer.status {
@@ -240,6 +299,7 @@ pub enum ChunkSize {
 /// Reads a chunk's size line at the start of `buf`.
 #[inline]
 pub fn chunk_size(buf: &[u8]) -> ChunkSize {
+    crate::checked();
     // SAFETY: a live slice that is only read.
     let answer = unsafe { raw::ironwire_chunk_size(buf.as_ptr(), buf.len()) };
     match answer.status {
@@ -258,6 +318,7 @@ pub fn persistent(version: Version, block: &[u8], field_count: usize) -> bool {
         Version::Http10 => 10,
         Version::Http11 => 11,
     };
+    crate::checked();
     // SAFETY: a live slice that is only read.
     unsafe { raw::ironwire_persistent(version, block.as_ptr(), block.len(), field_count) }
 }
