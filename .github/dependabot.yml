@@ -1,0 +1,34 @@
+# Each week, one pull request for each group. A known weakness is one of its own at once, if the
+# repository has "Dependabot security updates" turned on.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /framework
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      crates:
+        patterns: ["*"]
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directories: [/framework/starter, /deploy]
+    schedule:
+      interval: weekly
+    groups:
+      images:
+        patterns: ["*"]
+  - package-ecosystem: docker-compose
+    directories: [/framework/starter, /deploy]
+    schedule:
+      interval: weekly
+    groups:
+      images:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

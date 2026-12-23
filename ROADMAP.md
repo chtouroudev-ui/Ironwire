@@ -572,7 +572,9 @@ is around it.
    happens then), automatic updates of dependencies, and `cargo audit` in
    CI. An outside review of sign-in, the most exposed part, is for the
    owner to arrange; the reviews so far were by Claude.
-   - Gate: CI fails on a dependency with a known advisory.
+   - Gate: CI fails on a dependency with a known advisory. Done, with
+     `cargo deny` in `framework.yml`: seen to fail without each of its two
+     exceptions, and with one that is not needed. Left: the outside review.
 5. **Real applications.** One or two applications that run for weeks,
    watched for memory growth, restarts and slow answers, to find what the
    tests do not.

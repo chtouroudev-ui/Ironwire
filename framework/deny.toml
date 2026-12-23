@@ -1,0 +1,26 @@
+# What `cargo deny check advisories sources` lets through (.github/workflows/framework.yml, each
+# day). An exception needs a reason why the weakness cannot reach an application, and the day on
+# which somebody looked. One that is no longer needed is an error.
+
+[graph]
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+unused-ignored-advisory = "deny"
+ignore = [
+  # Of `openidconnect` 4.1.0, which needs this version. The time that an operation with a *private*
+  # RSA key takes says something about the key. `ironwire-security` has none: it only checks the
+  # signatures of others, with their public keys, and asks a provider with a secret or with nothing.
+  { id = "RUSTSEC-2023-0071", reason = "2026-12-23: no private RSA key is ever used, only public ones" },
+  # Of `async-nats` 0.53.0, through `nkeys`. Wrong results on processors with AVX-512 for a point
+  # that an attacker chose. The client only signs with its own key (`NATS_CREDENTIALS_FILE`), which
+  # multiplies the fixed base point, and checks no signature.
+  { id = "RUSTSEC-2026-0620", reason = "2026-12-23: the NATS client signs and never verifies, so no foreign point" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

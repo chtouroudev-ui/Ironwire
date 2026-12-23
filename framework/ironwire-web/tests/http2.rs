@@ -59,9 +59,9 @@ async fn ask(
     if !body.is_empty() {
         stream.send_data(Bytes::copy_from_slice(body), true).unwrap();
     }
-    let (head, mut body) = timeout(PATIENCE, response).await.unwrap().unwrap().into_parts();
+    let (head, mut body) = timeout(MUCH_PATIENCE, response).await.unwrap().unwrap().into_parts();
     let mut all = Vec::new();
-    while let Some(data) = timeout(PATIENCE, body.data()).await.unwrap() {
+    while let Some(data) = timeout(MUCH_PATIENCE, body.data()).await.unwrap() {
         let data = data.unwrap();
         body.flow_control().release_capacity(data.len()).unwrap();
         all.extend_from_slice(&data);

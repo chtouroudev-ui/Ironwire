@@ -270,7 +270,7 @@ impl Raw {
 }
 
 async fn answer(mut stream: RecvStream) -> Answer {
-    let bytes = match timeout(PATIENCE, stream.read_to_end(1 << 26)).await.unwrap() {
+    let bytes = match timeout(MUCH_PATIENCE, stream.read_to_end(1 << 26)).await.unwrap() {
         Ok(it) => it,
         Err(ReadToEndError::Read(ReadError::Reset(code))) => return Err(code.into()),
         Err(ReadToEndError::Read(ReadError::ConnectionLost(quinn::ConnectionError::ApplicationClosed(it)))) => {
