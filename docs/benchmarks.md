@@ -771,6 +771,36 @@ are in [`benchmarks/2026-12-23-tls/`](benchmarks/2026-12-23-tls/).
 - Each handshake is a whole one: the client does not resume sessions, which browsers do.
 - No proxy was measured, so this does not say whether Caddy costs more or less.
 
+## 2026-12-23, HTTP/2 in `ironwire-web`
+
+What the feature `http2` costs next to HTTP/1.1, both over TLS 1.3, with the example `demo`
+(`h2` 0.4.21). `scripts/bench-http2.sh`; an i5-12400F with 12 threads for client and server
+together. Averages of 3 rounds; all of them are in
+[`benchmarks/2026-12-23-http2/`](benchmarks/2026-12-23-http2/).
+
+| | HTTP/1.1 | HTTP/2 |
+|---|---|---|
+| a request, 64 connections with one at a time: processor time of the server | 12.5 µs | 19.2 µs |
+| the same, requests per second | 285,000 | 191,000 |
+| 4 connections with 16 at a time | | 19.4 µs, 191,000 per second |
+| 64 connections with 16 at a time | | 18.3 µs, 293,000 per second |
+| 100 KB there and back, 16 at a time: 16 connections | 138 µs | 230 µs |
+| the same over one connection | | 215 µs |
+| a new connection with one request | 355 µs | 388 µs |
+| memory of a connection that waits | 25 KiB | 37 KiB |
+| memory of a connection with 99 bodies of 1 KB that do not end | | 538 KiB |
+
+- **HTTP/2 costs the server about half as much again for each request**, for short ones and for
+  long ones. It is not there for speed on the server: a browser gets by with one connection,
+  and so with one handshake.
+- One connection is the work of one task, so a long body over a single one is slower than over
+  several: 5,400 per second against 14,800.
+- The machine runs other services, and was much less busy in the first round than in the others:
+  requests per second differ by up to a factor of 2.4 between rounds, and processor time by up to
+  30%. Do not compare with the table above, which was measured with half of the processor.
+- Client and server share the machine. No network lies between them, where HTTP/2 can win or lose
+  the most.
+
 ## The same CRUD service in Ironwire, Go, Node, Spring and Python
 
 One small service over PostgreSQL ([`bench/crud/SPEC.md`](../bench/crud/SPEC.md):

@@ -9,9 +9,12 @@ license = "Apache-2.0"
 [features]
 # HTTPS without a proxy: `Server::with_tls`.
 tls = ["dep:tokio-rustls"]
+# HTTP/2 over HTTPS, for clients that ask for it.
+http2 = ["tls", "dep:h2"]
 
 [dependencies]
 bytes = "1"
+h2 = { version = "0.4.21", optional = true }
 http = "1"
 http-body = "1"
 httpdate = "1"
@@ -30,6 +33,10 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 [[test]]
 name = "tls"
 required-features = ["tls"]
+
+[[test]]
+name = "http2"
+required-features = ["http2"]
 
 [[example]]
 name = "load_tls"

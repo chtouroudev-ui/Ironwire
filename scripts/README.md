@@ -39,6 +39,12 @@
   time and memory.
 - `bench-tls.sh [ROUNDS]`: what HTTPS costs in that demo next to HTTP: processor time,
   requests per second, and memory of connections that wait.
+- `bench-http2.sh [ROUNDS] [FOLDER]`: what HTTP/2 costs in that demo next to HTTP/1.1, both over
+  HTTPS. Writes to `bench/results/bench-http2/`.
+- `h2spec-web.sh [FOLDER]`: runs h2spec, the conformance tests for HTTP/2, against that demo, from a
+  container image. Needs docker.
+- `browser-web.sh [FOLDER]`: asks that demo over HTTP/2 from Chromium, Firefox and WebKit, in the
+  image of Playwright. Needs docker.
 - `bench-data.py BEFORE AFTER OUT`: compares two builds of
   `framework/examples/bench-crud` in turn, with the requests and the database
   of `bench/crud/run.py`.
