@@ -29,7 +29,7 @@ jobs:
       # The SHA-256 of build/rattle, equal to our bootstrap's at 3237c14.
       RATTLE_COMPILER_SHA256: f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Rattle, prebuilt and checked
         run: |
