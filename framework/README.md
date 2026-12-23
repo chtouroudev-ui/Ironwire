@@ -3,35 +3,61 @@
 Rust code that uses Ironwire's proven crates through the shared library of
 `ffi/`. **Unproven**, all of it: see `docs/trust.md`.
 
-- `ironwire-core`: safe calls to the parsers, the router, the connection
-  machine and the response writers, their tests, and a Tokio server and load
-  generator that only serve to test them (`examples/`).
-- `ironwire-web`: the web framework.
-- `ironwire-data`: PostgreSQL and SQLite for its applications.
-- `ironwire-mongo`: MongoDB for its applications.
-- `ironwire-search`: full text search, with OpenSearch or Elasticsearch.
-- `ironwire-security`: who sends a request, and what they may do.
-- `ironwire-ldap`: sign-in with the users of an LDAP directory.
-- `ironwire-client`: HTTP calls to other services.
-- `ironwire-messaging`: events between services, with NATS JetStream and
-  PostgreSQL.
-- `ironwire-telemetry`: traces and metrics, with OpenTelemetry.
-- `ironwire-manage`: health, information and metrics, on an address of their own.
-- `ironwire-openapi`: OpenAPI documents, from the routes and their types.
-- `ironwire-html`: pages from templates, and what a form needs.
-- `ironwire-graphql`: GraphQL with limits on what a query can cost.
-- `ironwire-jobs`: work at certain times, on one instance at a time.
-- `ironwire-batch`: long work in small parts, which goes on where it stopped.
-- `ironwire-config`: settings from files, with profiles.
-- `ironwire-cache`: values in memory, each loaded once.
-- `ironwire-redis`: Redis, and a cache that all instances share.
-- `ironwire-mail`: e-mail over SMTP.
-- `ironwire-test`: a client for the tests of an application, without a network.
-- `starter`: what `scripts/new-app.sh` makes a new application of. **To begin,
-  follow [docs/getting-started.md](../docs/getting-started.md).**
-- `examples/crud`: a sample application. `examples/shop`: two
-  services that talk to each other. `examples/bench-crud`:
-  the service of `bench/crud/SPEC.md`, to compare with other stacks.
+It is an integration demo of the third research question: can a backend that is
+pleasant to write be built on the proven parts? The core decides where a request
+ends, which route it goes to, whether the connection stays open and what may be
+in the head of a response. Everything else here is ordinary Rust, on Tokio, with
+the crates that it depends on. None of it has had an outside review, and it has
+no release of its own yet. What has to be kept by hand between the two is in
+[ffi/README.md](../ffi/README.md#rules-kept-by-hand).
+
+**To begin, follow [docs/getting-started.md](../docs/getting-started.md).** In
+short, from the repository root, once the core is built (`scripts/build-core.sh`):
+
+    scripts/new-app.sh ../notes && cd ../notes
+    docker compose up --wait db && set -a && . ./.env && set +a
+    cargo test && cargo run
+
+## Modules
+
+| Crate | What it is for |
+|---|---|
+| `ironwire-core` | safe Rust calls to the proven crates |
+| `ironwire-web` | server, routes, typed arguments, validation, middleware, errors, health checks; limits on memory, slow clients and connections of one address; safe headers for browsers; HTTPS, if you ask for it |
+| `ironwire-data` | PostgreSQL with SeaORM and SQLx: pool, repositories, transactions, migrations; the same with SQLite, in one file, for one instance |
+| `ironwire-mongo` | MongoDB with the official driver: repositories, filters in which a value is only a value, transactions |
+| `ironwire-search` | full text search with OpenSearch or Elasticsearch: what somebody typed is only words, and a result is whole or an error |
+| `ironwire-security` | access tokens (JWT, or checked by their issuer), roles and scopes, sign-in and sign-out with OpenID Connect at one or several providers, tested with Keycloak, where a sign-in keeps nothing until it is finished and one client cannot hold it up for the others, access tokens of users that renew themselves, once for all requests that need them, sessions in memory, in PostgreSQL or in Redis, CORS; **no outside security review** |
+| `ironwire-ldap` | sign-in with the users and groups of an LDAP directory; **no outside security review** |
+| `ironwire-client` | HTTP calls to other services: time limits, retries, a circuit breaker |
+| `ironwire-messaging` | events between services with NATS JetStream, RabbitMQ or Kafka: none lost, none applied twice, and one that is too long does not hold up the others |
+| `ironwire-mail` | e-mail over SMTP, encrypted; text of a client makes no other header or recipient |
+| `ironwire-websocket` | WebSocket, with limits of size and time; pages of other sites are refused |
+| `ironwire-telemetry` | traces across services and metrics, with OpenTelemetry |
+| `ironwire-openapi` | an OpenAPI document and a page to read it, made from the routes and types |
+| `ironwire-html` | pages from templates that are checked when they are compiled, where text of a client stays text; forms |
+| `ironwire-graphql` | GraphQL, with limits on what a query can cost |
+| `ironwire-jobs` | jobs at certain times, each on one of several instances, with PostgreSQL |
+| `ironwire-batch` | long work in small parts, such as an import: each part counts once, and after a crash it goes on where it stopped |
+| `ironwire-config` | settings from files, with profiles, below the environment |
+| `ironwire-manage` | health in detail, information and metrics, on an address of their own |
+| `ironwire-cache` | values in memory, with limits, each loaded once however many ask |
+| `ironwire-redis` | Redis: a connection that comes back by itself, and a cache that all instances share |
+| `ironwire-test` | a client that tests an application without a network |
+
+What there is for each starter of Spring Boot, and what is planned:
+[the table in the roadmap](../ROADMAP.md#modules-of-spring-boot). How each
+module was tested, and what it relies on: [docs/trust.md](../docs/trust.md).
+
+Beside the modules:
+
+- `starter`: what `scripts/new-app.sh` makes a new application of.
+- `examples/crud`: a sample application, see [below](#the-sample-application).
+  `examples/shop`: two services that call each other and share events, see
+  [Two services](#two-services). `examples/bench-crud`: the service of
+  `bench/crud/SPEC.md`, to compare with other stacks.
+- `ironwire-core/examples`: a Tokio server and a load generator that only serve
+  to test `ironwire-core`.
 
 ## An application
 
@@ -1274,6 +1300,29 @@ each in its own terminal:
 
 Its tests kill both services and NATS, over and over, while clients order, and
 then compare the two databases.
+
+## The sample application
+
+`examples/crud` needs Docker for its PostgreSQL and, once, Bazel and Rattle for
+the core. From the repository root:
+
+    scripts/build-core.sh         # the proven core as a shared library
+    scripts/postgres.sh start     # a container on 127.0.0.1
+    cd framework
+    (. ./.postgres.env && DATABASE_URL=$TEST_DATABASE_URL cargo run --release -p crud)
+    curl http://127.0.0.1:8080/items      # in another terminal
+
+## Speed
+
+On 12 threads shared with the load generator, with every answer checked:
+about 500,000 small requests per second without a database, which is **about
+half of what the experimental Rattle server does (920,000), for nearly twice the
+processor time** (11.0 against 6.8 us per request). The sample application
+answers about 25,000 requests per second, about half of them writes, but only
+761 when PostgreSQL waits for this machine's slow disk at each commit. The same
+small service in Go, Node, Spring Boot and Python is compared in
+[docs/benchmarks.md](../docs/benchmarks.md#the-same-crud-service-in-ironwire-go-node-spring-and-python),
+with the method and every caveat.
 
 ## Build
 
