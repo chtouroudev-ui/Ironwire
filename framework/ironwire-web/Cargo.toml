@@ -6,6 +6,10 @@ publish = false
 description = "A web framework in Rust on Ironwire's proven HTTP core"
 license = "Apache-2.0"
 
+[features]
+# HTTPS without a proxy: `Server::with_tls`.
+tls = ["dep:tokio-rustls"]
+
 [dependencies]
 bytes = "1"
 http = "1"
@@ -17,14 +21,24 @@ serde = "1"
 serde_json = "1"
 serde_path_to_error = "0.1"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "signal", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"], optional = true }
 tower-layer = "0.3"
 tower-service = "0.3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
+[[test]]
+name = "tls"
+required-features = ["tls"]
+
+[[example]]
+name = "load_tls"
+required-features = ["tls"]
+
 [dev-dependencies]
 httparse = "1"
 ironwire-test = { path = "../ironwire-test" }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["rt-multi-thread", "test-util"] }
 tower-http = { version = "0.7", features = ["cors", "compression-gzip", "decompression-gzip"] }

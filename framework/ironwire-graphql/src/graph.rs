@@ -1,6 +1,6 @@
 //! The schema, with its limits.
 
-use crate::limits::{is_shallow, size};
+use crate::limits::{has_too_many, is_shallow, size};
 use crate::request::{Answer, GraphRequest};
 use async_graphql::parser::parse_query;
 use async_graphql::{
@@ -133,6 +133,9 @@ impl<Q: ObjectType + 'static, M: ObjectType + 'static> Graph<Q, M> {
         }
         // It says itself what is wrong with a query that it cannot read.
         let Ok(document) = parse_query(&request.query) else { return Ok(request) };
+        if has_too_many(&document) {
+            return Err(refused("The query has too many operations or fragments.").into());
+        }
         let Some(size) = size(&document) else { return Err(refused("A fragment is in itself.").into()) };
         // Some fields may cost nothing, but not for the server that has to look at them.
         if size.fields > self.cost.saturating_mul(10) {

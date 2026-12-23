@@ -1,0 +1,1225 @@
+{
+ "baseline": {
+  "tests": [],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true
+ },
+ "RL1": {
+  "tests": [
+   "//crates/request_line:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 3",
+  "what": "method: `~` no longer a token character"
+ },
+ "RL2": {
+  "tests": [
+   "//crates/request_line:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true",
+   "looser: status 501, httparse Token:  ETG/health HTTP/1.0\\r\\n\\r\\n",
+   "looser: status 501, httparse Token:  ETG/health HTTP/1.1\\r\\nHost: a\\r\\n\\r\\nGET /user/7 HTTP/1.1\\r\\nHoSt: a\\r\\nConnection: close",
+   "looser: status 501, httparse Token:  ETG/health HTTP/1.1\\r\\nHost: example.com\\r\\nUser-Agent: fuzz/1\\r\\nAccept: */*\\r\\n\\r\\n"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": true,
+  "origin": "PR 3",
+  "what": "method: empty method accepted"
+ },
+ "RL3": {
+  "tests": [
+   "//crates/request_line:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true",
+   "looser: status 404, httparse Token: GET /sea\\x7frch?q=caf%C3%A9 HTTP/1.1\\r\\nHost: a\\r\\n\\r\\n",
+   "looser: status 404, httparse Token: GET \\x7f/ HTTP/1.1\\r\\nHost: a\\r\\n\\r\\n",
+   "looser: status 404, httparse Token: POST /ech\\x7f HTTP/1.1\\r\\nHost: a\\r\\nContent-Length: 3\\r\\n\\r\\nabcGET / HTTP/1.1\\r\\nHost: a\\r\\n\\r\\n",
+   "looser: status 404, httparse Token: POST /ech\\x7f HTTP/1.1\\r\\nHost: a\\r\\nContent-Type: text/pgain\\r\\nContent-Lehellonlth: 5\\r\\n\\r\\nhello"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": true,
+  "origin": "PR 4",
+  "what": "target: DEL accepted"
+ },
+ "RL4": {
+  "tests": [
+   "//crates/request:tests",
+   "//crates/request_line:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  MAY    RFC 9112 C.2.2   HTTP/1.0 with keep-alive stays open: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2     HTTP/1.0 without Host is served: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.3     HTTP/1.0 closes by default: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true",
+   "looser: status 200, httparse Version: GET /health HTTP/1.2\\r\\n\\r\\n",
+   "looser: status 200, httparse Version: GET /health HTTP/1.2\\r\\n\\r\\n",
+   "looser: status 404, httparse Version: GET /healTh HTTP/1.2\\r\\n\\r\\n"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": true,
+  "caught_by_fuzz": true,
+  "origin": "PR 5",
+  "what": "version: HTTP/1.2 instead of HTTP/1.0"
+ },
+ "RL5": {
+  "tests": [
+   "//crates/request_line:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 6",
+  "what": "line limit: > instead of >="
+ },
+ "RL6": {
+  "tests": [
+   "//crates/request:tests",
+   "//crates/request_line:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  MAY    RFC 9112 7.1.2   trailer fields are accepted: statuses [400], wanted [200]",
+   "NOT MET  MAY    RFC 9112 C.2.2   HTTP/1.0 with keep-alive stays open: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9110 15.5.6  a method this path has not gets 405: statuses [400], wanted [405]",
+   "NOT MET  MUST   RFC 9110 9.3.2   HEAD gets the fields of GET and no body: a head without its end",
+   "NOT MET  MUST   RFC 9112 3       a simple GET: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2     HTTP/1.0 without Host is served: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2.1   a target with a query: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2.2   an absolute-form target is accepted: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2.2   an absolute-form target without a path means /: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 6.2     a body read by Content-Length: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 6.3     a POST without a length has no body: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1     a chunked body: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1     chunk sizes in upper-case hex: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1.1   unknown chunk extensions are ignored: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.3     HTTP/1.0 closes by default: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.3     HTTP/1.1 stays open by default: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.3.2   pipelined requests are answered in order: statuses [400], wanted [200, 404, 200]",
+   "NOT MET  MUST   RFC 9112 9.6     Connection: close closes after the answer: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.6     nothing is answered after a close is asked: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 9.1     an unknown method gets 501: statuses [400], wanted [501]",
+   "NOT MET  SHOULD RFC 9112 2.2     an empty line before the request line is ignored: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9112 2.2     an empty line between pipelined requests is ignored: statuses [400], wanted [200, 200]"
+  ],
+  "fuzz_status": 1,
+  "fuzz": [
+   "failures: 50; server alive at the end: false"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": true,
+  "caught_by_fuzz": true,
+  "origin": "PR 6 (adapted)",
+  "what": "version read one byte too far"
+ },
+ "RL7": {
+  "tests": [
+   "//crates/request_line:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2.1   a target with a query: statuses [404], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": true,
+  "caught_by_fuzz": false,
+  "origin": "PR 9",
+  "what": "path split on # instead of ?"
+ },
+ "HD1": {
+  "tests": [
+   "//crates/headers:tests",
+   "//crates/request:tests",
+   "//crates/response:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true",
+   "looser: status 200, httparse HeaderValue: POST /echo HTTP/1.1\\r\\nHost: \\x7fa\\r\\nContent-Length: 3\\r\\n\\r\\nabcGET / HTTP/1.1\\r\\nHost: a\\r\\n\\r\\n",
+   "looser: status 501, httparse HeaderValue: GE%T / HTTP/1.1\\r\\nHost: a\\x7f\\r\\n\\r\\n"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": true,
+  "origin": "PR 13",
+  "what": "value: DEL accepted (byte by byte)"
+ },
+ "HD2": {
+  "tests": [
+   "//crates/body:tests",
+   "//crates/headers:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 13",
+  "what": "value: trailing spaces kept"
+ },
+ "HD3": {
+  "tests": [
+   "//crates/headers:tests",
+   "//crates/request:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 14",
+  "what": "101 fields allowed"
+ },
+ "HD4": {
+  "tests": [
+   "//crates/body:tests",
+   "//crates/headers:tests",
+   "//crates/request:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  MAY    RFC 9112 7.1.2   trailer fields are accepted: statuses [400], wanted [200]",
+   "NOT MET  MAY    RFC 9112 C.2.2   HTTP/1.0 with keep-alive stays open: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9110 15.5.6  a method this path has not gets 405: statuses [400], wanted [405]",
+   "NOT MET  MUST   RFC 9110 9.3.2   HEAD gets the fields of GET and no body: statuses [400], wanted [200, 200]",
+   "NOT MET  MUST   RFC 9112 3       a simple GET: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2     HTTP/1.0 without Host is served: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2.1   a target with a query: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2.2   an absolute-form target is accepted: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2.2   an absolute-form target without a path means /: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 6.2     a body read by Content-Length: body \"\\\\nhell\", wanted \"hello\"",
+   "NOT MET  MUST   RFC 9112 6.3     a POST without a length has no body: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1     a chunked body: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1     chunk sizes in upper-case hex: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1.1   unknown chunk extensions are ignored: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.3     HTTP/1.0 closes by default: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.3     HTTP/1.1 stays open by default: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.3.2   pipelined requests are answered in order: statuses [400], wanted [200, 404, 200]",
+   "NOT MET  MUST   RFC 9112 9.6     Connection: close closes after the answer: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.6     nothing is answered after a close is asked: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 9.1     an unknown method gets 501: statuses [400], wanted [501]",
+   "NOT MET  SHOULD RFC 9112 2.2     an empty line before the request line is ignored: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9112 2.2     an empty line between pipelined requests is ignored: statuses [400], wanted [200, 200]"
+  ],
+  "fuzz_status": 1,
+  "fuzz": [
+   "failures: 50; server alive at the end: false"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": true,
+  "caught_by_fuzz": true,
+  "origin": "PR 14",
+  "what": "block end one byte short"
+ },
+ "HD5": {
+  "tests": [
+   "//crates/headers:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true",
+   "looser: status 200, httparse HeaderValue: POST /echo HTTP/1.1\\r\\nHost: \\x7fa\\r\\nContent-Length: 3\\r\\n\\r\\nabcGET / HTTP/1.1\\r\\nHost: a\\r\\n\\r\\n"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": true,
+  "origin": "PR 34",
+  "what": "SIMD: compare with 126 instead of 127"
+ },
+ "HD6": {
+  "tests": [],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": false,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 34",
+  "what": "SIMD: step 15 bytes instead of 16"
+ },
+ "RQ1": {
+  "tests": [
+   "//crates/request:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  MAY    RFC 9112 7.1.2   trailer fields are accepted: statuses [400], wanted [200]",
+   "NOT MET  MAY    RFC 9112 C.2.2   HTTP/1.0 with keep-alive stays open: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9110 15.5.6  a method this path has not gets 405: statuses [400], wanted [405]",
+   "NOT MET  MUST   RFC 9110 9.3.2   HEAD gets the fields of GET and no body: a head without its end",
+   "NOT MET  MUST   RFC 9112 3       a simple GET: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2     HTTP/1.0 without Host is served: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2.1   a target with a query: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2.2   an absolute-form target is accepted: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2.2   an absolute-form target without a path means /: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 6.2     a body read by Content-Length: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 6.3     a POST without a length has no body: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1     a chunked body: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1     chunk sizes in upper-case hex: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1.1   unknown chunk extensions are ignored: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.3     HTTP/1.0 closes by default: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.3     HTTP/1.1 stays open by default: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.3.2   pipelined requests are answered in order: statuses [400], wanted [200, 404, 200]",
+   "NOT MET  MUST   RFC 9112 9.6     Connection: close closes after the answer: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.6     nothing is answered after a close is asked: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 9.1     an unknown method gets 501: statuses [400], wanted [501]",
+   "NOT MET  SHOULD RFC 9112 2.2     an empty line before the request line is ignored: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9112 2.2     an empty line between pipelined requests is ignored: statuses [400], wanted [200, 200]"
+  ],
+  "fuzz_status": 1,
+  "fuzz": [
+   "failures: 50; server alive at the end: false"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": true,
+  "caught_by_fuzz": true,
+  "origin": "PR 16",
+  "what": "header block starts one byte early"
+ },
+ "RQ2": {
+  "tests": [
+   "//crates/request:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 6.1     Transfer-Encoding in HTTP/1.0: refused, then closed: statuses [200], wanted [400]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": true,
+  "caught_by_fuzz": false,
+  "origin": "PR 23",
+  "what": "Transfer-Encoding accepted in HTTP/1.0"
+ },
+ "BD1": {
+  "tests": [
+   "//crates/body:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 19",
+  "what": "Content-Length bound / 9 instead of / 10"
+ },
+ "BD2": {
+  "tests": [
+   "//crates/body:tests",
+   "//crates/request:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 6.3     two different Content-Length get 400, then closed: statuses [200], wanted [400]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": true,
+  "caught_by_fuzz": false,
+  "origin": "PR 20",
+  "what": "second Content-Length ignored"
+ },
+ "BD3": {
+  "tests": [
+   "//crates/body:tests",
+   "//crates/request:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  MAY    RFC 9112 7.1.2   trailer fields are accepted: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1     a chunked body: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1     chunk sizes in upper-case hex: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1.1   unknown chunk extensions are ignored: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": true,
+  "caught_by_fuzz": false,
+  "origin": "PR 22",
+  "what": "one byte too few skipped after a chunk"
+ },
+ "BD4": {
+  "tests": [
+   "//crates/body:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 22",
+  "what": "chunk size bound looser (overflow)"
+ },
+ "BD5": {
+  "tests": [
+   "//crates/body:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1.1   a bare LF in a chunk extension is refused: statuses [200], wanted [400]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": true,
+  "caught_by_fuzz": false,
+  "origin": "PR 63",
+  "what": "LF allowed in a chunk extension"
+ },
+ "BD6": {
+  "tests": [],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  MAY    RFC 9112 7.1.1   a chunk-size line over 4 KiB is refused: statuses [200], wanted [400]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": false,
+  "caught_by_conform": true,
+  "caught_by_fuzz": false,
+  "origin": "PR 63",
+  "what": "4096-byte chunk line limit dropped"
+ },
+ "RT1": {
+  "tests": [
+   "//crates/router:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 26",
+  "what": "empty parameter segment matches"
+ },
+ "RT2": {
+  "tests": [],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": false,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 26",
+  "what": "the path's / not checked"
+ },
+ "RT3": {
+  "tests": [
+   "//crates/ironwire:tests",
+   "//crates/router:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.3.2   pipelined requests are answered in order: statuses [400, 404, 400], wanted [200, 404, 200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": true,
+  "caught_by_fuzz": false,
+  "origin": "PR 26",
+  "what": "parameter one byte too long"
+ },
+ "RT4": {
+  "tests": [
+   "//crates/router:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9110 15.5.6  a method this path has not gets 405: statuses [404], wanted [405]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": true,
+  "caught_by_fuzz": false,
+  "origin": "PR 27",
+  "what": "405 flag dropped"
+ },
+ "RT5": {
+  "tests": [
+   "//crates/router:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.3.2   pipelined requests are answered in order: statuses [400, 404, 400], wanted [200, 404, 200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": true,
+  "caught_by_fuzz": false,
+  "origin": "PR 27",
+  "what": "pattern returned one byte off"
+ },
+ "RT6": {
+  "tests": [
+   "//crates/router:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 28",
+  "what": "NUL accepted in a parameter"
+ },
+ "RT7": {
+  "tests": [
+   "//crates/ironwire:tests",
+   "//crates/router:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 28",
+  "what": "%XX read with width 2"
+ },
+ "RT8": {
+  "tests": [
+   "//crates/ironwire:tests",
+   "//crates/router:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2.1   a target with a query: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": true,
+  "caught_by_fuzz": false,
+  "origin": "PR 29",
+  "what": "query value one byte too long"
+ },
+ "RT9": {
+  "tests": [
+   "//crates/router:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  MAY    RFC 9112 7.1.2   trailer fields are accepted: statuses [404], wanted [200]",
+   "NOT MET  MAY    RFC 9112 C.2.2   HTTP/1.0 with keep-alive stays open: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9110 15.5.6  a method this path has not gets 405: statuses [404], wanted [405]",
+   "NOT MET  MUST   RFC 9110 9.3.2   HEAD gets the fields of GET and no body: statuses [404, 404], wanted [200, 200]",
+   "NOT MET  MUST   RFC 9112 3       a simple GET: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2     HTTP/1.0 without Host is served: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2.1   a target with a query: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2.2   an absolute-form target is accepted: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 6.2     a body read by Content-Length: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 6.3     a POST without a length has no body: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1     a chunked body: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1     chunk sizes in upper-case hex: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1.1   unknown chunk extensions are ignored: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.3     HTTP/1.0 closes by default: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.3     HTTP/1.1 stays open by default: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.3.2   pipelined requests are answered in order: statuses [404, 404, 404], wanted [200, 404, 200]",
+   "NOT MET  MUST   RFC 9112 9.6     Connection: close closes after the answer: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.6     nothing is answered after a close is asked: statuses [404], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9112 2.2     an empty line before the request line is ignored: statuses [404], wanted [200]",
+   "NOT MET  SHOULD RFC 9112 2.2     an empty line between pipelined requests is ignored: statuses [404, 404], wanted [200, 200]"
+  ],
+  "fuzz_status": 1,
+  "fuzz": [
+   "failures: 49630; server alive at the end: false"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": true,
+  "caught_by_fuzz": true,
+  "origin": "PR 37",
+  "what": "index stepped by 3 slots instead of 4"
+ },
+ "RT10": {
+  "tests": [
+   "//crates/router:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  MAY    RFC 9112 7.1.2   trailer fields are accepted: statuses [404], wanted [200]",
+   "NOT MET  MAY    RFC 9112 C.2.2   HTTP/1.0 with keep-alive stays open: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9110 15.5.6  a method this path has not gets 405: statuses [404], wanted [405]",
+   "NOT MET  MUST   RFC 9110 9.3.2   HEAD gets the fields of GET and no body: statuses [404, 404], wanted [200, 200]",
+   "NOT MET  MUST   RFC 9112 3       a simple GET: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2     HTTP/1.0 without Host is served: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2.1   a target with a query: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2.2   an absolute-form target is accepted: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2.2   an absolute-form target without a path means /: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 6.2     a body read by Content-Length: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 6.3     a POST without a length has no body: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1     a chunked body: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1     chunk sizes in upper-case hex: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1.1   unknown chunk extensions are ignored: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.3     HTTP/1.0 closes by default: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.3     HTTP/1.1 stays open by default: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.3.2   pipelined requests are answered in order: statuses [404, 404, 404], wanted [200, 404, 200]",
+   "NOT MET  MUST   RFC 9112 9.6     Connection: close closes after the answer: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.6     nothing is answered after a close is asked: statuses [404], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9112 2.2     an empty line before the request line is ignored: statuses [404], wanted [200]",
+   "NOT MET  SHOULD RFC 9112 2.2     an empty line between pipelined requests is ignored: statuses [404, 404], wanted [200, 200]"
+  ],
+  "fuzz_status": 1,
+  "fuzz": [
+   "failures: 50; server alive at the end: false"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": true,
+  "caught_by_fuzz": true,
+  "origin": "PR 37",
+  "what": "index filter inverted"
+ },
+ "RT11": {
+  "tests": [
+   "//crates/router:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 76",
+  "what": "path segment may go on after the pattern's"
+ },
+ "RT12": {
+  "tests": [
+   "//crates/router:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  MAY    RFC 9112 7.1.2   trailer fields are accepted: statuses [404], wanted [200]",
+   "NOT MET  MAY    RFC 9112 C.2.2   HTTP/1.0 with keep-alive stays open: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9110 15.5.6  a method this path has not gets 405: statuses [404], wanted [405]",
+   "NOT MET  MUST   RFC 9110 9.3.2   HEAD gets the fields of GET and no body: statuses [404, 404], wanted [200, 200]",
+   "NOT MET  MUST   RFC 9112 3       a simple GET: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2     HTTP/1.0 without Host is served: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2.1   a target with a query: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2.2   an absolute-form target is accepted: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2.2   an absolute-form target without a path means /: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 6.2     a body read by Content-Length: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 6.3     a POST without a length has no body: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1     a chunked body: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1     chunk sizes in upper-case hex: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 7.1.1   unknown chunk extensions are ignored: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.3     HTTP/1.0 closes by default: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.3     HTTP/1.1 stays open by default: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.3.2   pipelined requests are answered in order: statuses [404, 404, 404], wanted [200, 404, 200]",
+   "NOT MET  MUST   RFC 9112 9.6     Connection: close closes after the answer: statuses [404], wanted [200]",
+   "NOT MET  MUST   RFC 9112 9.6     nothing is answered after a close is asked: statuses [404], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9112 2.2     an empty line before the request line is ignored: statuses [404], wanted [200]",
+   "NOT MET  SHOULD RFC 9112 2.2     an empty line between pipelined requests is ignored: statuses [404, 404], wanted [200, 200]"
+  ],
+  "fuzz_status": 1,
+  "fuzz": [
+   "failures: 50; server alive at the end: false"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": true,
+  "caught_by_fuzz": true,
+  "origin": "PR 76",
+  "what": "offset one byte short after a literal segment"
+ },
+ "RS1": {
+  "tests": [
+   "//crates/ironwire:tests",
+   "//crates/response:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 15.6.6  HTTP/2.0 in a request line gets 505: a head without its end",
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: a head without its end",
+   "NOT MET  MAY    RFC 9112 2.2     a bare LF as line end is refused (or read as CRLF): a head without its end",
+   "NOT MET  MAY    RFC 9112 2.2     only one empty line before a request is ignored: a head without its end",
+   "NOT MET  MAY    RFC 9112 7.1.1   a chunk-size line over 4 KiB is refused: a head without its end",
+   "NOT MET  MAY    RFC 9112 7.1.2   trailer fields are accepted: a head without its end",
+   "NOT MET  MAY    RFC 9112 C.2.2   HTTP/1.0 with keep-alive stays open: a head without its end",
+   "NOT MET  MUST   RFC 9110 15.5.6  a method this path has not gets 405: a head without its end",
+   "NOT MET  MUST   RFC 9110 9.3.2   HEAD gets the fields of GET and no body: a head without its end",
+   "NOT MET  MUST   RFC 9112 2.2     a bare CR in the request line is refused: a head without its end",
+   "NOT MET  MUST   RFC 9112 3       a request line over the limit gets 414: a head without its end",
+   "NOT MET  MUST   RFC 9112 3       a simple GET: a head without its end",
+   "NOT MET  MUST   RFC 9112 3.2     HTTP/1.0 without Host is served: a head without its end",
+   "NOT MET  MUST   RFC 9112 3.2     HTTP/1.1 without Host gets 400: a head without its end",
+   "NOT MET  MUST   RFC 9112 3.2     two Host fields get 400: a head without its end",
+   "NOT MET  MUST   RFC 9112 3.2.1   a target with a query: a head without its end",
+   "NOT MET  MUST   RFC 9112 3.2.2   an absolute-form target is accepted: a head without its end",
+   "NOT MET  MUST   RFC 9112 3.2.2   an absolute-form target without a path means /: a head without its end",
+   "NOT MET  MUST   RFC 9112 5.1     a space before the colon gets 400: a head without its end",
+   "NOT MET  MUST   RFC 9112 5.2     obsolete line folding gets 400 (or is read as SP): a head without its end",
+   "NOT MET  MUST   RFC 9112 6.1     Content-Length and Transfer-Encoding: refused, then closed: a head without its end",
+   "NOT MET  MUST   RFC 9112 6.1     Transfer-Encoding in HTTP/1.0: refused, then closed: a head without its end",
+   "NOT MET  MUST   RFC 9112 6.2     a body read by Content-Length: a head without its end",
+   "NOT MET  MUST   RFC 9112 6.3     a coding other than chunked last gets 400, then closed: a head without its end",
+   "NOT MET  MUST   RFC 9112 6.3     an invalid Content-Length gets 400, then closed: a head without its end",
+   "NOT MET  MUST   RFC 9112 6.3     two different Content-Length get 400, then closed: a head without its end",
+   "NOT MET  MUST   RFC 9112 7.1     a chunked body: a head without its end",
+   "NOT MET  MUST   RFC 9112 7.1     an invalid chunk size gets 400: a head without its end",
+   "NOT MET  MUST   RFC 9112 7.1     chunk sizes in upper-case hex: a head without its end",
+   "NOT MET  MUST   RFC 9112 7.1.1   a bare LF in a chunk extension is refused: a head without its end",
+   "NOT MET  MUST   RFC 9112 7.1.1   unknown chunk extensions are ignored: a head without its end",
+   "NOT MET  MUST   RFC 9112 9.3     HTTP/1.0 closes by default: a head without its end",
+   "NOT MET  MUST   RFC 9112 9.3     HTTP/1.1 stays open by default: a head without its end",
+   "NOT MET  MUST   RFC 9112 9.3.2   pipelined requests are answered in order: a bad status line: {\"id\":1}",
+   "NOT MET  MUST   RFC 9112 9.6     Connection: close closes after the answer: a head without its end",
+   "NOT MET  MUST   RFC 9112 9.6     nothing is answered after a close is asked: a head without its end",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: a head without its end",
+   "NOT MET  SHOULD RFC 9110 9.1     an unknown method gets 501: a head without its end",
+   "NOT MET  SHOULD RFC 9112 2.2     an empty line before the request line is ignored: a head without its end",
+   "NOT MET  SHOULD RFC 9112 2.2     an empty line between pipelined requests is ignored: a bad status line: ok",
+   "NOT MET  SHOULD RFC 9112 3       two spaces in the request line are refused: a head without its end"
+  ],
+  "fuzz_status": 1,
+  "fuzz": [
+   "failures: 43154; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": true,
+  "caught_by_fuzz": true,
+  "origin": "PR 40",
+  "what": "header line ends with \\r\\r"
+ },
+ "RS2": {
+  "tests": [
+   "//crates/response:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 40",
+  "what": "ends_vchar check dropped"
+ },
+ "RS3": {
+  "tests": [
+   "//crates/ironwire:tests",
+   "//crates/response:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 15.6.6  HTTP/2.0 in a request line gets 505: a bad status",
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: a bad status",
+   "NOT MET  MAY    RFC 9112 2.2     a bare LF as line end is refused (or read as CRLF): a bad status",
+   "NOT MET  MAY    RFC 9112 2.2     only one empty line before a request is ignored: a bad status",
+   "NOT MET  MAY    RFC 9112 7.1.1   a chunk-size line over 4 KiB is refused: a bad status",
+   "NOT MET  MAY    RFC 9112 7.1.2   trailer fields are accepted: a bad status",
+   "NOT MET  MAY    RFC 9112 C.2.2   HTTP/1.0 with keep-alive stays open: a bad status",
+   "NOT MET  MUST   RFC 9110 15.5.6  a method this path has not gets 405: a bad status",
+   "NOT MET  MUST   RFC 9110 9.3.2   HEAD gets the fields of GET and no body: a bad status",
+   "NOT MET  MUST   RFC 9112 2.2     a bare CR in the request line is refused: a bad status",
+   "NOT MET  MUST   RFC 9112 3       a request line over the limit gets 414: a bad status",
+   "NOT MET  MUST   RFC 9112 3       a simple GET: a bad status",
+   "NOT MET  MUST   RFC 9112 3.2     HTTP/1.0 without Host is served: a bad status",
+   "NOT MET  MUST   RFC 9112 3.2     HTTP/1.1 without Host gets 400: a bad status",
+   "NOT MET  MUST   RFC 9112 3.2     two Host fields get 400: a bad status",
+   "NOT MET  MUST   RFC 9112 3.2.1   a target with a query: a bad status",
+   "NOT MET  MUST   RFC 9112 3.2.2   an absolute-form target is accepted: a bad status",
+   "NOT MET  MUST   RFC 9112 3.2.2   an absolute-form target without a path means /: a bad status",
+   "NOT MET  MUST   RFC 9112 5.1     a space before the colon gets 400: a bad status",
+   "NOT MET  MUST   RFC 9112 5.2     obsolete line folding gets 400 (or is read as SP): a bad status",
+   "NOT MET  MUST   RFC 9112 6.1     Content-Length and Transfer-Encoding: refused, then closed: a bad status",
+   "NOT MET  MUST   RFC 9112 6.1     Transfer-Encoding in HTTP/1.0: refused, then closed: a bad status",
+   "NOT MET  MUST   RFC 9112 6.2     a body read by Content-Length: a bad status",
+   "NOT MET  MUST   RFC 9112 6.3     a POST without a length has no body: a bad status",
+   "NOT MET  MUST   RFC 9112 6.3     a coding other than chunked last gets 400, then closed: a bad status",
+   "NOT MET  MUST   RFC 9112 6.3     an invalid Content-Length gets 400, then closed: a bad status",
+   "NOT MET  MUST   RFC 9112 6.3     two different Content-Length get 400, then closed: a bad status",
+   "NOT MET  MUST   RFC 9112 7.1     a chunked body: a bad status",
+   "NOT MET  MUST   RFC 9112 7.1     an invalid chunk size gets 400: a bad status",
+   "NOT MET  MUST   RFC 9112 7.1     chunk sizes in upper-case hex: a bad status",
+   "NOT MET  MUST   RFC 9112 7.1.1   a bare LF in a chunk extension is refused: a bad status",
+   "NOT MET  MUST   RFC 9112 7.1.1   unknown chunk extensions are ignored: a bad status",
+   "NOT MET  MUST   RFC 9112 9.3     HTTP/1.0 closes by default: a bad status",
+   "NOT MET  MUST   RFC 9112 9.3     HTTP/1.1 stays open by default: a bad status",
+   "NOT MET  MUST   RFC 9112 9.3.2   pipelined requests are answered in order: a bad status",
+   "NOT MET  MUST   RFC 9112 9.6     Connection: close closes after the answer: a bad status",
+   "NOT MET  MUST   RFC 9112 9.6     nothing is answered after a close is asked: a bad status",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: a bad status",
+   "NOT MET  SHOULD RFC 9110 9.1     an unknown method gets 501: a bad status",
+   "NOT MET  SHOULD RFC 9112 2.2     an empty line before the request line is ignored: a bad status",
+   "NOT MET  SHOULD RFC 9112 2.2     an empty line between pipelined requests is ignored: a bad status",
+   "NOT MET  SHOULD RFC 9112 3       two spaces in the request line are refused: a bad status"
+  ],
+  "fuzz_status": 1,
+  "fuzz": [
+   "failures: 43205; server alive at the end: false"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": true,
+  "caught_by_fuzz": true,
+  "origin": "PR 41",
+  "what": "status code / 10 instead of / 10 % 10"
+ },
+ "RS4": {
+  "tests": [
+   "//crates/response:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 88",
+  "what": "put_decimal: a digit off by one"
+ },
+ "CN1": {
+  "tests": [
+   "//crates/connection:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  MUST   RFC 9112 3.2     HTTP/1.0 without Host is served: the connection stayed open",
+   "NOT MET  MUST   RFC 9112 9.3     HTTP/1.0 closes by default: the connection stayed open",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": true,
+  "caught_by_fuzz": false,
+  "origin": "PR 42",
+  "what": "HTTP/1.0 always kept open"
+ },
+ "CN2": {
+  "tests": [
+   "//crates/connection:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 42",
+  "what": "list loop: pos += n"
+ },
+ "LC1": {
+  "tests": [
+   "//crates/lifecycle:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 47",
+  "what": "off by one in last"
+ },
+ "JS1": {
+  "tests": [
+   "//crates/json:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 44",
+  "what": "number: -0 refused"
+ },
+ "JS2": {
+  "tests": [
+   "//crates/json:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 44",
+  "what": "number: ends right after the ."
+ },
+ "JS3": {
+  "tests": [
+   "//crates/json:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 45",
+  "what": "string: overlong E0 80..9F accepted"
+ },
+ "JS4": {
+  "tests": [],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": false,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 45",
+  "what": "string: raw 0x1F accepted"
+ },
+ "JS5": {
+  "tests": [
+   "//crates/json:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 46",
+  "what": "] closes an object"
+ },
+ "JS6": {
+  "tests": [
+   "//crates/json:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 46",
+  "what": "[ pushed as an object"
+ },
+ "JS7": {
+  "tests": [],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": false,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 46",
+  "what": "accepted with containers open"
+ },
+ "CF1": {
+  "tests": [
+   "//crates/config:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 48",
+  "what": "space accepted inside a value"
+ },
+ "CF2": {
+  "tests": [
+   "//crates/config:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 48",
+  "what": "key length >= instead of =="
+ },
+ "AL1": {
+  "tests": [
+   "//crates/accesslog:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 49",
+  "what": "upper-case hex in escapes"
+ },
+ "PT1": {
+  "tests": [
+   "//crates/paths:tests"
+  ],
+  "conform": [
+   "NOT MET  MAY    RFC 9110 8.6     a list of the same Content-Length is accepted: statuses [400], wanted [200]",
+   "NOT MET  SHOULD RFC 9110 2.5     HTTP/1.2 is answered as HTTP/1.1: statuses [400], wanted [200]"
+  ],
+  "fuzz_status": 0,
+  "fuzz": [
+   "failures: 0; server alive at the end: true"
+  ],
+  "alive": true,
+  "caught_by_tests": true,
+  "caught_by_conform": false,
+  "caught_by_fuzz": false,
+  "origin": "PR 55",
+  "what": ". allowed right after /"
+ }
+}

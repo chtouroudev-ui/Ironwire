@@ -1,5 +1,5 @@
-//! Who may ask the provider now: not too many at once, and one client does not
-//! take the places of all others.
+//! Who may ask a server behind the application now: not too many at once, and one client
+//! does not take the places of all others.
 
 use ironwire_web::PeerAddr;
 use ironwire_web::settings::optional;
@@ -17,11 +17,7 @@ pub(crate) const PATIENCE: Duration = Duration::from_secs(5);
 /// The setting of how many places one address has, 0 for no limit. Behind a
 /// proxy, where `MAX_CONNECTIONS_PER_ADDRESS` is 0, no client has an address of
 /// its own, so there is none here either.
-pub(crate) fn per_address(
-    variable: &impl Fn(&str) -> Option<String>,
-    name: &str,
-    default: usize,
-) -> io::Result<usize> {
+pub fn per_address(variable: &impl Fn(&str) -> Option<String>, name: &str, default: usize) -> io::Result<usize> {
     let is_behind_proxy = optional::<usize>(variable, "MAX_CONNECTIONS_PER_ADDRESS")? == Some(0);
     Ok(optional(variable, name)?.unwrap_or(if is_behind_proxy { 0 } else { default }))
 }
@@ -79,15 +75,16 @@ impl<K: Hash + Eq> Drop for Share<K> {
     }
 }
 
-/// The places for requests to the provider.
-pub(crate) struct Turns {
+/// The places for requests to a server behind, such as a provider or a directory.
+pub struct Turns {
     places: Arc<Semaphore>,
     shares: Arc<Shares<IpAddr>>,
     per_address: usize,
 }
 
 /// One of these places, until it is dropped.
-pub(crate) struct Turn {
+#[must_use = "the place is free again when this is dropped"]
+pub struct Turn {
     _share: Option<Share<IpAddr>>,
     _place: Option<OwnedSemaphorePermit>,
 }
@@ -98,8 +95,9 @@ impl Turns {
         Turns { places: Arc::new(Semaphore::new(places)), shares: Arc::default(), per_address }
     }
 
-    /// Waits for a place. `None` if that takes too long.
-    pub async fn wait(&self, peer: Option<PeerAddr>) -> Option<Turn> {
+    /// Waits for a place. `None` if that takes longer than `patience`. Without a `peer`,
+    /// only all places together count.
+    pub async fn wait(&self, peer: Option<PeerAddr>, patience: Duration) -> Option<Turn> {
         let wait = async {
             // First its own, so that one address has few in the queue of all.
             let share = match peer {
@@ -108,7 +106,7 @@ impl Turns {
             };
             Turn { _place: self.places.clone().acquire_owned().await.ok(), _share: share }
         };
-        tokio::time::timeout(PATIENCE, wait).await.ok()
+        tokio::time::timeout(patience, wait).await.ok()
     }
 }
 

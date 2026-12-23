@@ -2,7 +2,7 @@
 
 Ironwire set out to answer three questions (see the README). This page
 answers them with what the project measured and proved, up to `v0.6.0`
-(2026-12-21). Every number links to its raw data; every claim about a proof
+(2026-12-21); question 2 was measured again on 2026-12-23. Every number links to its raw data; every claim about a proof
 points to the file that holds it. Where the evidence is thin, this page
 says so.
 
@@ -62,38 +62,109 @@ not compare their answers input by input. The numbers say "comparable" and
 
 ## 2. Do the proofs catch bugs that tests and fuzzing miss?
 
-**They catch every deliberate bug we planted; whether tests would have, we
-did not measure.** The evidence:
+**Some, yes: 4 of the 51 planted bugs that the checker rejected got past
+the tests, the conformance cases and the fuzzer. The fuzzer on its own
+caught 13.** Measured on 2026-12-23; the raw answers and the table of every
+bug are in
+[`benchmarks/2026-12-23-mutants/`](benchmarks/2026-12-23-mutants/README.md).
 
-- **Mutation checks.** After each proven step, one or more deliberate bugs
-  were planted in the code and the checker was run again. Every one was
-  rejected, with the exact contract or invariant that broke. Among them:
-  stepping 15 bytes instead of 16 in a SIMD loop; comparing with 126 instead
-  of 127 (letting DEL into a header value); accepting `Transfer-Encoding` in
-  HTTP/1.0; skipping one byte too many after a chunk; accepting an empty
-  route parameter; returning a parameter offset one too far; dropping the
-  NUL check in percent-decoding; claiming a header was counted twice when it
-  was once. About 15 in all.
-- **Wrong tests, caught by the proven code.** Twice, a hand-written test
-  expected the wrong answer (an offset of 22 instead of 21, and 40/45
-  instead of 39/44). The proven code was right, and the test was fixed. A
-  test is only as good as the expectation written in it; a proof checks the
-  code against the spec on every input.
-- **Properties that tests cannot cover.** Some theorems are about all
-  inputs at once: no request can be framed both by `Content-Length` and by
-  chunked encoding (`crates/body/proofs/NoSmuggling.antt`, the classic
-  request-smuggling bug), and a complete or invalid head stays so whatever
-  bytes arrive after it (`specs/Stable.antt`). Tests can sample these;
-  only the proof covers every buffer.
+**The experiment.** While the crates were proven, each step planted one or
+more deliberate bugs and ran the checker again; every one was rejected,
+with the contract or invariant that broke (each PR names its own). We took
+the 51 of them that change code, not only a spec, and planted each again,
+one at a time, in a copy of the repository where every crate is built with
+`proved = False`, so that nothing stopped it from compiling. Then three
+tools that do not read the proofs ran against it (`scripts/mutants.py`):
 
-**What this does not show.** We did not run a fuzzer, and we did not run
-the test suites against the planted bugs, so this project cannot say how
-many of those bugs tests or fuzzing would also have caught. And a proof is
-only as good as its spec: if the spec misreads the RFC, the code faithfully
-does the wrong thing. That is why each spec has a plain-English twin
-(`docs/spec-*.md`) and is listed as trusted in [docs/trust.md](trust.md).
-Answering the question fully needs the same mutants run against tests and
-a fuzzer, which is a good next experiment.
+- **tests:** `bazel test //crates/...`, the crates' own `#[test]` functions;
+- **conformance:** the RFC 9112 cases of `bench/rust/src/bin/conform.rs`,
+  against the experimental server built with the bug;
+- **fuzzer:** `bench/rust/src/bin/fuzz.rs`, 50,000 mutated requests with a
+  fixed seed, against the same server. It checks framing, statuses,
+  hangs, crashes, and answers looser than httparse.
+
+A tool catches a bug when its answer differs from its answer on the
+unmodified code.
+
+| | Bugs caught, of 51 |
+|---|---|
+| Crate tests | 46 |
+| Conformance cases | 20 |
+| Fuzzer | 13 |
+| Conformance or fuzzer (no hand-written expectations) | 24 |
+| Any of the three | 47 |
+| Only the proofs | **4** |
+
+These numbers are for the tests as they were before the experiment.
+Two JSON tests were added after it, and they now catch JS4 and JS7.
+
+**The four that only the proofs caught:**
+
+- **HD6**, stepping 15 bytes instead of 16 in the SIMD loop of
+  `vchar_run`. It changes nothing a caller can see: the windows overlap,
+  and every byte is still checked. No test can catch it; the checker
+  refused it because the loop invariant no longer held as written. It is
+  a bug in the proof's eyes, not in behaviour.
+- **RT2**, `match_route` no longer checking that the path has a `/` where
+  the pattern has one. A path shorter than the pattern then reads past its
+  end. The server never hits it, because its index only tries routes with
+  as many `/` as the path, and no test calls `match_route` with a shorter
+  path.
+- **JS4**, a raw `0x1F` accepted inside a JSON string.
+- **JS7**, a JSON document accepted with containers still open, such as
+  `[1`. The JSON tests have 29 invalid documents, and none of them is
+  unclosed.
+
+The two JSON bugs are real bugs a user could hit. The server does not
+validate JSON per request, so neither the conformance cases nor the fuzzer
+can reach them; only a test written for that exact input would, and now
+one does.
+
+**What the fuzzer found and missed.** It caught 13 bugs: every one that
+made the server crash or lose the framing of a response (a wrong offset in
+the request head, the router's index, the status line), four that made it
+accept a byte httparse refuses (an empty method, DEL in a target or a
+header value), and one that made it accept `HTTP/1.2`. It missed every bug whose answer is still well formed:
+101 header fields accepted, trailing spaces kept in a value, a looser
+`Content-Length` bound, a second `Content-Length` ignored, an off-by-one in
+a route parameter or a query value, `HTTP/1.0` kept open. It also cannot
+see crates the server does not use per request (JSON, configuration, the
+access log, the 1000-requests limit). The conformance cases caught 11 bugs
+that the fuzzer missed, because each case states the right answer; one of them, a
+chunk-size line over 4 KiB, no crate test covers.
+
+**Read these numbers with care.**
+
+- **The tests are not independent of the proofs.** They were written in
+  the same pull requests, often right after the checker refused a planted
+  bug, so several were written to cover exactly that bug. 46 of 51 says
+  that the tests now cover most of these bugs, not that tests alone would
+  have found them first.
+- **The bugs are the ones we thought of.** They are small, local edits
+  chosen to see whether a contract bites, not a sample of real bugs.
+- **One fuzzer, one seed, 50,000 cases.** It is a mutation fuzzer, not a
+  coverage-guided one; a longer or smarter run may catch more. The
+  earlier runs in [benchmarks.md](benchmarks.md) sent about 4 million
+  mutated requests to the unmodified server and found no wrong answer;
+  that tested the server, not these bugs.
+
+**Wrong tests, caught by the proven code.** Twice, a hand-written test
+expected the wrong answer (an offset of 22 instead of 21, and 40/45
+instead of 39/44). The proven code was right, and the test was fixed. A
+test is only as good as the expectation written in it.
+
+**Properties that tests cannot cover.** Some theorems are about all inputs
+at once: no request can be framed both by `Content-Length` and by chunked
+encoding (`crates/body/proofs/NoSmuggling.antt`, the classic
+request-smuggling bug), and a complete or invalid head stays so whatever
+bytes arrive after it (`specs/Stable.antt`). Tests and fuzzers can sample
+these; only the proof covers every buffer.
+
+**What this does not show.** A proof is only as good as its spec: if the
+spec misreads the RFC, the code faithfully does the wrong thing. That is
+why each spec has a plain-English twin (`docs/spec-*.md`) and is listed as
+trusted in [docs/trust.md](trust.md). Bugs planted in a spec (8 more in
+the PRs) change no behaviour, so they were left out of this experiment.
 
 ## 3. Can these blocks serve as the base of a future backend engine?
 
@@ -129,7 +200,8 @@ Proven HTTP parsing in Rattle can be as fast as the best Rust library, and
 faster once it uses SIMD, which can be proven too; the proof shapes the
 code but costs nothing at run time. The checker rejected every bug we
 planted and caught two wrong tests, and it proves properties, such as "no
-request smuggling", that tests can only sample; how it compares with
-fuzzing is still to be measured. The proven blocks already run a working
+request smuggling", that tests can only sample. Planted again without the
+proofs, 4 of those 51 bugs got past the tests, the conformance cases and
+the fuzzer, and the fuzzer alone caught 13. The proven blocks already run a working
 server without errors under load; the next steps toward an engine are
 proving the server loop and replacing the line-by-line router.

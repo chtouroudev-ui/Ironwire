@@ -224,3 +224,35 @@ async fn it_listens_and_stops() {
 fn one_name_twice() {
     let _ = Health::new().check("database", fine).optional("database", fine);
 }
+
+/// Somebody who opens connections without a pause and says nothing, says half of something,
+/// or asks without the token and stays. All come from the address of the probe.
+#[tokio::test]
+async fn a_probe_always_gets_through() {
+    let token = "0123456789abcdef0123456789abcdef";
+    let config = ManageConfig { address: "127.0.0.1:0".parse().unwrap(), token: Some(token.to_string()) };
+    let running = Manage::new("shop", "1").start(config).await.unwrap();
+    let address = running.address();
+    for sent in ["", "GET /health HT", "GET /health HTTP/1.1\r\nHost: a\r\n\r\n"] {
+        let mut open = Vec::new();
+        for _ in 0..300 {
+            let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+            let _ = stream.write_all(sent.as_bytes()).await;
+            open.push(stream);
+        }
+        let begin = std::time::Instant::now();
+        for _ in 0..20 {
+            let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+            let request = format!(
+                "GET /health HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
+            );
+            stream.write_all(request.as_bytes()).await.unwrap();
+            let mut answer = String::new();
+            let read = tokio::time::timeout(Duration::from_secs(4), stream.read_to_string(&mut answer)).await;
+            read.expect("an answer in time").unwrap();
+            assert!(answer.starts_with("HTTP/1.1 200"), "{sent:?}: {answer}");
+        }
+        assert!(begin.elapsed() < Duration::from_secs(1), "{sent:?}: {:?}", begin.elapsed());
+    }
+    running.stop().await;
+}

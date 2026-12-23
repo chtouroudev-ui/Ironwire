@@ -216,6 +216,30 @@ async fn a_short_query_that_is_long() {
     assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
 }
 
+/// `async-graphql` goes through a fragment for each operation that uses it, and through those
+/// that nobody uses.
+#[tokio::test]
+async fn many_operations_and_fragments() {
+    let client = client(|it| it);
+    let operations = |count: usize| (0..count).map(|it| format!("query q{it}{{...f}}")).collect::<String>();
+    let fields = |count: usize| format!("fragment f on Query{{{}}}", "free ".repeat(count));
+    let unused = |count: usize| (0..count).map(|it| format!("fragment g{it} on Query{{free}}")).collect::<String>();
+    for (bad, text) in [
+        (operations(900) + &fields(1000), "too many operations or fragments"),
+        ("{free}".to_string() + &unused(500), "too many operations or fragments"),
+        (operations(20) + &fields(1000), "too complex"),
+        ("{free}".to_string() + &unused(3) + &fields(3000), "too complex"),
+    ] {
+        let start = Instant::now();
+        let (data, errors) = ask(&client, &bad).await;
+        assert!(data.is_null() && errors[0].contains(text), "{errors:?}");
+        assert!(start.elapsed() < Duration::from_millis(500), "{:?}", start.elapsed());
+    }
+    let body = json!({ "query": operations(20) + &fields(50), "operationName": "q3" });
+    let answer: Value = send(&client, body).await.json();
+    assert_eq!(answer["data"]["free"], true, "{answer}");
+}
+
 /// The parser calls itself for each bracket, and has only so much room.
 #[tokio::test]
 async fn many_brackets() {

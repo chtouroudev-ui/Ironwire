@@ -317,6 +317,66 @@ async fn listen(config: Config) -> (std::net::SocketAddr, oneshot::Sender<()>, t
     (address, stop, done)
 }
 
+#[tokio::test]
+async fn who_waits_longest_makes_room() {
+    let (address, _stop, _done) = listen(Config { max_connections: 3, make_room: true, ..quiet() }).await;
+    let connect = async || TcpStream::connect(address).await.unwrap();
+    let ask = async |stream: &mut TcpStream, bytes: &[u8]| {
+        stream.write_all(bytes).await.unwrap();
+        sleep(Duration::from_millis(100)).await;
+    };
+    let ended = async |stream: &mut TcpStream| {
+        timeout(Duration::from_millis(300), async { while stream.read_u8().await.is_ok() {} }).await.is_ok()
+    };
+    let (mut busy, mut first, mut second) = (connect().await, connect().await, connect().await);
+    ask(&mut busy, SLOW).await;
+    // The first has asked since, so now the second has waited longest.
+    ask(&mut second, b"GET /he").await;
+    ask(&mut first, HELLO).await;
+    let mut third = connect().await;
+    ask(&mut third, HELLO).await;
+    assert!(ended(&mut second).await && !ended(&mut first).await);
+    // One with a request that is being answered never has to leave.
+    let mut others = Vec::new();
+    for _ in 0..5 {
+        let mut one = connect().await;
+        ask(&mut one, HELLO).await;
+        others.push(one);
+    }
+    assert!(ended(&mut first).await && ended(&mut third).await);
+    let mut answer = [0; 15];
+    timeout(Duration::from_secs(5), busy.read_exact(&mut answer)).await.unwrap().unwrap();
+    assert_eq!(&answer, b"HTTP/1.1 200 OK");
+}
+
+#[tokio::test]
+async fn room_is_made_at_once() {
+    let config = Config { max_connections: 21, make_room: true, ..quiet() };
+    let send = async |address: std::net::SocketAddr, bytes: &[u8]| {
+        let mut stream = TcpStream::connect(address).await.unwrap();
+        stream.write_all(bytes).await.unwrap();
+        stream
+    };
+    let last: &[u8] = b"GET /hello HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n";
+    // Those that are at work are not asked first, and those that do not hang up after the last
+    // answer leave too.
+    for (many, one) in [(SLOW, HELLO), (last, last)] {
+        let (address, _stop, _done) = listen(config.clone()).await;
+        let mut open = Vec::new();
+        for _ in 0..20 {
+            open.push(send(address, many).await);
+        }
+        open.push(send(address, one).await);
+        sleep(Duration::from_millis(100)).await;
+        let start = std::time::Instant::now();
+        let mut new = send(address, HELLO).await;
+        let mut answer = [0; 15];
+        timeout(Duration::from_secs(5), new.read_exact(&mut answer)).await.unwrap().unwrap();
+        assert_eq!(&answer, b"HTTP/1.1 200 OK");
+        assert!(start.elapsed() < Duration::from_millis(400), "{:?}", start.elapsed());
+    }
+}
+
 const SLOW: &[u8] = b"GET /slow HTTP/1.1\r\nHost: a\r\n\r\n";
 const HELLO: &[u8] = b"GET /hello HTTP/1.1\r\nHost: a\r\n\r\n";
 

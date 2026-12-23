@@ -65,6 +65,14 @@ pub struct Config {
     pub shutdown_timeout: Duration,
     /// `ACCESS_LOG`: whether to log each request. `true`.
     pub access_log: bool,
+    /// `APP_URL`: where browsers find the application, such as `https://example.com`. None,
+    /// if nobody says. `X-Forwarded-Proto` is not read, since anybody can send it.
+    pub app_url: Option<String>,
+    /// Whether, once `max_connections` are open, the one that has waited longest for a
+    /// request makes room for a new one, which would have to wait otherwise. So nobody can
+    /// take all places by saying nothing. `false`; it has no variable, and is for a server
+    /// with few connections, since it looks at each of them.
+    pub make_room: bool,
 }
 
 impl Default for Config {
@@ -86,6 +94,8 @@ impl Default for Config {
             shutdown_delay: seconds(0),
             shutdown_timeout: seconds(30),
             access_log: true,
+            app_url: None,
+            make_room: false,
         }
     }
 }
@@ -120,11 +130,26 @@ impl Config {
             shutdown_delay: seconds("SHUTDOWN_DELAY_SECONDS", default.shutdown_delay)?,
             shutdown_timeout: seconds("SHUTDOWN_TIMEOUT_SECONDS", default.shutdown_timeout)?,
             access_log: optional(&variable, "ACCESS_LOG")?.unwrap_or(default.access_log),
+            app_url: optional(&variable, "APP_URL")?,
+            make_room: default.make_room,
         };
         if config.max_connections == 0 {
             return Err(invalid("MAX_CONNECTIONS must be at least 1"));
         }
+        if config.app_url.is_some() && config.is_https().is_none() {
+            return Err(invalid("APP_URL must begin with https:// or http://"));
+        }
         Ok(config)
+    }
+
+    /// What `app_url` says about it.
+    pub(crate) fn is_https(&self) -> Option<bool> {
+        let (scheme, _) = self.app_url.as_deref()?.split_once("://")?;
+        match scheme {
+            it if it.eq_ignore_ascii_case("https") => Some(true),
+            it if it.eq_ignore_ascii_case("http") => Some(false),
+            _ => None,
+        }
     }
 }
 
@@ -148,5 +173,11 @@ mod tests {
             assert!(error.to_string().contains(bad.0), "{error}");
         }
         assert!(from(&[("MAX_CONNECTIONS", "0")]).is_err());
+        assert_eq!(from(&[]).unwrap().is_https(), None);
+        assert_eq!(from(&[("APP_URL", "HTTPS://example.org")]).unwrap().is_https(), Some(true));
+        assert_eq!(from(&[("APP_URL", "http://localhost:8080")]).unwrap().is_https(), Some(false));
+        for bad in [&[("APP_URL", "example.org")], &[("APP_URL", "ftp://example.org")]] {
+            assert!(from(bad).unwrap_err().to_string().contains("APP_URL"));
+        }
     }
 }

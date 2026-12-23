@@ -68,6 +68,7 @@ ironwire/
 │   ├── ironwire-graphql/    # GraphQL, with limits on what a query can cost
 │   ├── ironwire-html/       # pages from templates
 │   ├── ironwire-jobs/       # work at certain times, on one instance at a time
+│   ├── ironwire-ldap/       # sign-in with the users of an LDAP directory
 │   ├── ironwire-mail/       # e-mail over SMTP
 │   ├── ironwire-websocket/  # talks with a client that go on after HTTP
 │   ├── ironwire-manage/     # health, information, metrics, on an address of their own
@@ -75,6 +76,7 @@ ironwire/
 │   ├── ironwire-mongo/      # MongoDB: repositories, filters, transactions
 │   ├── ironwire-openapi/    # OpenAPI documents from routes and types
 │   ├── ironwire-redis/      # Redis, and a cache that all instances share
+│   ├── ironwire-search/     # full text search, with OpenSearch or Elasticsearch
 │   ├── ironwire-security/   # sign-in: access tokens, OpenID Connect, roles, CORS
 │   ├── ironwire-telemetry/  # traces and metrics with OpenTelemetry
 │   ├── ironwire-web/        # the web framework: server, router, arguments, errors

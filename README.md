@@ -25,7 +25,7 @@ cover all of them, at the speed of hand-tuned Rust.
 |---|---|
 | **74 ns** per request head | against 158 ns for Rust's [httparse](https://github.com/seanmonstar/httparse) on the same 120 heads. The SIMD step that makes the difference is proven too. [Method and caveats](docs/benchmarks.md#2026-12-21-whole-request-heads) |
 | **12 crates**, 0 axioms | every contract is checked by `bazel build`, with no admitted proof and no axiom added. [Guarantee cards](docs/cards/README.md) give each one word for word |
-| **About 15 planted bugs**, all refused | such as a SIMD loop that steps 15 bytes instead of 16. Whether tests or fuzzing would have found them too is **not measured yet**. [Findings](docs/findings.md) |
+| **51 planted bugs**, all refused by the proofs | 4 of them got past the tests, the RFC cases and the fuzzer; the fuzzer on its own caught 13. The tests were written alongside the proofs, so read [how it was measured](docs/findings.md#2-do-the-proofs-catch-bugs-that-tests-and-fuzzing-miss) |
 
 ## What is proven
 
@@ -70,9 +70,12 @@ does its half by refusing what could be read in two ways.
    as fast as httparse. On chunked bodies it is 6% slower than a loop over
    httparse, and its router is 2.2 times slower than matchit. The proofs leave
    no trace in the binary; these gaps come from the algorithms.
-2. **Do the proofs catch bugs that tests and fuzzing miss?** Not known yet. They
-   refused every bug we planted, but the same bugs have not been run against
-   tests and a fuzzer.
+2. **Do the proofs catch bugs that tests and fuzzing miss?** Some. Of 51 bugs
+   that the proofs refused, 4 were caught by nothing else. Two were real holes in
+   the JSON validator, such as accepting `[1` with no closing bracket, and tests
+   cover them now. One was a read past the end of a path that the server never
+   triggers, and one changes no answer. The bugs are small edits that we chose
+   ourselves, not a sample of real ones.
 3. **Can a real backend be built on these parts?** The parsing core already runs
    in two servers under load without a wrong answer. Most of a backend around it
    is still unproven.
@@ -89,7 +92,7 @@ service with Go, Node, Spring Boot and Python.
   request.
 - **[`framework/`](framework/README.md)** is a demo of integration for the third
   question: a web framework in Rust, on Tokio, around the proven core, with
-  modules for databases, sign-in, events between services, scheduled jobs, HTML
+  modules for databases, search, sign-in, events between services, scheduled jobs, HTML
   pages and more. **It is unproven**, like every crate that it depends on, and
   has had no outside security review. Its modules are in
   [framework/README.md](framework/README.md#modules), and

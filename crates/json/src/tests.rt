@@ -81,6 +81,10 @@ fn refuses_bad_strings() {
     check(str_len(b"\"abc") == 0);
     check(str_len(b"\"a\nb\"") == 0);
     check(str_len(b"\"a\tb\"") == 0);
+    // Every control byte below 0x20 is refused raw, the last one too
+    // (found missing by scripts/mutants.py, bug JS4).
+    check(str_len(b"\"a\x1fb\"") == 0);
+    check(str_len(b"\"\x00\"") == 0);
     check(str_len(b"\"\\x\"") == 0);
     check(str_len(b"\"\\u12G4\"") == 0);
     check(str_len(b"\"\\u12\"") == 0);
@@ -131,6 +135,12 @@ fn refuses_documents() {
     check(!valid(b"["));
     check(!valid(b"]"));
     check(!valid(b"{"));
+    // Containers left open after a value (found missing by
+    // scripts/mutants.py, bug JS7).
+    check(!valid(b"[1"));
+    check(!valid(b"{\"a\":1"));
+    check(!valid(b"[[]"));
+    check(!valid(b"[{\"a\":[true]}"));
     check(!valid(b"[\"a]"));
     check(!valid(b"truex"));
     check(!valid(b"tru"));

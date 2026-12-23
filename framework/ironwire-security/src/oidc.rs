@@ -508,7 +508,7 @@ impl Oidc {
             session_keys.push(SessionKey::random());
         }
         let url = check_url(&first.redirect_url).map_err(named("the redirect URL"))?;
-        let sessions = Sessions::new(store, &session_keys, first.session_lifetime, first.session_idle, &url)?;
+        let sessions = Sessions::with_keys(store, &session_keys, first.session_lifetime, first.session_idle, &url)?;
         let mut providers = Vec::new();
         for config in configs {
             let name = config.name.clone();
@@ -809,7 +809,7 @@ impl Provider {
             return Err(not_trusted(cause));
         }
         let code = query.code.ok_or_else(|| not_trusted("the provider sent no code"))?;
-        let turn = self.0.turns.wait(peer).await.ok_or_else(|| {
+        let turn = self.0.turns.wait(peer, PATIENCE).await.ok_or_else(|| {
             AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause("too many sign-ins at once")
         })?;
         if !self.tries().begin(&login.state) {

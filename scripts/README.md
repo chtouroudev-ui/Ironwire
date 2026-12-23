@@ -10,6 +10,11 @@
   bazel, cargo and awk.
 - `load.sh [CONNECTIONS] [REQUESTS]`: runs the experimental server under
   load and checks its answers; see `docs/benchmarks.md`.
+- `mutants.py OUT_DIR [CASES] [IDS]`: plants again, one at a time, the
+  bugs that the checker rejected while the crates were proven, in a scratch
+  copy built with `proved = False`, and runs the crate tests, the
+  conformance cases and the fuzzer against each. It edits files in place,
+  so run it in a copy. Results: `docs/benchmarks/2026-12-23-mutants/`.
 - `fuzz.sh [CASES] [THREADS] [threads | epoll WORKERS] [SEED]`: sends
   mutated requests to the experimental server, checks that every answer
   is whole and well framed and that the server never hangs or dies, and
@@ -32,6 +37,8 @@
 - `bench-web.sh [ROUNDS] [REQUESTS]`: compares that demo with the
   experimental server, which has the same routes: speed, latency, processor
   time and memory.
+- `bench-tls.sh [ROUNDS]`: what HTTPS costs in that demo next to HTTP: processor time,
+  requests per second, and memory of connections that wait.
 - `bench-data.py BEFORE AFTER OUT`: compares two builds of
   `framework/examples/bench-crud` in turn, with the requests and the database
   of `bench/crud/run.py`.
@@ -52,6 +59,10 @@
 - `mail.sh start|remove`: two mail servers in containers of their own, on 127.0.0.1
   only, which deliver nothing, and `test-mail.sh`, which runs the tests of
   `ironwire-mail` against them.
+- `ldap.sh start|remove`: an OpenLDAP with a few people in it, in a container of its
+  own, on 127.0.0.1 only, for the tests of `ironwire-ldap`.
+- `search.sh start [opensearch|elasticsearch]` and `search.sh remove`: one of the two in
+  a container of its own, on 127.0.0.1 only, for the tests of `ironwire-search`.
 - `test-websocket.sh`: lets the Autobahn test suite, in a container, judge
   `ironwire-websocket`.
 - `nats-server.sh`: copies the NATS server for the tests out of its image to

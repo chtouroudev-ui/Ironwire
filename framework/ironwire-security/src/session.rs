@@ -6,7 +6,7 @@ use crate::seal::{Seals, SessionKey};
 use crate::user::AuthUser;
 use cookie::{Cookie, SameSite};
 use http::{HeaderMap, HeaderValue, Method, StatusCode, header};
-use ironwire_web::settings::invalid;
+use ironwire_web::settings::{invalid, optional, required};
 use ironwire_web::{AppError, BoxError};
 use openidconnect::CsrfToken;
 use reqwest::Url;
@@ -303,7 +303,48 @@ const KEEPING: [Duration; 4] = [
 const KEEPING_TIME: Duration = Duration::from_secs(10);
 
 
-/// The sessions of an application. `Oidc::sessions` has them.
+/// The settings of `Sessions::new`.
+#[derive(Clone, Debug)]
+pub struct SessionConfig {
+    /// `APP_URL`: where browsers find the application, such as `https://example.com`. A
+    /// request from another site does nothing with a session.
+    pub url: String,
+    /// `SESSION_SECONDS`: how long a session lasts. 8 hours. A role that somebody loses
+    /// still counts until then.
+    pub lifetime: Duration,
+    /// `SESSION_IDLE_SECONDS`: how long a session lasts that nobody uses, give or take a
+    /// tenth. 1 hour; 0 (`None`) is no limit but the one above.
+    pub idle: Option<Duration>,
+}
+
+impl SessionConfig {
+    pub fn new(url: impl Into<String>) -> SessionConfig {
+        let hour = Duration::from_secs(3600);
+        SessionConfig { url: url.into(), lifetime: 8 * hour, idle: Some(hour) }
+    }
+
+    /// The settings from environment variables. `APP_URL` has to be set.
+    pub fn from_env() -> io::Result<SessionConfig> {
+        SessionConfig::from_variables(|name| std::env::var(name).ok())
+    }
+
+    /// As `from_env`, with the variables from somewhere else.
+    pub fn from_variables(variable: impl Fn(&str) -> Option<String>) -> io::Result<SessionConfig> {
+        let new = SessionConfig::new(required(&variable, "APP_URL")?);
+        Ok(SessionConfig {
+            lifetime: optional(&variable, "SESSION_SECONDS")?.map_or(new.lifetime, Duration::from_secs),
+            idle: optional(&variable, "SESSION_IDLE_SECONDS")?
+                .map_or(new.idle, |it| Some(it).filter(|it| *it > 0).map(Duration::from_secs)),
+            ..new
+        })
+    }
+}
+
+/// The provider of a session that `Sessions::begin` started. No provider can have this name.
+const NO_PROVIDER: &str = ".";
+
+/// The sessions of an application. `Oidc::sessions` has them, and `Sessions::new` makes
+/// those of an application that knows its users in another way.
 #[derive(Clone)]
 pub struct Sessions(Arc<Inner>);
 
@@ -362,7 +403,40 @@ fn cookie(name: &'static str, value: &str, lifetime: Duration) -> HeaderValue {
 }
 
 impl Sessions {
-    pub(crate) fn new(
+    /// Sessions for users whom the application itself knows, such as those of a directory:
+    /// `begin` starts one, and `finish` ends it.
+    pub fn new(store: impl SessionStore, config: &SessionConfig) -> io::Result<Sessions> {
+        let url = Url::parse(&config.url).ok().filter(|it| it.has_host() && ["http", "https"].contains(&it.scheme()));
+        let url = url.ok_or_else(|| invalid("APP_URL must be the address of the application, with https://"))?;
+        // Nothing is sealed here.
+        Sessions::with_keys(store, &[SessionKey::random()], config.lifetime, config.idle, &url)
+    }
+
+    /// Starts a session for a user **who has just proven who they are**, and returns the
+    /// cookie for `Set-Cookie`. The one that the browser had ends.
+    ///
+    /// The request must not be a GET, and is refused with a 403 if a page of another site
+    /// sent it: it could sign a visitor in as somebody else.
+    pub async fn begin(&self, method: &Method, headers: &HeaderMap, user: AuthUser) -> Result<HeaderValue, AppError> {
+        if method.is_safe() {
+            return Err(AppError::internal("a session must not begin with a GET"));
+        }
+        self.check_origin(method, headers)?;
+        let mut record = Record { user, provider: NO_PROVIDER.to_string(), id_token: None, tokens: None };
+        let cookie = self.start(&mut record, None, None, headers).await?;
+        cookie.ok_or_else(|| AppError::internal("the session has ended already"))
+    }
+
+    /// Ends the session of a request, and returns the cookie that makes the browser forget
+    /// it. Not for one that began at a provider: `Oidc::routes` has a path for that.
+    pub async fn finish(&self, method: &Method, headers: &HeaderMap) -> Result<HeaderValue, AppError> {
+        if method.is_safe() {
+            return Err(AppError::internal("a session must not end with a GET"));
+        }
+        self.end(method, headers).await.map(|it| it.0)
+    }
+
+    pub(crate) fn with_keys(
         store: impl SessionStore,
         keys: &[SessionKey],
         lifetime: Duration,
@@ -647,7 +721,7 @@ mod tests {
         let url = Url::parse("https://app.example/callback").unwrap();
         let hour = Duration::from_secs(3600);
         let sessions =
-            Sessions::new(MemoryStore::default(), &[SessionKey::random()], hour, None, &url).unwrap();
+            Sessions::with_keys(MemoryStore::default(), &[SessionKey::random()], hour, None, &url).unwrap();
         let headers = |sealed: &str| {
             let mut headers = HeaderMap::new();
             headers.insert(header::COOKIE, HeaderValue::try_from(format!("{LOGIN}={sealed}")).unwrap());

@@ -23,10 +23,12 @@ short, from the repository root, once the core is built (`scripts/build-core.sh`
 | Crate | What it is for |
 |---|---|
 | `ironwire-core` | safe Rust calls to the proven crates |
-| `ironwire-web` | server, routes, typed arguments, validation, middleware, errors, health checks; limits on memory, slow clients and connections of one address; safe headers for browsers |
+| `ironwire-web` | server, routes, typed arguments, validation, middleware, errors, health checks; limits on memory, slow clients and connections of one address; safe headers for browsers; HTTPS, if you ask for it |
 | `ironwire-data` | PostgreSQL with SeaORM and SQLx: pool, repositories, transactions, migrations; the same with SQLite, in one file, for one instance |
 | `ironwire-mongo` | MongoDB with the official driver: repositories, filters in which a value is only a value, transactions |
+| `ironwire-search` | full text search with OpenSearch or Elasticsearch: what somebody typed is only words, and a result is whole or an error |
 | `ironwire-security` | access tokens (JWT, or checked by their issuer), roles and scopes, sign-in and sign-out with OpenID Connect at one or several providers, tested with Keycloak, where a sign-in keeps nothing until it is finished and one client cannot hold it up for the others, access tokens of users that renew themselves, once for all requests that need them, sessions in memory, in PostgreSQL or in Redis, CORS; **no outside security review** |
+| `ironwire-ldap` | sign-in with the users and groups of an LDAP directory; **no outside security review** |
 | `ironwire-client` | HTTP calls to other services: time limits, retries, a circuit breaker |
 | `ironwire-messaging` | events between services with NATS JetStream, RabbitMQ or Kafka: none lost, none applied twice, and one that is too long does not hold up the others |
 | `ironwire-mail` | e-mail over SMTP, encrypted; text of a client makes no other header or recipient |
@@ -136,10 +138,51 @@ let client = ironwire_test::TestClient::new(app);
 assert_eq!(client.get("/greet/you").send().await.json::<String>(), "Hello you");
 ```
 
-What it does not do: HTTP/2, TLS (put a proxy in front, as `deploy/` does),
+What it does not do: HTTP/2, TLS unless you ask for it (the next section),
 and request bodies as a stream, since the proven connection machine only
 answers complete requests. A connection ends after 1,000
 requests, for the same reason. `docs/benchmarks.md` has its speed.
+
+## HTTPS
+
+**Put a proxy in front** that does HTTPS, as [`deploy/`](../deploy) does with Caddy: it gets
+certificates by itself and speaks HTTP/2. Where there is no place for one, the feature `tls`
+of `ironwire-web` lets the server do it, with [rustls](https://crates.io/crates/rustls) (0.23.49,
+through `tokio-rustls` 0.26.6). Without the feature, nothing of it is compiled.
+
+```rust
+let config = Config::from_env()?;
+match TlsConfig::from_env()? {
+    Some(tls) => Server::with_tls(app, config, &tls)?.run().await,
+    None => Server::new(app, config).run().await,
+}
+```
+
+- `TLS_CERT_FILE` and `TLS_KEY_FILE` are files of PEM: the certificate with those above it, and
+  its key. The server does not start if one is missing or bad, or if they do not belong together.
+  The key is never in a log or an error. Let only the server read its file.
+- The server looks at the files each `TLS_RELOAD_SECONDS` (60). A renewed certificate is for new
+  connections, and those that are open go on. If the new files are not good, that is an error in
+  the log, and the last good ones stay in use, **also once they have expired**.
+  Write the new files under other names and rename them into place: a look in the middle of a
+  write can take a chain without its upper certificates, until the next look.
+- TLS 1.3 and 1.2, and HTTP/1.1 only.
+- A handshake has `TLS_HANDSHAKE_TIMEOUT_SECONDS` (10) and counts as a connection: for
+  `MAX_CONNECTIONS`, and for those of its address. A slow one holds up no other.
+- `HTTP_PORT` is a second port that only sends browsers to `APP_URL`, with a 308, whatever the
+  request says about its host. Without it, plain HTTP gets no answer.
+- `HSTS_SECONDS` (0: off) tells browsers to use nothing but HTTPS with this name, on every port,
+  for that long. **There is no way back before the time is over**: begin with 3600.
+- Set `APP_URL` to `https://…`: the sessions of `ironwire-security` read it too, and their cookie
+  is then `Secure`. WebSocket works as it does without encryption, and a page of the same host
+  has to come with HTTPS too.
+
+It does not do: getting certificates (ACME), so something else has to renew the files; more than
+one certificate; certificates of clients; answers about revoked certificates (OCSP); HTTP/2; the
+address of `ironwire-manage`, which stays HTTP. It costs about a quarter more processor time for
+a request on an open connection, five times as much or more for a new one, and 8 KiB more memory
+for one that waits; see [`docs/benchmarks.md`](../docs/benchmarks.md#2026-12-23-https-in-ironwire-web). Nothing of it is proven, and it had no outside
+security review.
 
 ## Files of settings
 
@@ -224,6 +267,7 @@ that is. These limits are on unless you change them:
 | fields in each other, `max_depth` | 10 |
 | cost, `max_cost`: 1 for each field, or what `#[graphql(complexity = "...")]` says | 200 |
 | length of the text, `max_length` | 20,000 bytes |
+| operations and fragments of one query | 20 and 100 |
 | time, `time_limit` | 20 s |
 | the schema, for clients that ask for it, `public_schema` | hidden |
 
@@ -243,7 +287,8 @@ let app = Router::new().route("/graphql", post(graphql)).with_state(graph);
   the rest. `async_graphql::Error::new("...")` is a text for the client. The field that
   failed is missing in the answer, and not `null`, as `async-graphql` does it.
 - Fragments in fragments can make a short query endless. That is counted before anything
-  walks through them, so it takes no time.
+  walks through them, so it takes no time. All operations and fragments count together, also
+  those that are not asked for or not used.
 - Only a POST with JSON is read. A page of another site cannot send that with the cookies of
   a user.
 - What a user may see is for the resolvers to check: there are no rules by field here. A
@@ -449,6 +494,42 @@ that lacks a new field needs `#[serde(default)]`), sessions of `ironwire-securit
 and the outbox of `ironwire-messaging`, which are in PostgreSQL. There are no change
 streams and no GridFS. TLS, `mongodb+srv://` and a set of several servers, where
 another one takes over, were not tested.
+
+## Search
+
+`ironwire-search` finds documents by their words, with OpenSearch or Elasticsearch, through
+[`opensearch`](https://crates.io/crates/opensearch) (2.4.0, March 2026), the client of the
+OpenSearch project. The client of Elastic only has alpha versions for its servers 8 and 9.
+
+```rust
+impl Document for Article {
+    const INDEX: &'static str = "articles";
+    fn id(&self) -> String { self.id.to_string() }
+    fn version(&self) -> Option<i64> { Some(self.changes) }
+}
+
+const ARTICLES: Index<Article> = Index::new();
+
+ARTICLES.save(&search, &article).await?;
+let query = Query::words(&["title^3", "text"], &typed).eq("kind", "book");
+let found = ARTICLES.find(&search, query, Page::of(20)).await?;
+```
+
+- What a client typed is only words, or a value: `*`, `OR` or a piece of JSON in it mean
+  nothing. All words have to be there, and each can have a mistake.
+- `create` makes the index with the fields you name, and refuses documents with others.
+- With a `version`, an older state that arrives late does not take the place of a newer one:
+  write the index from events, in any order.
+- A result is whole or an error: if a part of the index does not answer, or in time, that is a
+  503. So is a server that is away. `save_all` names the documents that were not written.
+- Settings: `SEARCH_URL`, `SEARCH_USER`, `SEARCH_PASSWORD`, `SEARCH_CA_FILE`. `http://` is only
+  for this machine, unless `SEARCH_PLAIN_TEXT=true`.
+
+An index is a copy to look things up in: keep the data in a database. It does not do: changes
+of an index that is there, several servers in turn (put a balancer before them), a document
+and a row in one transaction (write the document from an event of the outbox), marked words,
+numbers for each kind (aggregations), similar documents, and results past the first 10,000.
+`Search::client` is the client with all of that.
 
 ## Work at certain times
 
@@ -810,6 +891,57 @@ issuer takes it back, and a session keeps its roles until its own.
 key takes tells something about the key. Here there is no such key, only signatures
 to check. The fix is in 0.10, but the newest `openidconnect`, 4.1, needs 0.9.
 
+## Sign-in with LDAP
+
+`ironwire-ldap` asks an LDAP directory, such as OpenLDAP or Active Directory, who has a name
+and a password, with the client [`ldap3`](https://crates.io/crates/ldap3) (0.12.1, September
+2025). The groups of a person become the roles of `AuthUser`.
+
+```rust
+async fn sign_in(
+    State(app): State<App>, peer: PeerAddr, method: Method, headers: HeaderMap, Json(form): Json<SignIn>,
+) -> Result<Response, AppError> {
+    let person = app.directory.sign_in(Some(peer), &form.name, &form.password).await?;
+    let person = person.ok_or_else(|| AppError::new(StatusCode::UNAUTHORIZED))?;
+    let cookie = app.sessions.begin(&method, &headers, person.user()).await?;
+    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)], ()).into_response())
+}
+```
+
+- Set `LDAP_URL` and `LDAP_USER_BASE`; with `LDAP_BIND_DN` and `LDAP_BIND_PASSWORD` the
+  application looks for people as itself, and only has to read. `LDAP_GROUP_BASE` is where the
+  groups are. For Active Directory, change `LDAP_USER_FILTER` and `LDAP_ID_ATTRIBUTE`.
+- The connection is encrypted, with `ldaps://` or with STARTTLS, before any name or password
+  is sent. Without, only to this machine.
+- What somebody typed is a value in the filter, and never a part of it. An empty password is
+  refused here: for many servers, it is the sign-in of a visitor, and good.
+- `Ok(None)` does not say whether the name or the password was wrong, and the server gets the
+  same questions either way. How long it takes for them is up to the server. If two people have the
+  name, nobody gets in with it. A server that is away is a 503, and no wrong password.
+- The user is known by an ID of the directory that is never given to somebody else, and not by
+  the name.
+- **At most 8 sign-ins** (`LDAP_CONNECTIONS`) are with the directory at once, and 2 of one IPv4
+  address or /64 network of IPv6 (`LDAP_SIGN_INS_PER_ADDRESS`), so that one client does not
+  keep the others out. More wait for half of `LDAP_TIMEOUT_SECONDS` (10), and then get a 503.
+  Each instance counts for itself. People who share an address share its places.
+  - **Behind a proxy**, all clients have its address. `MAX_CONNECTIONS_PER_ADDRESS=0` turns
+    this limit off too, unless `LDAP_SIGN_INS_PER_ADDRESS` is set. Then one client can take all
+    8 places, so **let the proxy limit how often one can ask for the sign-in**.
+    `X-Forwarded-For` is not read: anybody can write into it.
+  - What is left: somebody with many addresses can still make others wait too long. Those who
+    are signed in already notice nothing.
+
+`Sessions::new` of `ironwire-security` makes sessions without OpenID Connect, for this or for
+any other way in which your application knows its users. It needs `APP_URL`, and refuses a
+sign-in that a page of another site sent.
+
+It does not do: a limit on how often somebody tries a password, which the server or a proxy
+has to have; groups in groups, but for a filter that the server knows, such as
+`(member:1.2.840.113556.1.4.1941:={dn})` in Active Directory; following a server that points to
+another one; a new password; Kerberos; changes in the directory. **A person who loses a group
+or is locked keeps their session until it ends**: `Sessions::end_all` ends it. It was tested
+with OpenLDAP only, and not with Active Directory. It had no outside security review.
+
 ## WebSocket
 
 `ironwire-websocket` lets a handler talk with a client for as long as both like, with
@@ -830,6 +962,8 @@ async fn chat(user: User, upgrade: WebSocketUpgrade) -> Result<Response, AppErro
 - **Pages of other sites are refused.** A browser sends the cookies of a user with such a
   request, whatever page asks, and no CORS stops that. So the `Origin` has to be the
   `Host`, or one that you name with `allow_origin`. Behind a proxy, let it pass on `Host`.
+  Set `APP_URL=https://...` too, and a page of the same host has to come with HTTPS as well;
+  without it, the scheme is not looked at. `X-Forwarded-Proto` is not read.
 - **Limits**: a message has 64 KiB at most (`max_message`), whole or in pieces, and a
   longer one is refused before it is read. A client that says nothing for 30 s (`idle`) is
   asked, and has to answer in as long again. One that does not read gets
@@ -1137,6 +1271,12 @@ Who may see it:
   the proxy has that address, so whoever it lets through can read it.
 - **It never shows the environment**, and of a check that fails neither the error nor the
   address: the log has them. What `setting` is told is shown as it is.
+
+- **Silent connections do not keep a probe out.** It has 100 places. When they are taken, the
+  connection that has waited longest for a request, or for the rest of one, is closed for the
+  new one, whatever address either comes from. A first request has 2 seconds. What is left:
+  somebody who opens 100 more in the moment between the connection of a probe and its request.
+  Let only those reach the address who need it.
 
 It cannot change anything: no log level, no shutdown, no dump of memory. Kubernetes and
 load balancers ask the application itself, at `/health` and `/ready`. An application
