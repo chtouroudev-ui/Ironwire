@@ -1,0 +1,18 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# A server for many connections on one thread, with an epoll loop, proven
+# never to panic and to make no system call outside a fixed list. See
+# manyconn/README.md.
+rattle_binary(
+    name = "manyconn",
+    o3 = True,
+    deps = [
+        "//crates/connection",
+        "//crates/lifecycle",
+        "//crates/request",
+        "//crates/request_line",
+        "//crates/response",
+        "//crates/router",
+        "@rattle//library/std",
+    ],
+)
