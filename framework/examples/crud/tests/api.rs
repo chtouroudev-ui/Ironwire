@@ -187,7 +187,7 @@ async fn stock() {
 #[ignore = "needs PostgreSQL: scripts/test-data.sh"]
 async fn a_database_that_goes_away_and_comes_back() {
     let test = TestDatabase::create().await;
-    let config = ironwire_data::DataConfig { pool_timeout: Duration::from_millis(500), ..test.config.clone() };
+    let config = ironwire_data::DataConfig { pool_timeout: Duration::from_millis(1500), ..test.config.clone() };
     let db = ironwire_data::Database::connect(&config).await.unwrap();
     db.migrate::<Migrator>().await.unwrap();
     let client = TestClient::new(app(db));
