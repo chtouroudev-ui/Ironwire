@@ -988,7 +988,9 @@ What this does not show: that the client sent what `h2` has decoded.
   then gets a 503. If the handler has run already, the answer to a `GET` or `HEAD` becomes a 503,
   and that to any other method a reset (`CANCEL`). With 16 MiB on one connection, its next handlers wait until
   the client takes some, up to `REQUEST_TIMEOUT_SECONDS`. An answer for whose next 64 KiB there
-  is no room within `WRITE_TIMEOUT_SECONDS` is given up.
+  is no room within `WRITE_TIMEOUT_SECONDS` is given up. **An answer of more than 128 MiB that is not
+  the one of its connection can never be sent**, so a handler gives long files in parts
+  (`Body::new`): then only the part that waits counts.
 - **What one address can take** with the default settings, measured with the clients in the same
   process: 430 MiB for 1,000 connections with 100 requests each whose bodies do not come,
   470 MiB if they also have heads of 12 KB; 160 MiB for 3 connections that ask 100 times for 3 MB
@@ -1049,10 +1051,21 @@ connection. Besides:
 - **A client can move to another address**, for example from Wi-Fi to a phone network, and its
   requests go on. The handlers see the address that it began with, and its shares stay with that.
 - **No 0-RTT**: requests before the end of a handshake could be sent again by somebody who heard them.
+- **A flood of first packets keeps new clients of HTTP/3 out**, and not those of HTTP/1.1 and HTTP/2.
+  With 220,000 packets each second, all from one machine, most new clients needed 1 second and 2 of 20
+  got nothing in 10; with 400,000 and more, most got nothing. Meanwhile HTTPS over TCP needed 1 to 43
+  ms. The packets cost nothing but the time to look at them; what is lost are those of others, before
+  the server sees them. Limit them before the server, or go without HTTP/3.
 - **A connection ends** (`H3_EXCESSIVE_LOAD`) after 100 resets more than requests that were finished,
   100 streams that carry no request, or 256 KiB on those. A stream may have 48 KiB that are no body
   before its head is there, or between two parts of it.
 - **A client that is gone without a word** is found out after 30 seconds.
+- **What a client does not acknowledge** is kept to be sent again, and a client may never do so. A
+  connection has 32 KiB for that. One that needs more gets 1 MiB, until all its answers have arrived,
+  while those of its address have less than 64 MiB together. So the worst case is about 96 MiB for the
+  1,000 connections of one address. With `MAX_CONNECTIONS_PER_ADDRESS=0`, each connection can have its
+  1 MiB. When 64 clients of one
+  address load long answers at once, the others go on with 32 KiB for each round trip.
 - **A body that is too long** is read on for `WRITE_TIMEOUT_SECONDS` and up to 64 MiB, and nothing of
   it is kept. Chromium (131) does not show the page its 413 otherwise, and waits for ever; for one that
   is longer still, it does so.
@@ -1064,8 +1077,8 @@ connection. Besides:
   connections that each hold one answer of 3 MB.
 
 What the crates leave open, found while this was made. `h3` reads up to 1 MiB for one head, does not
-look for fields such as `Connection` or for `:protocol` in a request that is no `CONNECT`, and has no
-limit for control frames. `quinn` ends an answer that is dropped as if it were whole, and tells of the
+look for fields such as `Connection`, for `:protocol` in a request that is no `CONNECT`, for a `CONNECT`
+with a path, or for the `:status` of an answer in a request, and has no limit for control frames. `quinn` ends an answer that is dropped as if it were whole, and tells of the
 new address of a client before that is proven. Its connection IDs have only 24 random bits: with
 thousands of connections, a new client now and then got that of another and heard nothing for 15
 seconds. `ironwire-web` closes each of these, and a test fails without. One is left: `h3` takes an

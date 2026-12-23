@@ -169,18 +169,36 @@ key_head p = cond (eqb (seg_len (drop 1 p)) 0) 0 (head (drop 1 p))
 abbrev pub path_len : List ℕ → ℕ
 path_len q = cond (starts_with q 47) (suc (seg_len (drop 1 q))) 0
 
--- The index of a route table: six numbers per line, in order. The bytes
+-- How many lines, from the start of `t` and at most `l`, have a pattern
+-- whose key is `a` and `b`: a group of routes that one test can skip.
+abbrev pub run : ℕ → ℕ → ℕ → List ℕ → ℕ
+run zero _ _ _ = 0
+run (suc l) a b t = cond (eqb (length t) 0) 0
+  (cond (eqb (key_len (drop (mlen t + 1) (line t))) a && eqb (key_head (drop (mlen t + 1) (line t))) b)
+    (suc (run l a b (drop (next t) t))) 0)
+
+-- How many bytes the first `n` lines of `t` take.
+abbrev pub span : ℕ → List ℕ → ℕ
+span zero _ = 0
+span (suc n) t = next t + span n (drop (next t) t)
+
+-- The index of a route table: eight numbers per line, in order. The bytes
 -- to the next line, the line's length, the method's length, the number
--- of `/` in the pattern (0 for a line with no space), and the key of the
--- pattern's first segment, `key_len` and `key_head`. Built once, it saves
--- `dispatch_indexed` from searching each line, and lets it skip a route
--- whose number of `/` differs from the path's, or whose first segment is a
--- literal that the path's is not (proofs/Index.antt).
+-- of `/` in the pattern (0 for a line with no space), the key of the
+-- pattern's first segment, `key_len` and `key_head`, then how many lines
+-- from this one have that key, and how many bytes they take. Built once,
+-- it saves `dispatch_indexed` from searching each line, and lets it skip a
+-- route whose number of `/` differs from the path's, or the whole group of
+-- routes whose first segment is a literal that the path's is not
+-- (proofs/Index.antt, proofs/Jump.antt).
 abbrev pub index : ℕ → List ℕ → List ℕ
 index zero _ = []
 index (suc l) t = cond (eqb (length t) 0) []
   (next t ∷ until t 10 ∷ mlen t ∷ slashes (drop (mlen t + 1) (line t))
-    ∷ key_len (drop (mlen t + 1) (line t)) ∷ key_head (drop (mlen t + 1) (line t)) ∷ index l (drop (next t) t))
+    ∷ key_len (drop (mlen t + 1) (line t)) ∷ key_head (drop (mlen t + 1) (line t))
+    ∷ run (suc l) (key_len (drop (mlen t + 1) (line t))) (key_head (drop (mlen t + 1) (line t))) t
+    ∷ span (run (suc l) (key_len (drop (mlen t + 1) (line t))) (key_head (drop (mlen t + 1) (line t))) t) t
+    ∷ index l (drop (next t) t))
 
 abbrev pub compile : List ℕ → List ℕ
 compile table = index (suc (length table)) table

@@ -5,6 +5,7 @@
 - `gen_heads.py`: writes `corpus/heads/` and the tests generated from it.
 - `gen_chunked.py`: writes `corpus/chunked/`, chunked bodies for the benchmark.
 - `gen_routes.py`: writes `corpus/routes/`, a route table and requests for the benchmark.
+- `gen_routes_big.py`: writes a larger table (110 routes) and requests, to time the jumps of `dispatch_indexed`.
 - `bench.sh [ROUNDS] [line|head|chunked|route]`: benchmarks the proven
   crates against httparse and matchit; see `docs/benchmarks.md`. Needs
   bazel, cargo and awk.

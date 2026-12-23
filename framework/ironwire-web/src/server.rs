@@ -218,6 +218,9 @@ pub(crate) struct Share {
     /// Told when a client has taken one.
     #[cfg(feature = "http2")]
     pub room: tokio::sync::Notify,
+    /// What connections of HTTP/3 may have on its way, those that need more than all have.
+    #[cfg(feature = "http3")]
+    pub on_its_way: AtomicUsize,
 }
 
 #[cfg(feature = "http2")]

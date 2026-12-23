@@ -1,0 +1,328 @@
+-- Why `dispatch_indexed` may jump over a group of routes in one step: each
+-- route of the group has the same key for its first segment, and when that
+-- key is a literal that the path's first segment is not, none of them
+-- matches (`skip-key`), so the spec goes past them without a change.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, drop, eqb, false, length, ltb, true, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌, ◌∷◌, ◌≡◌, refl
+from Rattle.router.specs use index, key_head, key_len, line, lookup, match_route, mlen, next, path_len, run, span, until
+from Rattle.router.types use Route
+from Rattle.router.crate.proofs.Index use index-step, skip-key, until-le
+from native.List use drop-drop, get_elem?, length-drop
+from std.Option use some
+from std.Path use subst, sym, ◌∙◌
+
+-- A line takes at least one byte, and at most the rest of the table.
+next-le : (t : List ℕ) → next t ≤ length t
+next-le t = step (ltb (until t 10) (length t)) refl
+  where
+    step : (c : Bool) → ltb (until t 10) (length t) ≡ c → next t ≤ length t
+    step true e =
+      let f : until t 10 < length t = grind e in
+      rw e (omega f)
+    step false e = rw e (until-le t 10)
+
+next-pos : (t : List ℕ) → ¬ (length t ≡ 0) → 1 ≤ next t
+next-pos t d = step (ltb (until t 10) (length t)) refl
+  where
+    step : (c : Bool) → ltb (until t 10) (length t) ≡ c → 1 ≤ next t
+    step true e = rw e omega
+    step false e =
+      let f : ¬ (until t 10 < length t) = grind e in
+      let g : until t 10 ≤ length t = until-le t 10 in
+      rw e (omega (f, g, d))
+
+-- When the run is at least `suc g` long, its first line is there and has
+-- the key.
+pub run-pos : (g l a b : ℕ) (t : List ℕ) → suc g ≤ run (suc l) a b t
+  → (¬ (length t ≡ 0)) × (run (suc l) a b t ≡ suc (run l a b (drop (next t) t)))
+    × (key_len (drop (mlen t + 1) (line t)) ≡ a) × (key_head (drop (mlen t + 1) (line t)) ≡ b)
+run-pos g l a b t h = step (eqb (length t) 0) refl
+  where
+    step : (c : Bool) → eqb (length t) 0 ≡ c
+      → (¬ (length t ≡ 0)) × (run (suc l) a b t ≡ suc (run l a b (drop (next t) t)))
+        × (key_len (drop (mlen t + 1) (line t)) ≡ a) × (key_head (drop (mlen t + 1) (line t)) ≡ b)
+    step true e = absurd (omega (rw e at h))
+    step false e = hit (eqb (key_len (drop (mlen t + 1) (line t))) a && eqb (key_head (drop (mlen t + 1) (line t))) b) refl
+      where
+        hit : (c : Bool) → (eqb (key_len (drop (mlen t + 1) (line t))) a && eqb (key_head (drop (mlen t + 1) (line t))) b) ≡ c
+          → (¬ (length t ≡ 0)) × (run (suc l) a b t ≡ suc (run l a b (drop (next t) t)))
+            × (key_len (drop (mlen t + 1) (line t)) ≡ a) × (key_head (drop (mlen t + 1) (line t)) ≡ b)
+        hit true e2 = (grind e, rw (e, e2) refl, grind e2, grind e2)
+        hit false e2 = absurd (omega (rw (e, e2) at h))
+
+pub run-le : (l a b : ℕ) (t : List ℕ) → run l a b t ≤ l
+run-le zero a b t = omega
+run-le (suc l) a b t = step (run-le l a b (drop (next t) t)) (eqb (length t) 0) refl
+  where
+    step : run l a b (drop (next t) t) ≤ l → (c : Bool) → eqb (length t) 0 ≡ c → run (suc l) a b t ≤ suc l
+    step ih true e = rw e omega
+    step ih false e = hit ih (eqb (key_len (drop (mlen t + 1) (line t))) a && eqb (key_head (drop (mlen t + 1) (line t))) b) refl
+      where
+        hit : run l a b (drop (next t) t) ≤ l → (c : Bool) → (eqb (key_len (drop (mlen t + 1) (line t))) a && eqb (key_head (drop (mlen t + 1) (line t))) b) ≡ c
+          → run (suc l) a b t ≤ suc l
+        hit ih true e2 = rw (e, e2) (omega ih)
+        hit ih false e2 = rw (e, e2) omega
+
+pub span-le : (n : ℕ) (t : List ℕ) → span n t ≤ length t
+span-le zero t = omega
+span-le (suc n) t =
+  let ih : span n (drop (next t) t) ≤ length (drop (next t) t) = span-le n (drop (next t) t) in
+  let a : length (drop (next t) t) ≡ length t - next t = length-drop (next t) t in
+  let b : next t ≤ length t = next-le t in
+  omega (ih, a, b)
+
+pub span-ge : (n l a b : ℕ) (t : List ℕ) → n ≤ run l a b t → n ≤ span n t
+span-ge zero l a b t h = omega
+span-ge (suc n) zero a b t h = absurd (omega h)
+span-ge (suc n) (suc l) a b t h =
+  let r = run-pos n l a b t h in
+  let ih : n ≤ span n (drop (next t) t) = span-ge n l a b (drop (next t) t) (omega (h, r.1)) in
+  let p : 1 ≤ next t = next-pos t r.0 in
+  omega (ih, p)
+
+-- The index after a group of `g` lines.
+pub index-jump : (g left a b : ℕ) (t : List ℕ) → g ≤ run left a b t
+  → drop (8 * g) (index left t) ≡ index (left - g) (drop (span g t) t)
+index-jump zero left a b t h =
+  let y : 0 ≡ 8 * 0 = omega in
+  let z : left ≡ left - 0 = omega in
+  let w : drop 0 (index left t) ≡ index (left - 0) (drop (span 0 t) t)
+    = subst (λ x. drop 0 (index left t) ≡ index x (drop (span 0 t) t)) z refl in
+  subst (λ x. drop x (index left t) ≡ index (left - 0) (drop (span 0 t) t)) y w
+index-jump (suc g) zero a b t h = absurd (omega h)
+index-jump (suc g) (suc l) a b t h =
+  let r = run-pos g l a b t h in
+  let ih : drop (8 * g) (index l (drop (next t) t)) ≡ index (l - g) (drop (span g (drop (next t) t)) (drop (next t) t))
+    = index-jump g l a b (drop (next t) t) (omega (h, r.1)) in
+  let e8 : suc (suc (suc (suc (suc (suc (suc (suc (8 * g)))))))) ≡ 8 * suc g = omega in
+  let a1 : suc l - 1 ≡ l = omega in
+  let lm : suc l - suc g ≡ l - g = omega in
+  let sp : span (suc g) t ≡ next t + span g (drop (next t) t) = refl in
+  let dd : drop (next t + span g (drop (next t) t)) t ≡ drop (span g (drop (next t) t)) (drop (next t) t)
+    = sym (drop-drop (span g (drop (next t) t)) (next t) t) in
+  let one : drop (suc (suc (suc (suc (suc (suc (suc (suc (8 * g))))))))) (index (suc l) t)
+      ≡ index (suc l - suc g) (drop (span (suc g) t) t)
+    = rw (index-step (suc l) t omega r.0, a1, lm, sp, dd) ih in
+  subst (λ x. drop x (index (suc l) t) ≡ index (suc l - suc g) (drop (span (suc g) t) t)) e8 one
+
+pub index-len : (g left a b : ℕ) (t : List ℕ) → g ≤ run left a b t → 8 * g ≤ length (index left t)
+index-len zero left a b t h = omega
+index-len (suc g) zero a b t h = absurd (omega h)
+index-len (suc g) (suc l) a b t h =
+  let r = run-pos g l a b t h in
+  let ih : 8 * g ≤ length (index l (drop (next t) t)) = index-len g l a b (drop (next t) t) (omega (h, r.1)) in
+  let a1 : suc l - 1 ≡ l = omega in
+  rw (index-step (suc l) t omega r.0, a1) (omega ih)
+
+-- The spec goes past a group of routes whose key differs from the path's.
+pub lookup-jump : (g left idx pos : ℕ) (seen : Bool) (t method path : List ℕ) (a b pl ph : ℕ)
+  → g ≤ run left a b t → ¬ (a ≡ 0) → ¬ ((a ≡ pl) × (b ≡ ph)) → pl ≡ path_len path → ph ≡ key_head path
+  → lookup left idx seen pos t method path
+    ≡ lookup (left - g) (idx + g) seen (pos + span g t) (drop (span g t) t) method path
+lookup-jump zero left idx pos seen t method path a b pl ph h z d hpl hph =
+  let e1 : left - 0 ≡ left = omega in
+  let e2 : idx + 0 ≡ idx = omega in
+  let e3 : pos + 0 ≡ pos = omega in
+  rw (e1, e2, e3) refl
+lookup-jump (suc g) zero idx pos seen t method path a b pl ph h z d hpl hph = absurd (omega h)
+lookup-jump (suc g) (suc l) idx pos seen t method path a b pl ph h z d hpl hph =
+  let r = run-pos g l a b t h in
+  let nm : match_route (drop (mlen t + 1) (line t)) path ≡ Route.NoMatch
+    = skip-key (drop (mlen t + 1) (line t)) path a b pl ph (sym r.2) (sym r.3) hpl hph z d in
+  let ez : eqb (length t) 0 ≡ false = grind r.0 in
+  let ih : lookup l (suc idx) seen (pos + next t) (drop (next t) t) method path
+      ≡ lookup (l - g) (suc idx + g) seen (pos + next t + span g (drop (next t) t))
+          (drop (span g (drop (next t) t)) (drop (next t) t)) method path
+    = lookup-jump g l (suc idx) (pos + next t) seen (drop (next t) t) method path a b pl ph (omega (h, r.1)) z d hpl hph in
+  let lm : suc l - suc g ≡ l - g = omega in
+  let ei : idx + suc g ≡ suc idx + g = omega in
+  let ep : pos + (next t + span g (drop (next t) t)) ≡ pos + next t + span g (drop (next t) t) = omega in
+  let sp : span (suc g) t ≡ next t + span g (drop (next t) t) = refl in
+  let dd : drop (next t + span g (drop (next t) t)) t ≡ drop (span g (drop (next t) t)) (drop (next t) t)
+    = sym (drop-drop (span g (drop (next t) t)) (next t) t) in
+  rw (one ez nm (ltb (mlen t) (until t 10)) refl, lm, ei, sp, ep, dd) ih
+  where
+    one : eqb (length t) 0 ≡ false → match_route (drop (mlen t + 1) (line t)) path ≡ Route.NoMatch
+      → (c : Bool) → ltb (mlen t) (until t 10) ≡ c
+      → lookup (suc l) idx seen pos t method path ≡ lookup l (suc idx) seen (pos + next t) (drop (next t) t) method path
+    one ez nm true e = rw (ez, e, nm) refl
+    one ez nm false e = rw (ez, e) refl
+
+-- The same, as the loop of `dispatch_indexed` meets them: the table from
+-- `pos`, the index from `k`, and `g` and the key read from the index.
+pub jump-index : (xs table : List ℕ) (k pos left g a b : ℕ) → g ≡ run left a b (drop pos table)
+  → drop k xs ≡ index left (drop pos table)
+  → drop (k + 8 * g) xs ≡ index (left - g) (drop (pos + span g (drop pos table)) table)
+jump-index xs table k pos left g a b hg e =
+  let p : drop (k + 8 * g) xs ≡ drop (8 * g) (drop k xs) = sym (drop-drop (8 * g) k xs) in
+  let q : drop (8 * g) (drop k xs) ≡ index (left - g) (drop (span g (drop pos table)) (drop pos table))
+    = rw e (index-jump g left a b (drop pos table) (omega hg)) in
+  let s : drop (pos + span g (drop pos table)) table ≡ drop (span g (drop pos table)) (drop pos table)
+    = sym (drop-drop (span g (drop pos table)) pos table) in
+  rw s (p ∙ q)
+
+pub jump-room : (xs table : List ℕ) (k pos left g a b : ℕ) → g ≡ run left a b (drop pos table)
+  → drop k xs ≡ index left (drop pos table) → k ≤ length xs
+  → k + 8 * g ≤ length xs
+jump-room xs table k pos left g a b hg e hk =
+  let f : 8 * g ≤ length (index left (drop pos table)) = index-len g left a b (drop pos table) (omega hg) in
+  let n : length (drop k xs) ≡ length xs - k = length-drop k xs in
+  let n2 : length (index left (drop pos table)) ≡ length xs - k = rw e at n in
+  omega (n2, f, hk)
+
+pub jump-pos : (table : List ℕ) (pos n : ℕ) → pos ≤ length table → pos + span n (drop pos table) ≤ length table
+jump-pos table pos n h =
+  let f : span n (drop pos table) ≤ length (drop pos table) = span-le n (drop pos table) in
+  let a : length (drop pos table) ≡ length table - pos = length-drop pos table in
+  omega (f, a, h)
+
+pub jump-idx : (table : List ℕ) (idx pos left g a b : ℕ) → g ≡ run left a b (drop pos table) → idx ≤ pos
+  → idx + g ≤ pos + span g (drop pos table)
+jump-idx table idx pos left g a b hg h =
+  let f : g ≤ span g (drop pos table) = span-ge g left a b (drop pos table) (omega hg) in
+  omega (f, h)
+
+pub jump-left : (left g a b : ℕ) (t : List ℕ) → g ≡ run left a b t → g ≤ left
+jump-left left g a b t hg = omega (hg, run-le left a b t)
+
+pub jump-lookup : (table method path : List ℕ) (left idx pos g kl kh pl ph : ℕ) (seen : Bool)
+  → g ≡ run left kl kh (drop pos table) → ¬ (kl ≡ 0) → ¬ ((kl ≡ pl) × (kh ≡ ph)) → pl ≡ path_len path → ph ≡ key_head path
+  → lookup left idx seen pos (drop pos table) method path
+    ≡ lookup (left - g) (idx + g) seen (pos + span g (drop pos table)) (drop (pos + span g (drop pos table)) table) method path
+jump-lookup table method path left idx pos g kl kh pl ph seen hg z d hpl hph =
+  let s : drop (pos + span g (drop pos table)) table ≡ drop (span g (drop pos table)) (drop pos table)
+    = sym (drop-drop (span g (drop pos table)) pos table) in
+  rw s (lookup-jump g left idx pos seen (drop pos table) method path kl kh pl ph (omega hg) z d hpl hph)
+
+-- One more line of a run, as the loop of `group` reads it.
+pub run-hit : (f a b : ℕ) (r : List ℕ) → 0 < f → ¬ (length r ≡ 0)
+  → key_len (drop (mlen r + 1) (line r)) ≡ a → key_head (drop (mlen r + 1) (line r)) ≡ b
+  → run f a b r ≡ suc (run (f - 1) a b (drop (next r) r))
+run-hit zero a b r h d ea eb = absurd (omega h)
+run-hit (suc f) a b r h d ea eb =
+  let ez : eqb (length r) 0 ≡ false = grind d in
+  let e1 : eqb (key_len (drop (mlen r + 1) (line r))) a ≡ true = grind ea in
+  let e2 : eqb (key_head (drop (mlen r + 1) (line r))) b ≡ true = grind eb in
+  let m : suc f - 1 ≡ f = omega in
+  rw (ez, e1, e2, m) refl
+
+pub run-miss-a : (f a b : ℕ) (r : List ℕ) → ¬ (key_len (drop (mlen r + 1) (line r)) ≡ a) → run f a b r ≡ 0
+run-miss-a zero a b r d = refl
+run-miss-a (suc f) a b r d = step (eqb (length r) 0) refl
+  where
+    step : (c : Bool) → eqb (length r) 0 ≡ c → run (suc f) a b r ≡ 0
+    step true e = rw e refl
+    step false e =
+      let e1 : eqb (key_len (drop (mlen r + 1) (line r))) a ≡ false = grind d in
+      rw (e, e1) refl
+
+pub run-miss-b : (f a b : ℕ) (r : List ℕ) → ¬ (key_head (drop (mlen r + 1) (line r)) ≡ b) → run f a b r ≡ 0
+run-miss-b zero a b r d = refl
+run-miss-b (suc f) a b r d = step (eqb (length r) 0) refl (eqb (key_len (drop (mlen r + 1) (line r))) a) refl
+  where
+    step : (c : Bool) → eqb (length r) 0 ≡ c → (c2 : Bool) → eqb (key_len (drop (mlen r + 1) (line r))) a ≡ c2 → run (suc f) a b r ≡ 0
+    step true e c2 e2 = rw e refl
+    step false e false e2 = rw (e, e2) refl
+    step false e true e2 =
+      let e1 : eqb (key_head (drop (mlen r + 1) (line r))) b ≡ false = grind d in
+      rw (e, e2, e1) refl
+
+pub run-empty : (f a b : ℕ) (r : List ℕ) → length r ≡ 0 → run f a b r ≡ 0
+run-empty zero a b r h = refl
+run-empty (suc f) a b [] h = refl
+run-empty (suc f) a b (x ∷ xs) h = absurd (grind h)
+
+pub run-fuel : (f a b : ℕ) (r : List ℕ) → f ≤ 0 → run f a b r ≡ 0
+run-fuel zero a b r h = refl
+run-fuel (suc f) a b r h = absurd (omega h)
+
+pub span-zero : (r : List ℕ) → span 0 r ≡ 0
+span-zero r = refl
+
+pub span-suc : (n : ℕ) (r : List ℕ) → span (suc n) r ≡ next r + span n (drop (next r) r)
+span-suc n r = refl
+
+-- The same facts with the run as the index holds it, for the tactic.
+pub run-index : (xs table : List ℕ) (k pos left a b : ℕ) → drop k xs ≡ index left (drop pos table)
+  → drop (k + 8 * run left a b (drop pos table)) xs
+    ≡ index (left - run left a b (drop pos table)) (drop (pos + span (run left a b (drop pos table)) (drop pos table)) table)
+run-index xs table k pos left a b e = jump-index xs table k pos left (run left a b (drop pos table)) a b refl e
+
+pub run-room : (xs table : List ℕ) (k pos left a b : ℕ) → drop k xs ≡ index left (drop pos table) → k ≤ length xs
+  → k + 8 * run left a b (drop pos table) ≤ length xs
+run-room xs table k pos left a b e hk = jump-room xs table k pos left (run left a b (drop pos table)) a b refl e hk
+
+pub run-mul : (xs table : List ℕ) (k pos left a b : ℕ) → drop k xs ≡ index left (drop pos table) → k ≤ length xs
+  → 8 * run left a b (drop pos table) ≤ length xs
+run-mul xs table k pos left a b e hk = omega (run-room xs table k pos left a b e hk)
+
+pub run-idx : (table : List ℕ) (idx pos left a b : ℕ) → idx ≤ pos
+  → idx + run left a b (drop pos table) ≤ pos + span (run left a b (drop pos table)) (drop pos table)
+run-idx table idx pos left a b h = jump-idx table idx pos left (run left a b (drop pos table)) a b refl h
+
+pub run-lookup-len : (table method path : List ℕ) (left idx pos a b pl ph : ℕ) (seen : Bool)
+  → ¬ (a ≡ 0) → ¬ (a ≡ pl) → pl ≡ path_len path → ph ≡ key_head path
+  → lookup left idx seen pos (drop pos table) method path
+    ≡ lookup (left - run left a b (drop pos table)) (idx + run left a b (drop pos table)) seen
+        (pos + span (run left a b (drop pos table)) (drop pos table))
+        (drop (pos + span (run left a b (drop pos table)) (drop pos table)) table) method path
+run-lookup-len table method path left idx pos a b pl ph seen z d hpl hph =
+  jump-lookup table method path left idx pos (run left a b (drop pos table)) a b pl ph seen refl z (λ both. d both.0) hpl hph
+
+pub run-lookup-head : (table method path : List ℕ) (left idx pos a b pl ph : ℕ) (seen : Bool)
+  → ¬ (a ≡ 0) → ¬ (b ≡ ph) → pl ≡ path_len path → ph ≡ key_head path
+  → lookup left idx seen pos (drop pos table) method path
+    ≡ lookup (left - run left a b (drop pos table)) (idx + run left a b (drop pos table)) seen
+        (pos + span (run left a b (drop pos table)) (drop pos table))
+        (drop (pos + span (run left a b (drop pos table)) (drop pos table)) table) method path
+run-lookup-head table method path left idx pos a b pl ph seen z d hpl hph =
+  jump-lookup table method path left idx pos (run left a b (drop pos table)) a b pl ph seen refl z (λ both. d both.1) hpl hph
+
+-- The four numbers of a line of the index that a jump reads.
+pub entry : (xs t : List ℕ) (k left kl kh g bv : ℕ) → 0 < left → ¬ (length t ≡ 0) → drop k xs ≡ index left t
+  → get_elem? (drop k xs) 4 ≡ some kl → get_elem? (drop k xs) 5 ≡ some kh
+  → get_elem? (drop k xs) 6 ≡ some g → get_elem? (drop k xs) 7 ≡ some bv
+  → (kl ≡ key_len (drop (mlen t + 1) (line t))) × (kh ≡ key_head (drop (mlen t + 1) (line t)))
+    × (g ≡ run left (key_len (drop (mlen t + 1) (line t))) (key_head (drop (mlen t + 1) (line t))) t) × (bv ≡ span (run left (key_len (drop (mlen t + 1) (line t))) (key_head (drop (mlen t + 1) (line t))) t) t)
+entry xs t k left kl kh g bv h d e h4 h5 h6 h7 =
+  let f4 = rw (e, index-step left t h d) at h4 in
+  let f5 = rw (e, index-step left t h d) at h5 in
+  let f6 = rw (e, index-step left t h d) at h6 in
+  let f7 = rw (e, index-step left t h d) at h7 in
+  (grind_qf only f4, grind_qf only f5, grind_qf only f6, grind_qf only f7)
+
+-- No overflow in `8 * g`.
+pub jump-mul : (xs t : List ℕ) (k left g a b A : ℕ) → g ≡ run left a b t → drop k xs ≡ index left t
+  → 2 * length xs < A → 8 * g < A
+jump-mul xs t k left g a b A hg e hA =
+  let f : 8 * g ≤ length (index left t) = index-len g left a b t (omega hg) in
+  let n : length (drop k xs) ≡ length xs - k = length-drop k xs in
+  let n2 : length (index left t) ≡ length xs - k = rw e at n in
+  omega (f, n2, hA)
+
+-- One jump keeps the invariant of the loop of `dispatch_indexed`.
+pub jump-all : (xs table method path : List ℕ) (k pos left idx g bv kl kh pl ph k2 pos2 left2 idx2 : ℕ) (seen : Bool) (D : _)
+  → lookup left idx seen pos (drop pos table) method path ≡ D
+  → drop k xs ≡ index left (drop pos table) → k ≤ length xs → pos ≤ length table → idx ≤ pos
+  → kl ≡ key_len (drop (mlen (drop pos table) + 1) (line (drop pos table)))
+  → kh ≡ key_head (drop (mlen (drop pos table) + 1) (line (drop pos table)))
+  → g ≡ run left (key_len (drop (mlen (drop pos table) + 1) (line (drop pos table))))
+         (key_head (drop (mlen (drop pos table) + 1) (line (drop pos table)))) (drop pos table)
+  → bv ≡ span (run left (key_len (drop (mlen (drop pos table) + 1) (line (drop pos table))))
+         (key_head (drop (mlen (drop pos table) + 1) (line (drop pos table)))) (drop pos table)) (drop pos table)
+  → ¬ (kl ≡ 0) → ¬ ((kl ≡ pl) × (kh ≡ ph)) → pl ≡ path_len path → ph ≡ key_head path
+  → k2 ≡ k + 8 * g → pos2 ≡ pos + bv → left2 ≡ left - g → idx2 ≡ idx + g
+  → (lookup left2 idx2 seen pos2 (drop pos2 table) method path ≡ D)
+    × (drop k2 xs ≡ index left2 (drop pos2 table)) × (k2 ≤ length xs) × (pos2 ≤ length table) × (idx2 ≤ pos2)
+jump-all xs table method path k pos left idx g bv kl kh pl ph k2 pos2 left2 idx2 seen D
+    inv e hk hp hi k4 k5 g6 b7 z d hpl hph hk2 hpos2 hl2 hi2 =
+  let hg : g ≡ run left kl kh (drop pos table) = rw (k4, k5) g6 in
+  let hb : bv ≡ span g (drop pos table) = rw g6 b7 in
+  let L = jump-lookup table method path left idx pos g kl kh pl ph seen hg z d hpl hph in
+  (rw (hl2, hi2, hpos2, hb) (sym L ∙ inv),
+   rw (hk2, hl2, hpos2, hb) (jump-index xs table k pos left g kl kh hg e),
+   rw hk2 (jump-room xs table k pos left g kl kh hg e hk),
+   rw (hpos2, hb) (jump-pos table pos g hp),
+   rw (hi2, hpos2, hb) (jump-idx table idx pos left g kl kh hg hi))

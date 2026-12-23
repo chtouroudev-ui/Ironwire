@@ -44,7 +44,7 @@ impl RouteTable {
         &self.table
     }
 
-    /// A few numbers for each line of the table (six today); see `router::compile`.
+    /// A few numbers for each line of the table (eight today); see `router::compile`.
     pub fn index(&self) -> &[usize] {
         &self.index
     }

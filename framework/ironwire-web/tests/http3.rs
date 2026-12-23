@@ -488,10 +488,9 @@ async fn heads_of_http_3() {
     for (fields, good) in &cases {
         let shown: Vec<_> =
             fields.iter().map(|it| (String::from_utf8_lossy(it.0), String::from_utf8_lossy(it.1))).collect();
-        // `h3` compares the authority and `Host` by their letters, and leaves out a `:status`.
+        // `h3` compares the authority and `Host` by their letters.
         let good = match fields.last().unwrap() {
             (b"host", b"LOCALHOST") => &false,
-            (b":status", _) => &true,
             _ => good,
         };
         let answer = server.raw().await.ask(&head(fields)).await;
@@ -508,9 +507,156 @@ async fn heads_of_http_3() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    // Nobody gets a trailer, and `h3` says nothing about the fields in it that do not belong there.
+    for (name, good) in [(&b"x-a"[..], true), (b":path", true), (b":other", false)] {
+        let all = [post_head(&[]), frame(DATA, b"abc"), head(&[(name, b"/b")])].concat();
+        let answer = server.raw().await.ask(&all).await;
+        assert_eq!(answer.as_ref().is_ok_and(|it| it.0 == 200), good, "{answer:?}");
+    }
     let fields = [&cases[0].0[..], &[(b"cookie", b"a=b"), (b"cookie", b"c=d")]].concat();
     let text = String::from_utf8(server.raw().await.ask(&head(&fields)).await.unwrap().1).unwrap();
     assert!(text.contains(r#"cookie=\"a=b; c=d\""#), "{text}");
+}
+
+/// A client may be gone at any moment, also before the server has told its settings.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn clients_that_leave_at_once() {
+    let server = Arc::new(start_3(quiet()).await);
+    let clients = (0..8).map(|seed| {
+        let server = server.clone();
+        tokio::spawn(async move {
+            for at in 0..60 {
+                let (_endpoint, conn) = server.quic_with(HERE, TransportConfig::default()).await;
+                let how = seed + at;
+                if how % 4 > 0 {
+                    let mut control = conn.open_uni().await.unwrap();
+                    let _ = control.write_all(&[0, 4, 0][..how % 4]).await;
+                }
+                if how % 8 > 3
+                    && let Ok((mut send, _)) = conn.open_bi().await
+                {
+                    let head = get_head("/big");
+                    let _ = send.write_all(&head[..head.len() * (how % 3) / 2]).await;
+                }
+                if how % 5 > 0 {
+                    sleep(Duration::from_micros(300 * (how % 5) as u64)).await;
+                }
+                conn.close(VarInt::from_u32(256), b"");
+            }
+        })
+    });
+    for client in clients.collect::<Vec<_>>() {
+        client.await.unwrap();
+    }
+    sleep(SHORT).await;
+    // A panic of the server would have ended the test.
+    server.is_well().await;
+}
+
+/// An answer that is too long to wait for its client, while nothing else does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_that_is_too_long() {
+    let server = start_3(quiet()).await;
+    let raw = server.raw().await;
+    let mut one = raw.whole(&get_head("/huge")).await;
+    timeout(PATIENCE, one.read_exact(&mut [0; 6])).await.unwrap().unwrap();
+    // The other has the one place of the connection.
+    assert_eq!(raw.ask(&get_head("/huge")).await.unwrap().0, 503);
+    one.stop(VarInt::from_u64(CANCELLED).unwrap()).unwrap();
+    sleep(SHORT / 2).await;
+    let begin = Instant::now();
+    let answers = all_at_once(&server.raw().await, 30, "/slow").await;
+    assert!(answers.iter().all(|it| *it == Ok((200, 4))), "{answers:?}");
+    assert!(begin.elapsed() < Duration::from_secs(3), "{:?}", begin.elapsed());
+}
+
+/// Between a client and the server. From some moment on, only one more packet of each client gets
+/// through, so the server never hears that an answer has arrived.
+struct Relay {
+    address: SocketAddr,
+    is_closed: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Relay {
+    async fn new(server: SocketAddr) -> Relay {
+        let outside = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let inside = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        inside.connect(server).await.unwrap();
+        let relay = Relay { address: outside.local_addr().unwrap(), is_closed: Arc::default() };
+        let client = Arc::new(std::sync::Mutex::new(None));
+        let (from, to, is_closed, its) = (outside.clone(), inside.clone(), relay.is_closed.clone(), client.clone());
+        tokio::spawn(async move {
+            let (mut bytes, mut left) = ([0; 2000], 1);
+            while let Ok((length, peer)) = from.recv_from(&mut bytes).await {
+                *its.lock().unwrap() = Some(peer);
+                if is_closed.load(Relaxed) {
+                    if left == 0 {
+                        continue;
+                    }
+                    left -= 1;
+                }
+                let _ = to.send(&bytes[..length]).await;
+            }
+        });
+        tokio::spawn(async move {
+            let mut bytes = [0; 2000];
+            while let Ok(length) = inside.recv(&mut bytes).await {
+                let peer = *client.lock().unwrap();
+                let _ = outside.send_to(&bytes[..length], peer.unwrap()).await;
+            }
+        });
+        relay
+    }
+}
+
+/// So many clients that ask for one answer each and never acknowledge it, and how many bytes the
+/// server has kept for them.
+async fn without_acknowledgments(server: &Running, count: usize) -> (Vec<(Relay, Raw, RecvStream)>, usize) {
+    let mut all = Vec::new();
+    for _ in 0..count {
+        let relay = Relay::new(server.address).await;
+        let mut transport = TransportConfig::default();
+        transport.mtu_discovery_config(None);
+        let endpoint = endpoint(HERE);
+        let config = server.settings("h3", transport);
+        let connecting = endpoint.connect_with(config, relay.address, "localhost").unwrap();
+        let conn = timeout(PATIENCE, connecting).await.unwrap().unwrap();
+        let mut control = conn.open_uni().await.unwrap();
+        control.write_all(&[0, 4, 0]).await.unwrap();
+        all.push((relay, Raw { endpoint, conn, control }));
+    }
+    sleep(SHORT).await;
+    let before = server.seen.done.load(Relaxed);
+    let mut open = Vec::new();
+    for (relay, raw) in all {
+        relay.is_closed.store(true, Relaxed);
+        let answer = raw.whole(&get_head("/counted")).await;
+        open.push((relay, raw, answer));
+    }
+    sleep(SHORT * 3).await;
+    (open, server.seen.done.load(Relaxed) - before)
+}
+
+/// Such a client can go on for ever, so what is kept for those of one address has an end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn answers_that_nobody_acknowledges() {
+    let server = start_3(quiet()).await;
+    // Those that say so have given back what they used.
+    let mut honest = Vec::new();
+    for _ in 0..70 {
+        let raw = server.raw().await;
+        assert_eq!(raw.ask(&get_head("/big")).await.unwrap().1.len(), 3_000_000);
+        honest.push(raw);
+    }
+    let (_one, kept) = without_acknowledgments(&server, 1).await;
+    assert!((1000 << 10..1100 << 10).contains(&kept), "{kept}");
+    let (_all, kept) = without_acknowledgments(&server, 99).await;
+    // 63 with 1 MiB, and 36 with 32 KiB; and of each the part that waits.
+    let most = (63 << 20) + ((36 * 32 + 99 * 16) << 10);
+    assert!((63 << 20..most).contains(&kept), "{kept}");
+    server.is_well().await;
+    let client = &mut server.client_from(NEIGHBOUR).await;
+    assert_eq!(ask(client, "GET", "/big", b"").await.unwrap().1.len(), 3_000_000);
 }
 
 #[tokio::test]
@@ -1213,6 +1359,49 @@ async fn worst_cases() {
     let good = answers.iter().filter(|it| matches!(it, Ok((200, _)))).count();
     println!("{name}: {count} connections, {} MiB more, with the client", most - before);
     println!("    a neighbour got {good} of 30 in {:?}", begin.elapsed());
+}
+
+/// Packets of clients that do not exist, as fast as they come, for framework/README.md.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+#[ignore = "it measures"]
+async fn first_packets_without_end() {
+    let server = Arc::new(start_3(quiet()).await);
+    let packet = first_packets(&server).await.0;
+    let sent = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    for count in [0, 1, 2, 4] {
+        let is_over = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let floods = (0..count).map(|_| {
+            let (packet, address) = (packet.clone(), server.address);
+            let (sent, is_over) = (sent.clone(), is_over.clone());
+            std::thread::spawn(move || {
+                let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+                while !is_over.load(Relaxed) {
+                    sent.fetch_add(usize::from(socket.send_to(&packet, address).is_ok()), Relaxed);
+                }
+            })
+        });
+        let floods: Vec<_> = floods.collect();
+        let (before, begin) = (sent.load(Relaxed), Instant::now());
+        let (mut quic, mut tcp) = (Vec::new(), Vec::new());
+        for _ in 0..20 {
+            let endpoint = endpoint(HERE);
+            let connecting =
+                endpoint.connect_with(server.settings("h3", TransportConfig::default()), server.address, "localhost");
+            let since = Instant::now();
+            let is_there = timeout(PATIENCE / 2, connecting.unwrap()).await.is_ok_and(|it| it.is_ok());
+            quic.push(if is_there { since.elapsed().as_millis() } else { 99_999 });
+            let since = Instant::now();
+            server.connect(&["http/1.1"]).await;
+            tcp.push(since.elapsed().as_millis());
+        }
+        let rate = (sent.load(Relaxed) - before) as f64 / begin.elapsed().as_secs_f64();
+        is_over.store(true, Relaxed);
+        floods.into_iter().for_each(|it| it.join().unwrap());
+        quic.sort();
+        tcp.sort();
+        println!("{count} floods, {rate:.0} packets/s, ms: HTTP/3 {quic:?}, HTTPS {tcp:?}");
+    }
+    server.is_well().await;
 }
 
 /// A client that is gone without a word is found out.

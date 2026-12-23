@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.router.crate.given use seg_len-given, same-given, seg_eq-given, match_route-given, param-given, until_bytes-given, until-given, dispatch-given, slashes-given, compile-given, dispatch_indexed-given, parse_number-given, check_value-given, query_value-given
+from Rattle.router.crate.given use seg_len-given, same-given, seg_eq-given, match_route-given, param-given, until_bytes-given, until-given, dispatch-given, slashes-given, compile-given, dispatch_indexed-given, group-given, parse_number-given, check_value-given, query_value-given
 use Rattle.router.specs as specs
 from RattleGenerated.Prelude use drop, length, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
 
@@ -91,6 +91,18 @@ slashes = record {
   loop-b = λ now.
     (now.n + specs.slashes now.b-iterator ≡ specs.slashes now.buf.now)
     × (now.n + length now.b-iterator ≤ length now.buf.now);
+}
+
+-- The `count` lines in `bytes` have the key, the rest of the run follows.
+abbrev pub group {𝓁} : group-given {𝓁, _}
+group = record {
+  loop-fuel = λ now.
+    (now.count + specs.run now.fuel now.a now.b (drop now.bytes now.t.now) ≡ specs.run now.left now.a now.b now.t.now)
+    × (now.bytes + specs.span (specs.run now.fuel now.a now.b (drop now.bytes now.t.now)) (drop now.bytes now.t.now)
+        ≡ specs.span (specs.run now.left now.a now.b now.t.now) now.t.now)
+    × (now.bytes ≤ length now.t.now)
+    × (now.count + now.fuel ≤ now.left);
+  loop-fuel-measure = λ now. now.fuel;
 }
 
 -- The lines before `pos` are indexed in `out`, the rest will follow.

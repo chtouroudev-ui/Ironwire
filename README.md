@@ -73,7 +73,9 @@ does its half by refusing what could be read in two ways.
 
 1. **Is the proven version as fast as Rust?** On whole heads it is about twice
    as fast as httparse. On chunked bodies it is 6% slower than a loop over
-   httparse, and its router is 2.2 times slower than matchit. The proofs leave
+   httparse, and its router is about twice as slow as matchit on a table of
+   25 routes. Its index jumps over groups of routes that share a first
+   segment, which made a table of 110 routes 37% faster. The proofs leave
    no trace in the binary; these gaps come from the algorithms.
 2. **Do the proofs catch bugs that tests and fuzzing miss?** Some. Of 51 bugs
    that the proofs refused, 4 were caught by nothing else. Two were real holes in
