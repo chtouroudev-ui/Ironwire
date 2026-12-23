@@ -18,7 +18,7 @@ http3 = ["http2", "dep:h3", "dep:quinn"]
 bytes = "1"
 h2 = { version = "0.4.21", optional = true }
 # Its traits change from version to version.
-h3 = { version = "=0.0.9", optional = true }
+h3 = { version = "=0.0.9", features = ["i-implement-a-third-party-backend-and-opt-into-breaking-changes"], optional = true }
 http = "1"
 http-body = "1"
 httpdate = "1"

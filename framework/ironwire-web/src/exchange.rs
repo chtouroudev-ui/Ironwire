@@ -210,7 +210,9 @@ impl Unsent {
         let mut of_address = self.load.share.unsent.lock().unwrap_or_else(PoisonError::into_inner);
         let all = of_address.bytes + bytes - self.bytes;
         if all > MOST_UNSENT && bytes > self.bytes {
-            of_address.is_full = true;
+            // An answer that is too long by itself says nothing about others, and nobody would ever
+            // take what is not there.
+            of_address.is_full = of_address.bytes > 0;
             return false;
         }
         of_address.bytes = all;
@@ -571,6 +573,9 @@ fn check(
     let is_origin = target.starts_with('/') || (target == "*" && head.method == Method::OPTIONS);
     if !is_origin && head.method != Method::CONNECT {
         return Err(invalid("The path is not valid."));
+    }
+    if head.uri.scheme_str().is_some_and(str::is_empty) {
+        return Err(invalid("The scheme is empty."));
     }
     // `h2` has looked for these, and `h3` has not.
     let is_of_a_connection = OF_A_CONNECTION.iter().any(|it| head.headers.contains_key(it));

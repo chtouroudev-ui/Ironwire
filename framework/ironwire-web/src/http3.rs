@@ -13,6 +13,8 @@ use crate::exchange::{CONNECTION_WINDOW, Cut, Exchange, Gone, Load, MOST_HEAD, M
 use crate::server::{Seat, Share, Shared, Stage};
 use bytes::{Buf, Bytes};
 use h3::error::Code;
+use h3::proto::frame::Frame;
+use h3::qpack;
 use h3::quic::{self, ConnectionErrorIncoming, StreamErrorIncoming, StreamId, WriteBuf};
 use h3::server::{RequestResolver, RequestStream};
 use http::{StatusCode, Version};
@@ -48,8 +50,11 @@ const FREE_RESETS: usize = 100;
 /// (131) waits for ever with the answer in its hands if it is told that there is no need to send
 /// the rest (`H3_NO_ERROR`).
 const READ_ON: usize = 64 << 20;
-/// What is on its way to one client, which it has room for and has not acknowledged.
-const SEND_WINDOW: u64 = 1 << 20;
+/// What is on its way to one client, which it has room for and has not acknowledged. More for a
+/// connection that needs it, while those of its address have less than `MOST_ON_ITS_WAY` together.
+const FIRST_WINDOW: usize = 32 << 10;
+const SEND_WINDOW: usize = 1 << 20;
+const MOST_ON_ITS_WAY: usize = 64 << 20;
 /// A client that is gone is found out after this long, and one that is there is asked as often as
 /// `ASK`. How long one may stay without a request is up to `Config::idle_timeout`.
 const SILENCE: Duration = Duration::from_secs(30);
@@ -68,7 +73,7 @@ pub(crate) fn quic(tls: rustls::ServerConfig, most_streams: usize) -> io::Result
         .max_concurrent_uni_streams(OTHERS_AT_ONCE.into())
         .stream_receive_window(WINDOW.into())
         .receive_window(CONNECTION_WINDOW.into())
-        .send_window(SEND_WINDOW)
+        .send_window(FIRST_WINDOW as u64)
         .datagram_receive_buffer_size(None)
         .max_idle_timeout(Some(SILENCE.try_into().map_err(io::Error::other)?))
         .keep_alive_interval(Some(ASK));
@@ -114,8 +119,65 @@ struct Others {
     bytes: AtomicUsize,
 }
 
+/// How much of its answers a connection may keep until the client says that it has them. A client may
+/// never say so, and go on for as long as it likes.
+struct Window {
+    conn: quinn::Connection,
+    share: Arc<Share>,
+    size: Mutex<Size>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Size {
+    First,
+    More,
+    /// More, and it stays so, since the client has not acknowledged all in time.
+    Kept,
+}
+
+impl Window {
+    /// False if it has more already, or if its address has too much.
+    fn grow(&self) -> bool {
+        let mut size = lock(&self.size);
+        let more = |it: usize| Some(it + SEND_WINDOW).filter(|it| *it <= MOST_ON_ITS_WAY);
+        let all = &self.share.on_its_way;
+        if *size != Size::First || all.try_update(Ordering::Relaxed, Ordering::Relaxed, more).is_err() {
+            return false;
+        }
+        *size = Size::More;
+        self.conn.set_send_window(SEND_WINDOW as u64);
+        true
+    }
+
+    fn keep(&self) {
+        let mut size = lock(&self.size);
+        if *size == Size::More {
+            *size = Size::Kept;
+        }
+    }
+
+    /// The client has all that was sent.
+    fn shrink(&self) {
+        let mut size = lock(&self.size);
+        if *size == Size::More {
+            *size = Size::First;
+            self.conn.set_send_window(FIRST_WINDOW as u64);
+            self.share.on_its_way.fetch_sub(SEND_WINDOW, Ordering::Relaxed);
+        }
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        if *lock(&self.size) != Size::First {
+            self.share.on_its_way.fetch_sub(SEND_WINDOW, Ordering::Relaxed);
+        }
+    }
+}
+
 /// What `h3` does not tell about the stream of a request.
 struct Side {
+    window: Arc<Window>,
     read: Mutex<Read>,
     /// What the client is told if the stream is dropped before the answer is complete. 0 if that is
     /// no error: `h3` has then answered by itself, to a head that is too long.
@@ -153,6 +215,7 @@ struct Quic {
     opener: Opener,
     cost: Arc<Others>,
     load: Arc<Load>,
+    window: Arc<Window>,
     fresh: Arc<Mutex<Option<Fresh>>>,
 }
 
@@ -196,8 +259,11 @@ impl quic::Connection<Bytes> for Quic {
     type OpenStreams = Opener;
 
     fn poll_accept_recv(&mut self, cx: &mut Context<'_>) -> Poll<Result<In, ConnectionErrorIncoming>> {
-        let stream = ready!(self.others.as_mut().poll(cx)).map_err(over)?;
+        // Here and below, `h3` may ask again after an error, and a future that is done must not be
+        // polled.
+        let next = ready!(self.others.as_mut().poll(cx));
         self.others = next_other(&self.conn);
+        let stream = next.map_err(over)?;
         if self.cost.streams.fetch_add(1, Ordering::Relaxed) >= MOST_OTHERS {
             close(&self.conn, Code::H3_EXCESSIVE_LOAD, b"too many streams");
         }
@@ -205,10 +271,11 @@ impl quic::Connection<Bytes> for Quic {
     }
 
     fn poll_accept_bidi(&mut self, cx: &mut Context<'_>) -> Poll<Result<Both, ConnectionErrorIncoming>> {
-        let (send, stream) = ready!(self.requests.as_mut().poll(cx)).map_err(over)?;
+        let next = ready!(self.requests.as_mut().poll(cx));
         self.requests = next_request(&self.conn);
+        let (send, stream) = next.map_err(over)?;
         let read = Read { part: Part::new(&self.load), left: UNREAD, is_full: false };
-        let side = Arc::new(Side { read: Mutex::new(read), code: AtomicU64::new(0) });
+        let side = Arc::new(Side { window: self.window.clone(), read: Mutex::new(read), code: AtomicU64::new(0) });
         let stopped = Box::pin(send.stopped());
         *lock(&self.fresh) = Some(Fresh { side: side.clone(), stopped });
         let out = Out { stream: send, writing: None, side: Some(side.clone()), is_done: false };
@@ -239,8 +306,9 @@ impl quic::OpenStreams<Bytes> for Opener {
             let conn = self.conn.clone();
             Box::pin(async move { conn.open_uni().await })
         });
-        let stream = ready!(opening.as_mut().poll(cx)).map_err(lost)?;
+        let opened = ready!(opening.as_mut().poll(cx));
         self.opening = None;
+        let stream = opened.map_err(lost)?;
         Poll::Ready(Ok(Out { stream, writing: None, side: None, is_done: false }))
     }
 
@@ -277,7 +345,11 @@ struct Out {
 impl quic::SendStream<Bytes> for Out {
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), StreamErrorIncoming>> {
         while let Some(data) = self.writing.as_mut().filter(|it| it.has_remaining()) {
-            let written = ready!(Pin::new(&mut self.stream).poll_write(cx, data.chunk()));
+            let written = match Pin::new(&mut self.stream).poll_write(cx, data.chunk()) {
+                Poll::Ready(it) => it,
+                Poll::Pending if self.side.as_ref().is_some_and(|it| it.window.grow()) => continue,
+                Poll::Pending => return Poll::Pending,
+            };
             data.advance(written.map_err(|error| match error {
                 WriteError::Stopped(code) => StreamErrorIncoming::StreamTerminated { error_code: code.into() },
                 WriteError::ConnectionLost(error) => lost(error),
@@ -479,6 +551,8 @@ pub(crate) async fn run(
     // Until when the next request has to begin.
     let mut idle = Instant::now() + config.first_request_timeout;
 
+    let window = Window { conn: conn.clone(), share: share.clone(), size: Mutex::new(Size::First) };
+    let window = Arc::new(window);
     let load = Load::new(&shared, share);
     let fresh = Arc::new(Mutex::new(None));
     let quic = Quic {
@@ -487,6 +561,7 @@ pub(crate) async fn run(
         opener: Opener { conn: conn.clone(), opening: None },
         cost: Arc::default(),
         load: load.clone(),
+        window: window.clone(),
         fresh: fresh.clone(),
         conn: conn.clone(),
     };
@@ -541,6 +616,7 @@ pub(crate) async fn run(
                     _ => given_up += 1,
                 }
                 if running.is_empty() {
+                    window.shrink();
                     idle = Instant::now() + config.idle_timeout;
                     if let Some(seat) = &seat {
                         seat.waits();
@@ -580,16 +656,34 @@ pub(crate) async fn run(
     while running.join_next().await.is_some() {}
 }
 
+/// Whether a head has what `h3` leaves out without a word (RFC 9114, sections 4.3 and 4.4): a field of
+/// answers, and a CONNECT with more than an authority. Nobody has allowed a client to use `:protocol`.
+fn is_malformed(mut head: Bytes) -> bool {
+    // It says by itself what is wrong with one that it cannot decode.
+    let Ok(head) = qpack::decode_stateless(&mut head, MOST_HEAD.into()) else { return false };
+    let is_connect = head.fields.iter().any(|it| *it.name == *b":method" && *it.value == *b"CONNECT");
+    head.fields.iter().any(|it| match &*it.name {
+        b":status" | b":protocol" => true,
+        b":path" | b":scheme" => is_connect,
+        _ => false,
+    })
+}
+
 /// An error if the client is gone, or does not want the answer.
 async fn serve(
-    resolver: RequestResolver<Quic, Bytes>,
+    mut resolver: RequestResolver<Quic, Bytes>,
     fresh: Fresh,
     peer: SocketAddr,
     shared: Arc<Shared>,
     load: Arc<Load>,
 ) -> Result<(), Gone> {
     let Fresh { side, stopped } = fresh;
-    let mut head = Box::pin(resolver.resolve_request());
+    let mut is_wrong = false;
+    let mut head = Box::pin(async {
+        let frame = std::future::poll_fn(|cx| resolver.frame_stream.poll_next(cx)).await;
+        is_wrong = matches!(&frame, Ok(Some(Frame::Headers(it))) if is_malformed(it.clone()));
+        resolver.accept_with_frame(frame)?.resolve().await
+    });
     let (request, stream) = match timeout(shared.config.read_timeout, &mut head).await {
         Ok(Ok(it)) => it,
         Ok(Err(error)) => {
@@ -602,8 +696,7 @@ async fn serve(
         }
     };
     drop(head);
-    // Only a CONNECT can have one, and `h3` gives it to any.
-    if request.extensions().get::<h3::ext::Protocol>().is_some() {
+    if is_wrong {
         side.code.store(Code::H3_MESSAGE_ERROR.value(), Ordering::Relaxed);
         return Err(Gone);
     }
@@ -616,7 +709,8 @@ async fn serve(
     match timeout(wait, &mut exchange.wire.stopped).await {
         Ok(Ok(Some(code))) if code != number(Code::H3_NO_ERROR) => return Err(Gone),
         Ok(Err(_)) => return Err(Gone),
-        _ => {}
+        Ok(Ok(_)) => {}
+        Err(_) => exchange.wire.side.window.keep(),
     }
     exchange.wire.read_on(wait).await;
     Ok(())

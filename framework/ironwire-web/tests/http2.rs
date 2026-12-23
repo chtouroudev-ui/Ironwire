@@ -453,6 +453,15 @@ async fn heads_of_http_2() {
             );
         }
     }
+    // Nobody gets a trailer, and `h2` does not mind one with a path.
+    for (name, good) in [(&b"x-a"[..], true), (b":status", false), (b":path", true), (b":other", false)] {
+        let mut wire = server.wire().await;
+        wire.send(&frame(HEADERS, END_HEADERS, 1, &post_block(&[]))).await;
+        wire.send(&frame(DATA, 0, 1, b"abc")).await;
+        wire.send(&frame(HEADERS, WHOLE, 1, &block(&[(name, b"b")]))).await;
+        let answer = wire.answer(1).await;
+        assert_eq!(answer.as_ref().is_ok_and(|it| it.0 == 200), good, "{name:?} {answer:?}");
+    }
     // The parts of a cookie are one field.
     let mut wire = server.wire().await;
     wire.send(&frame(HEADERS, WHOLE, 1, &block(&with(&[(b"cookie", b"a=b"), (b"cookie", b"c=d")])))).await;
@@ -1255,6 +1264,25 @@ async fn answers_that_nobody_takes() {
         assert!(frame.kind != RST_STREAM && frame.kind != GOAWAY, "{frame:?}");
     }
     assert_eq!(server.seen.begun.load(Relaxed), begun + 8);
+}
+
+/// One that is too long to wait for its client, while nothing else does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_that_is_too_long() {
+    let server = start(quiet()).await;
+    let mut wire = server.wire_with(&[(4, 0), NO_TABLE]).await;
+    wire.send(&[1, 3].map(|it| frame(HEADERS, WHOLE, it, &get_block("/huge"))).concat()).await;
+    let mut statuses = [0; 2];
+    for status in &mut statuses {
+        *status = wire.find(|it| it.kind == HEADERS).await.status();
+    }
+    statuses.sort();
+    assert_eq!(statuses, [200, 503]);
+    // That connection stays, and with it what is known of its address.
+    let begin = Instant::now();
+    let answers = all_at_once(&server.client().await, 30, "/slow").await;
+    assert!(answers.iter().all(|it| *it == (200, 4)), "{answers:?}");
+    assert!(begin.elapsed() < Duration::from_secs(3), "{:?}", begin.elapsed());
 }
 
 /// Answers in parts hold one part each, and keep their place while they are made. So do rules that
