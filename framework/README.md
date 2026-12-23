@@ -53,6 +53,8 @@ Beside the modules:
 
 - `starter`: what `scripts/new-app.sh` makes a new application of.
 - `examples/crud`: a sample application, see [below](#the-sample-application).
+  `examples/soak`: an application and its clients that run for weeks, see
+  [docs/soak.md](../docs/soak.md).
   `examples/shop`: two services that call each other and share events, see
   [Two services](#two-services). `examples/bench-crud`: the service of
   `bench/crud/SPEC.md`, to compare with other stacks.
