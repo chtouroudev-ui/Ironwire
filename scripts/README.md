@@ -10,6 +10,11 @@
   bazel, cargo and awk.
 - `load.sh [CONNECTIONS] [REQUESTS]`: runs the experimental server under
   load and checks its answers; see `docs/benchmarks.md`.
+- `mutants.py OUT_DIR [CASES] [IDS]`: plants again, one at a time, the
+  bugs that the checker rejected while the crates were proven, in a scratch
+  copy built with `proved = False`, and runs the crate tests, the
+  conformance cases and the fuzzer against each. It edits files in place,
+  so run it in a copy. Results: `docs/benchmarks/2026-12-23-mutants/`.
 - `fuzz.sh [CASES] [THREADS] [threads | epoll WORKERS] [SEED]`: sends
   mutated requests to the experimental server, checks that every answer
   is whole and well framed and that the server never hangs or dies, and
