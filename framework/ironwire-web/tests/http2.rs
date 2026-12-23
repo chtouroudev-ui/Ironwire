@@ -1,218 +1,20 @@
 //! HTTP/2 over real TLS: with the client of `h2`, and with frames that no client would send.
 //! Each known attack is played here against a server with the usual limits.
 
+mod common;
+
+use common::*;
 use ironwire_test::TestResponse;
 use ironwire_web::*;
-use rcgen::{CertifiedKey, generate_simple_self_signed};
-use std::net::SocketAddr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpSocket, TcpStream};
-use tokio::sync::oneshot;
-use tokio::task::JoinHandle;
+use tokio::net::TcpStream;
 use tokio::time::{Instant, sleep, timeout};
-use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
-use tokio_rustls::rustls::crypto::aws_lc_rs::default_provider;
-use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
-use tokio_rustls::rustls::{ClientConfig, RootCertStore};
-
-const PATIENCE: Duration = Duration::from_secs(20);
-const SHORT: Duration = Duration::from_millis(400);
-
-/// What handlers have done.
-#[derive(Clone, Default)]
-struct Seen {
-    begun: Arc<AtomicUsize>,
-    now: Arc<AtomicUsize>,
-    most: Arc<AtomicUsize>,
-    done: Arc<AtomicUsize>,
-}
-
-fn app(seen: Seen) -> App {
-    Router::new()
-        .route("/hello", get(async || "hello"))
-        .route("/echo", post(async |body: Bytes| body))
-        .route("/big", get(async || "x".repeat(3_000_000)))
-        .route("/none", get(async || StatusCode::NO_CONTENT))
-        .route("/not-modified", get(async || StatusCode::NOT_MODIFIED))
-        .route("/continue", get(async || StatusCode::CONTINUE))
-        .route("/panic", get(async || -> &'static str { panic!("on purpose") }))
-        .route("/framing", get(async || ([("content-length", "3"), ("connection", "x"), ("keep-alive", "y")], "hello")))
-        .route("/users/:id", get(async |Path(id): Path<u64>| id.to_string()))
-        .route("/stream", get(async || Response::new(Body::new(Parts(5, None)))))
-        .route("/broken", get(async || Response::new(Body::new(Parts(usize::MAX, None)))))
-        .route("/short", get(async || Response::new(Body::new(Parts(2, Some(9))))))
-        .route("/long", get(async || Response::new(Body::new(Parts(3, Some(10))))))
-        .route(
-            "/slow",
-            get(async |State(seen): State<Seen>| {
-                seen.begun.fetch_add(1, Relaxed);
-                seen.most.fetch_max(seen.now.fetch_add(1, Relaxed) + 1, Relaxed);
-                sleep(SHORT).await;
-                seen.now.fetch_sub(1, Relaxed);
-                seen.done.fetch_add(1, Relaxed);
-                "slow"
-            }),
-        )
-        .route(
-            "/heavy",
-            get(async |State(seen): State<Seen>| {
-                seen.begun.fetch_add(1, Relaxed);
-                sleep(SHORT).await;
-                "x".repeat(3_000_000)
-            }),
-        )
-        .route(
-            "/events",
-            get(async |State(seen): State<Seen>| {
-                seen.now.fetch_add(1, Relaxed);
-                Response::new(Body::new(Events(false, seen)))
-            }),
-        )
-        .route("/show", get(show).post(show))
-        .with_state(seen)
-}
-
-/// What a handler sees of a request, but its version.
-async fn show(request: Request) -> String {
-    let (head, body) = request.into_parts();
-    let mut fields: Vec<_> = head.headers.iter().map(|(name, value)| format!("{name}={value:?}")).collect();
-    fields.sort();
-    format!("{} {} {fields:?} {body:?}", head.method, head.uri)
-}
-
-/// A body that is a stream: so many parts, or one part and an error. It may say how long it is.
-struct Parts(usize, Option<u64>);
-
-impl http_body::Body for Parts {
-    type Data = Bytes;
-    type Error = std::io::Error;
-
-    fn poll_frame(
-        mut self: std::pin::Pin<&mut Self>,
-        _: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Option<Result<http_body::Frame<Bytes>, std::io::Error>>> {
-        std::task::Poll::Ready(match self.0 {
-            0 => None,
-            1_000_000 => Some(Err(std::io::Error::other("on purpose"))),
-            left => {
-                self.0 = if left == usize::MAX { 1_000_000 } else { left - 1 };
-                Some(Ok(http_body::Frame::data(Bytes::from_static(b"part"))))
-            }
-        })
-    }
-
-    fn size_hint(&self) -> http_body::SizeHint {
-        self.1.map_or(http_body::SizeHint::default(), http_body::SizeHint::with_exact)
-    }
-}
-
-/// A body of so many long parts.
-struct LongParts(usize);
-
-impl http_body::Body for LongParts {
-    type Data = Bytes;
-    type Error = std::io::Error;
-
-    fn poll_frame(
-        mut self: std::pin::Pin<&mut Self>,
-        _: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Option<Result<http_body::Frame<Bytes>, std::io::Error>>> {
-        let is_over = self.0 == 0;
-        self.0 = self.0.saturating_sub(1);
-        std::task::Poll::Ready((!is_over).then(|| Ok(http_body::Frame::data(vec![b'x'; 3_000_000].into()))))
-    }
-}
-
-/// A body with one part, which waits for ever for the next.
-struct Events(bool, Seen);
-
-impl http_body::Body for Events {
-    type Data = Bytes;
-    type Error = std::io::Error;
-
-    fn poll_frame(
-        mut self: std::pin::Pin<&mut Self>,
-        _: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Option<Result<http_body::Frame<Bytes>, std::io::Error>>> {
-        if std::mem::replace(&mut self.0, true) {
-            return std::task::Poll::Pending;
-        }
-        std::task::Poll::Ready(Some(Ok(http_body::Frame::data(Bytes::from_static(b"event")))))
-    }
-}
-
-impl Drop for Events {
-    fn drop(&mut self) {
-        self.1.now.fetch_sub(1, Relaxed);
-    }
-}
-
-struct Running {
-    address: SocketAddr,
-    certificate: CertificateDer<'static>,
-    seen: Seen,
-    stop: Option<oneshot::Sender<()>>,
-    server: JoinHandle<()>,
-    folder: std::path::PathBuf,
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.folder);
-    }
-}
-
-fn quiet() -> Config {
-    Config { access_log: false, ..Config::default() }
-}
-
-async fn start(config: Config) -> Running {
-    start_with(config, |_| {}, app).await
-}
-
-async fn start_with(config: Config, change: impl FnOnce(&mut TlsConfig), app: impl FnOnce(Seen) -> App) -> Running {
-    static COUNT: AtomicUsize = AtomicUsize::new(0);
-    let folder =
-        std::env::temp_dir().join(format!("ironwire-http2-{}-{}", std::process::id(), COUNT.fetch_add(1, Relaxed)));
-    std::fs::create_dir_all(&folder).unwrap();
-    let CertifiedKey { cert, signing_key } = generate_simple_self_signed(["localhost".to_string()]).unwrap();
-    std::fs::write(folder.join("cert"), cert.pem()).unwrap();
-    std::fs::write(folder.join("key"), signing_key.serialize_pem()).unwrap();
-    let mut tls = TlsConfig::new(folder.join("cert"), folder.join("key"));
-    change(&mut tls);
-    let seen = Seen::default();
-    let server = Server::with_tls(app(seen.clone()), config, &tls).unwrap();
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let (stop, stopped) = oneshot::channel();
-    let server = tokio::spawn(server.serve(listener, async { drop(stopped.await) }));
-    Running { address, certificate: cert.der().clone(), seen, stop: Some(stop), server, folder }
-}
 
 impl Running {
-    async fn connect(&self, protocols: &[&str]) -> TlsStream<TcpStream> {
-        self.connect_from("127.0.0.1", protocols).await
-    }
-
-    async fn connect_from(&self, address: &str, protocols: &[&str]) -> TlsStream<TcpStream> {
-        let mut roots = RootCertStore::empty();
-        roots.add(self.certificate.clone()).unwrap();
-        let config = ClientConfig::builder_with_provider(Arc::new(default_provider()));
-        let config = config.with_safe_default_protocol_versions().unwrap();
-        let mut config = config.with_root_certificates(roots).with_no_client_auth();
-        config.alpn_protocols = protocols.iter().map(|it| it.as_bytes().to_vec()).collect();
-        let socket = TcpSocket::new_v4().unwrap();
-        socket.bind(SocketAddr::new(address.parse().unwrap(), 0)).unwrap();
-        let stream = socket.connect(self.address).await.unwrap();
-        stream.set_nodelay(true).unwrap();
-        let name = ServerName::try_from("localhost").unwrap();
-        timeout(PATIENCE, TlsConnector::from(Arc::new(config)).connect(name, stream)).await.unwrap().unwrap()
-    }
-
     /// A client that keeps the rules.
     async fn client(&self) -> h2::client::SendRequest<Bytes> {
         self.client_from("127.0.0.1").await
@@ -309,8 +111,6 @@ fn string(out: &mut Vec<u8>, text: &[u8]) {
     }
     out.extend_from_slice(text);
 }
-
-type Fields<'a> = Vec<(&'a [u8], &'a [u8])>;
 
 /// A header block of literal fields, which are not kept.
 fn block(fields: &[(&[u8], &[u8])]) -> Vec<u8> {
@@ -558,45 +358,6 @@ async fn who_gets_http_2() {
     assert_eq!(stream.get_ref().1.alpn_protocol(), Some(&b"http/1.1"[..]));
 }
 
-/// What one request gets: its status and body. None if it is refused in any way.
-type Outcome = Option<(u16, String)>;
-
-fn outcome(status: u16, body: &[u8]) -> Outcome {
-    // 414 and 431 say which limit it is, and both sides have to agree about that.
-    (status != 400)
-        .then(|| (status, if status == 200 { String::from_utf8_lossy(body).into_owned() } else { String::new() }))
-}
-
-async fn over_http_1(server: &Running, method: &[u8], path: &[u8], fields: &[(&[u8], &[u8])], body: &[u8]) -> Outcome {
-    let mut stream = server.connect(&["http/1.1"]).await;
-    let mut request = [method, b" ", path, b" HTTP/1.1\r\n"].concat();
-    for (name, value) in fields {
-        request.extend([name, &b": "[..], value, b"\r\n"].concat());
-    }
-    request.extend(b"\r\n");
-    request.extend(body);
-    let _ = stream.write_all(&request).await;
-    let mut answer = Vec::new();
-    let mut part = [0; 4096];
-    // It stays open after an answer.
-    loop {
-        let end = answer.windows(4).position(|it| it == b"\r\n\r\n");
-        if let Some(end) = end {
-            let head = String::from_utf8_lossy(&answer[..end]).to_lowercase();
-            let length = head.split("content-length: ").nth(1).and_then(|it| it.lines().next()?.parse().ok());
-            if method == b"HEAD" || answer.len() >= end + 4 + length.unwrap_or(0) {
-                break;
-            }
-        }
-        match timeout(PATIENCE, stream.read(&mut part)).await.unwrap() {
-            Ok(count) if count > 0 => answer.extend(&part[..count]),
-            _ => break,
-        }
-    }
-    let (response, _) = TestResponse::parse(&answer, method == b"HEAD");
-    outcome(response.status().as_u16(), response.text().as_bytes())
-}
-
 /// The same request with frames, where `Host` is `:authority`.
 async fn over_http_2(server: &Running, method: &[u8], path: &[u8], fields: &[(&[u8], &[u8])], body: &[u8]) -> Outcome {
     let mut wire = server.wire().await;
@@ -643,252 +404,47 @@ async fn over_http_2(server: &Running, method: &[u8], path: &[u8], fields: &[(&[
     }
 }
 
-/// The outcome, which has to be the same over both. Only `:authority` is read more strictly than
-/// `Host`: `h2` refuses what is not one of a URI, such as `a%b`, which HTTP/1.1 gives to handlers.
-async fn compare(server: &Running, method: &[u8], path: &[u8], fields: &[(&[u8], &[u8])], body: &[u8]) -> Outcome {
-    let (one, two) =
-        tokio::join!(over_http_1(server, method, path, fields, body), over_http_2(server, method, path, fields, body));
-    let text = |it: &[u8]| String::from_utf8_lossy(&it[..it.len().min(80)]).into_owned();
-    let shown: Vec<_> = fields.iter().take(5).map(|it| (text(it.0), text(it.1))).collect();
-    let host = fields.iter().find(|it| it.0 == b"host");
-    let is_strange = host.is_some_and(|it| http::uri::Authority::try_from(it.1).is_err());
-    assert!(one == two || (is_strange && two.is_none()), "{} {} {shown:?} {one:?} {two:?}", text(method), text(path));
-    two
+struct Http2;
+
+impl Other for Http2 {
+    async fn ask(server: &Running, method: &[u8], path: &[u8], fields: &[(&[u8], &[u8])], body: &[u8]) -> Outcome {
+        over_http_2(server, method, path, fields, body).await
+    }
 }
 
 /// The same requests over both, which have to look the same to a handler, or be refused by both.
 #[tokio::test]
 async fn as_strict_as_http_1() {
-    let server = start(quiet()).await;
-    let host: (&[u8], &[u8]) = (b"host", b"localhost");
-    let accepted = |it: &Outcome| it.as_ref().is_some_and(|it| it.0 == 200);
-
-    let long = |count: usize| vec![b'a'; count];
-    let paths: Vec<(Vec<u8>, bool)> = vec![
-        (b"/show".into(), true),
-        (b"/show?a=b&c=%20d".into(), true),
-        (b"/show?".into(), true),
-        (b"/show?a=/../b?c".into(), true),
-        // Another path: a route is found by its text.
-        (b"/%73how".into(), false),
-        (b"/show/".into(), false),
-        (b"/show/..".into(), false),
-        (b"//show".into(), false),
-        (b"/show%00".into(), false),
-        (b"/show%2".into(), false),
-        (b"/users/1%2F2".into(), false),
-        (b"/sh ow".into(), false),
-        (b"/show\t".into(), false),
-        (b"/show\r\nx: y".into(), false),
-        (b"/show\0".into(), false),
-        (b"/show\x7f".into(), false),
-        ([b"/show?".to_vec(), long(8000)].concat(), true),
-        // 414
-        ([b"/show?".to_vec(), long(9000)].concat(), false),
-    ];
-    for (path, good) in &paths {
-        let it = compare(&server, b"GET", path, &[host], b"").await;
-        assert_eq!(accepted(&it), *good, "{} {it:?}", String::from_utf8_lossy(&path[..path.len().min(50)]));
-    }
-    for method in [&b"GET"[..], b"HEAD", b"PUT", b"OPTIONS", b"TRACE", b"BREW", b"get", b"G T", b"GET\r\n", b"G@T"] {
-        compare(&server, method, b"/show", &[host], b"").await;
-    }
-
-    let hosts: [(&[u8], bool); 11] = [
-        (b"localhost", true),
-        (b"localhost:8443", true),
-        (b"[::1]:1", true),
-        (b"LOCALHOST", true),
-        (b"user@localhost", false),
-        (b"user:secret@localhost", false),
-        (b"local host", false),
-        (b"localhost/a", false),
-        (b"localhost?a", false),
-        (b"localhost#a", false),
-        (b"localhost\\a", false),
-    ];
-    for (value, good) in hosts {
-        let it = compare(&server, b"GET", b"/show", &[(b"host", value)], b"").await;
-        assert_eq!(accepted(&it), good, "{}", String::from_utf8_lossy(value));
-    }
-    // None, and more than one.
-    for fields in [&[][..], &[host], &[host, host], &[host, (b"host", b"other")]] {
-        let it = compare(&server, b"GET", b"/show", fields, b"").await;
-        assert_eq!(accepted(&it), fields.len() == 1, "{}", fields.len());
-    }
-
-    let (longest, longer) = (long(15_000), long(17_000));
-    let fields: Vec<(&[u8], &[u8], bool)> = vec![
-        (b"x-a", b"b", true),
-        (b"x-a", b"", true),
-        (b"x-a", b"b \t c", true),
-        (b"x-a", b"\xff\x80", true),
-        (b"x!#$%&'*+-.^_`|~1", b"b", true),
-        (b"x-a", b"b\nc", false),
-        (b"x-a", b"b\rc", false),
-        (b"x-a", b"b\0c", false),
-        (b"x-a", b"b\x1bc", false),
-        (b"x-a", b"b\x7fc", false),
-        (b"x a", b"b", false),
-        (b"x-a ", b"b", false),
-        (b"x\xe9", b"b", false),
-        (b"x(a", b"b", false),
-        (b"", b"b", false),
-        (b"x-a", &longest, true),
-        (b"x-a", &longer, false),
-    ];
-    for (name, value, good) in fields {
-        let it = compare(&server, b"GET", b"/show", &[host, (name, value)], b"").await;
-        assert_eq!(accepted(&it), good, "{:?}", String::from_utf8_lossy(&value[..value.len().min(20)]));
-    }
-    // One field here, and two over HTTP/1.1.
-    let split = over_http_2(&server, b"GET", b"/show", &[host, (b"x-a", b"b\r\nx-b: c")], b"").await;
-    assert!(!accepted(&split), "{split:?}");
-    for (count, good) in [(99, true), (100, false)] {
-        let mut fields = vec![host];
-        fields.resize(1 + count, (b"x-a", b"b"));
-        let it = compare(&server, b"GET", b"/show", &fields, b"").await;
-        assert_eq!(accepted(&it), good, "{count}");
-    }
-
-    let lengths: [(&[&[u8]], bool); 9] = [
-        (&[b"3"], true),
-        (&[b"3", b"3"], false),
-        (&[b"3", b"4"], false),
-        (&[b"3, 3"], false),
-        (&[b"+3"], false),
-        (&[b"-3"], false),
-        (&[b"0x3"], false),
-        (&[b""], false),
-        (&[b"99999999999999999999999"], false),
-    ];
-    for (values, good) in lengths {
-        let mut fields = vec![host];
-        fields.extend(values.iter().map(|it| (&b"content-length"[..], *it)));
-        let it = compare(&server, b"POST", b"/show", &fields, b"abc").await;
-        assert_eq!(accepted(&it), good, "{values:?}");
-    }
-    // Too long, and also wrong if the body has ended, which HTTP/1.1 cannot see.
-    let fields: [(&[u8], &[u8]); 2] = [host, (b"content-length", b"300000")];
-    assert_eq!(over_http_1(&server, b"POST", b"/show", &fields, b"abc").await.unwrap().0, 413);
-    assert_eq!(over_http_2(&server, b"POST", b"/show", &fields, b"abc").await, None);
+    common::as_strict_as_http_1::<Http2>(&start(quiet()).await).await;
 }
 
 /// Requests with random bytes in random places.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn as_strict_with_random_bytes() {
-    let server = Arc::new(start(Config { max_connections_per_address: 0, ..quiet() }).await);
-    let accepted = Arc::new(AtomicUsize::new(0));
-    let clients = (0..16u64).map(|seed| {
-        let (server, accepted) = (server.clone(), accepted.clone());
-        tokio::spawn(async move {
-            let mut state = seed * 7919 + 1;
-            let mut random = move |below: usize| {
-                state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-                (state >> 33) as usize % below
-            };
-            for _ in 0..40 {
-                let odd = b" \t\r\n\0:;,/?#%@\"\\{}[]()<>=\x7f\x80\xff\x01aZ0-_~";
-                let mut change = |text: &[u8]| {
-                    let mut text = text.to_vec();
-                    let at = random(text.len() + 1);
-                    match random(4) {
-                        0 => text.insert(at, odd[random(odd.len())]),
-                        1 if at < text.len() => text[at] = odd[random(odd.len())],
-                        _ => {}
-                    }
-                    text
-                };
-                let (path, host) = (change(b"/show?a=b"), change(b"localhost:1"));
-                let (name, value) = (change(b"x-name"), change(b"some value"));
-                // These differ on purpose: HTTP/1.1 takes white space around a value away and
-                // knows other forms of a target; names in HTTP/2 have no capital letters.
-                let is_blank = |it: Option<&u8>| it.is_some_and(|it| b" \t".contains(it));
-                let around = |it: &[u8]| is_blank(it.first()) || is_blank(it.last());
-                let has_capital = name.iter().any(u8::is_ascii_uppercase);
-                // Where one line of text becomes two, it is no longer the same request.
-                let has_line =
-                    [&path, &host, &name, &value].iter().any(|it| it.contains(&b'\n') || it.contains(&b'\r'));
-                if around(&host) || around(&value) || has_capital || has_line || path[0] != b'/' || name.contains(&b':')
-                {
-                    continue;
-                }
-                let it = compare(&server, b"GET", &path, &[(b"host", &host), (&name, &value)], b"").await;
-                accepted.fetch_add(usize::from(it.is_some_and(|it| it.0 == 200)), Relaxed);
-            }
-        })
-    });
-    for client in clients.collect::<Vec<_>>() {
-        client.await.unwrap();
-    }
-    let accepted = accepted.load(Relaxed);
-    assert!((50..600).contains(&accepted), "{accepted}");
+    let config = Config { max_connections_per_address: 0, ..quiet() };
+    common::as_strict_with_random_bytes::<Http2>(start(config).await).await;
 }
 
 /// What only HTTP/2 can say.
 #[tokio::test]
 async fn heads_of_http_2() {
     let server = start(quiet()).await;
-    let get: Fields =
-        vec![(b":method", b"GET"), (b":scheme", b"https"), (b":authority", b"localhost"), (b":path", b"/show")];
-    let with = |more: &[(&'static [u8], &'static [u8])]| [&get[..], more].concat();
-    let without = |name: &[u8]| get.iter().copied().filter(|it| it.0 != name).collect::<Fields>();
-    let replaced = |name: &'static [u8], value: &'static [u8]| {
-        get.iter().map(|it| if it.0 == name { (name, value) } else { *it }).collect::<Fields>()
-    };
-    let cases: Vec<(Fields, bool)> = vec![
-        (get.clone(), true),
-        (with(&[(b"te", b"trailers")]), true),
-        (with(&[(b"te", b"gzip")]), false),
-        // `Host` may say the same as `:authority`, or take its place.
-        (with(&[(b"host", b"localhost")]), true),
-        (with(&[(b"host", b"LOCALHOST")]), true),
-        (with(&[(b"host", b"other")]), false),
-        (with(&[(b"host", b"localhost"), (b"host", b"localhost")]), false),
-        (with(&[(b"host", b"localhost"), (b"host", b"other")]), false),
-        (without(b":authority"), false),
-        ([without(b":authority"), vec![(b"host", b"localhost")]].concat(), true),
-        ([without(b":authority"), vec![(b"host", b"a"), (b"host", b"b")]].concat(), false),
-        (without(b":method"), false),
-        (without(b":scheme"), false),
-        (without(b":path"), false),
-        (replaced(b":path", b""), false),
-        (replaced(b":path", b"show"), false),
-        (replaced(b":path", b"https://localhost/show"), false),
-        (replaced(b":path", b"*"), false),
-        (replaced(b":authority", b""), false),
-        // Twice, late, unknown, and one of an answer.
-        (with(&[(b":path", b"/hello")]), false),
-        (with(&[(b":authority", b"other")]), false),
-        ([vec![(&b"x-a"[..], &b"b"[..])], get.clone()].concat(), false),
-        (with(&[(b":other", b"a")]), false),
-        (with(&[(b":status", b"200")]), false),
-        (with(&[(b":protocol", b"websocket")]), false),
-        // Fields that HTTP/2 does not have, with which HTTP/1.1 behind a proxy can be fooled.
-        (with(&[(b"transfer-encoding", b"chunked")]), false),
-        (with(&[(b"connection", b"close")]), false),
-        (with(&[(b"upgrade", b"websocket")]), false),
-        (with(&[(b"keep-alive", b"5")]), false),
-        (with(&[(b"proxy-connection", b"close")]), false),
-        (with(&[(b"X-Capital", b"b")]), false),
-        (with(&[(b"x-a", b" b")]), false),
-        (with(&[(b"x-a", b"b ")]), false),
-        (with(&[(b"x-a: b\r\nx-b", b"c")]), false),
-    ];
-    for (fields, good) in cases {
+    let cases = odd_heads();
+    let with = |more: &[(&'static [u8], &'static [u8])]| [&cases[0].0[..], more].concat();
+    for (fields, good) in &cases {
         let shown: Vec<_> =
             fields.iter().map(|it| (String::from_utf8_lossy(it.0), String::from_utf8_lossy(it.1))).collect();
         let mut wire = server.wire().await;
-        wire.send(&frame(HEADERS, WHOLE, 1, &block(&fields))).await;
+        wire.send(&frame(HEADERS, WHOLE, 1, &block(fields))).await;
         let answer = wire.answer(1).await;
-        match good {
+        match *good {
             true => assert_eq!(answer.as_ref().map(|it| it.0), Ok(200), "{shown:?}"),
             false => assert!(
                 answer == Err(PROTOCOL_ERROR) || answer.as_ref().is_ok_and(|it| it.0 == 400),
                 "{shown:?} {answer:?}"
             ),
         }
-        if good {
+        if *good {
             // One `Host`, wherever it came from, and a target without it.
             let text = String::from_utf8(answer.unwrap().1).unwrap();
             assert!(
@@ -1600,6 +1156,59 @@ async fn long_heads_from_one_address() {
     assert_eq!(ask(&mut server.client().await, "POST", "/echo", &long).await.1, long);
 }
 
+/// A client is not told to send again what was done already.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn orders_whose_answers_nobody_takes() {
+    let server = start(Config { write_timeout: PATIENCE * 2, ..quiet() }).await;
+    let mut wire = server.wire_with(&[(4, 0), NO_TABLE]).await;
+    let post = |path: &str| {
+        let mut block = vec![0x83, 0x87, 0x04];
+        string(&mut block, path.as_bytes());
+        block.push(0x41);
+        string(&mut block, b"localhost");
+        block
+    };
+    let orders = (0..80).flat_map(|it| frame(HEADERS, WHOLE, 2 * it + 1, &post("/heavy")));
+    wire.send(&orders.collect::<Vec<_>>()).await;
+    let (mut good, mut cut) = (0, 0);
+    while good + cut < 80 {
+        let it = wire.find(|it| [HEADERS, RST_STREAM].contains(&it.kind)).await;
+        match it.kind {
+            HEADERS => {
+                assert_eq!(it.status(), 200);
+                good += 1;
+            }
+            // CANCEL, and not REFUSED_STREAM, which says that nothing was done.
+            _ => {
+                assert_eq!(it.error(), 8);
+                cut += 1;
+            }
+        }
+    }
+    assert_eq!((good, cut, server.seen.begun.load(Relaxed)), (45, 35, 80));
+    // The next do not begin, short as their answers are, and that is what their client hears.
+    let mut other = server.wire_with(&[(4, 0), NO_TABLE]).await;
+    let free = frame(HEADERS, WHOLE, 1, &get_block("/heavy"));
+    other.send(&free).await;
+    assert_eq!(other.find(|it| it.kind == HEADERS).await.status(), 200);
+    let begun = server.seen.begun.load(Relaxed);
+    let begin = Instant::now();
+    let more = (1..11).flat_map(|it| frame(HEADERS, WHOLE, 2 * it + 1, &post("/heavy")));
+    other.send(&more.chain(frame(HEADERS, WHOLE, 23, &get_block("/hello"))).collect::<Vec<_>>()).await;
+    for _ in 0..11 {
+        assert_eq!(other.find(|it| it.kind == HEADERS).await.status(), 503);
+    }
+    assert!(begin.elapsed() > Duration::from_secs(4), "{:?}", begin.elapsed());
+    assert_eq!(server.seen.begun.load(Relaxed), begun);
+    // One that waits begins once somebody takes an answer.
+    other.send(&frame(HEADERS, WHOLE, 25, &post("/heavy"))).await;
+    sleep(SHORT / 2).await;
+    assert_eq!(server.seen.begun.load(Relaxed), begun);
+    drop(wire);
+    assert_eq!(other.find(|it| it.kind == HEADERS).await.status(), 200);
+    assert_eq!(server.seen.begun.load(Relaxed), begun + 1);
+}
+
 /// Answers of 3 MB that nobody takes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn answers_that_nobody_takes() {
@@ -1718,13 +1327,6 @@ async fn much_at_once() {
     for client in clients.collect::<Vec<_>>() {
         client.await.unwrap();
     }
-}
-
-/// Memory of this process, in MiB.
-fn resident() -> usize {
-    let status = std::fs::read_to_string("/proc/self/status").unwrap();
-    let line = status.lines().find(|it| it.starts_with("VmRSS")).unwrap();
-    line.split_whitespace().nth(1).unwrap().parse::<usize>().unwrap() >> 10
 }
 
 /// What one address can make the server hold with the default settings, for framework/README.md.

@@ -41,12 +41,12 @@
   time and memory.
 - `bench-tls.sh [ROUNDS]`: what HTTPS costs in that demo next to HTTP: processor time,
   requests per second, and memory of connections that wait.
-- `bench-http2.sh [ROUNDS] [FOLDER]`: what HTTP/2 costs in that demo next to HTTP/1.1, both over
-  HTTPS. Writes to `bench/results/bench-http2/`.
+- `bench-http2.sh [ROUNDS] [FOLDER]`: what HTTP/2 and HTTP/3 cost in that demo next to
+  HTTP/1.1 over HTTPS. Writes to `bench/results/bench-http2/`.
 - `h2spec-web.sh [FOLDER]`: runs h2spec, the conformance tests for HTTP/2, against that demo, from a
   container image. Needs docker.
-- `browser-web.sh [FOLDER]`: asks that demo over HTTP/2 from Chromium, Firefox and WebKit, in the
-  image of Playwright. Needs docker.
+- `browser-web.sh [FOLDER]`: asks that demo over HTTP/2 from Chromium, Firefox and WebKit, and over
+  HTTP/3 from the first two, in the image of Playwright. Needs docker.
 - `soak.sh start|status|stop|remove`: an application that runs for weeks, with clients that check
   its answers, in containers with small limits: [docs/soak.md](../docs/soak.md).
 - `bench-data.py BEFORE AFTER OUT`: compares two builds of

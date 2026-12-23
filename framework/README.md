@@ -23,7 +23,7 @@ short, from the repository root, once the core is built (`scripts/build-core.sh`
 | Crate | What it is for |
 |---|---|
 | `ironwire-core` | safe Rust calls to the proven crates |
-| `ironwire-web` | server, routes, typed arguments, validation, middleware, errors, health checks; limits on memory, slow clients and connections of one address; safe headers for browsers; HTTPS and HTTP/2, if you ask for them |
+| `ironwire-web` | server, routes, typed arguments, validation, middleware, errors, health checks; limits on memory, slow clients and connections of one address; safe headers for browsers; HTTPS, HTTP/2 and, as an experiment, HTTP/3, if you ask for them |
 | `ironwire-data` | PostgreSQL with SeaORM and SQLx: pool, repositories, transactions, migrations; the same with SQLite, in one file, for one instance |
 | `ironwire-mongo` | MongoDB with the official driver: repositories, filters in which a value is only a value, transactions |
 | `ironwire-search` | full text search with OpenSearch or Elasticsearch: what somebody typed is only words, and a result is whole or an error |
@@ -140,7 +140,7 @@ let client = ironwire_test::TestClient::new(app);
 assert_eq!(client.get("/greet/you").send().await.json::<String>(), "Hello you");
 ```
 
-What it does not do: TLS and HTTP/2 unless you ask for them (the next sections),
+What it does not do: TLS, HTTP/2 and HTTP/3 unless you ask for them (the next sections),
 and request bodies as a stream, since the proven connection machine only
 answers complete requests. A connection ends after 1,000
 requests, for the same reason. `docs/benchmarks.md` has its speed.
@@ -983,8 +983,10 @@ What this does not show: that the client sent what `h2` has decoded.
 - **Heads and bodies count for `MAX_BODIES_BYTES`**: each head with its length after HPACK and
   4 KiB more, but for the first 8 KiB of a connection. One address can have half of it.
 - **Answers that the client does not take**: those of one address can have 128 MiB, besides one
-  answer for each connection, which HTTP/1.1 would hold too. Beyond it, a request gets a 503, or
-  a reset if its answer has begun. With 16 MiB on one connection, its next handlers wait until
+  answer for each connection, which HTTP/1.1 would hold too. Beyond it, the next handlers of this
+  address do not begin: a request waits up to 5 seconds for the client to take something, and
+  then gets a 503. If the handler has run already, the answer to a `GET` or `HEAD` becomes a 503,
+  and that to any other method a reset (`CANCEL`). With 16 MiB on one connection, its next handlers wait until
   the client takes some, up to `REQUEST_TIMEOUT_SECONDS`. An answer for whose next 64 KiB there
   is no room within `WRITE_TIMEOUT_SECONDS` is given up.
 - **What one address can take** with the default settings, measured with the clients in the same
@@ -996,6 +998,11 @@ What this does not show: that the client sent what `h2` has decoded.
 - **Behind a proxy**, with `MAX_CONNECTIONS_PER_ADDRESS=0`, each connection has these shares for
   itself, and `MAX_CONNECTIONS` places. So one connection can fill half of `MAX_BODIES_BYTES` and
   hold 128 MiB of answers; the proxy has to limit its clients.
+- **A 503 with `Retry-After` says that no handler has run**, or only one of a `GET` or `HEAD`, so the
+  request can be sent again. **After a reset, a cut connection or a 503 without `Retry-After` (the
+  time limit of a handler), a `POST` may have been carried out**, as in HTTP/1.1. An order that must
+  not happen twice needs a key of its own, which the client sends again with it and the handler
+  looks up in the transaction of the order.
 - **A request that the client takes back goes on**, as in HTTP/1.1 when a client hangs up, and
   keeps its place among `HTTP2_MAX_STREAMS` until its handler is done.
 - **A connection ends** (`ENHANCE_YOUR_CALM`) after 100 resets more than requests that were
@@ -1015,6 +1022,63 @@ server about half as much processor time again as HTTP/1.1 over TLS for each req
 more memory for a connection that waits
 ([`docs/benchmarks.md`](../docs/benchmarks.md#2026-12-23-http2-in-ironwire-web)). It had no
 outside security review.
+
+## HTTP/3
+
+**Experimental.** The feature `http3` of `ironwire-web` adds HTTP/3 to [HTTP/2](#http2) and
+[HTTPS](#https), with the crates [`quinn`](https://crates.io/crates/quinn) (0.11.12) for QUIC and
+[`h3`](https://crates.io/crates/h3) (0.0.9), which says of itself that it is experimental and can
+change at any time. It is off twice: without the feature nothing of it is compiled, and with it the
+server speaks HTTP/3 only with `HTTP3=true`. Nothing about it is proven, and it had no outside
+security review. Use it to try it, and not where you would miss what it breaks.
+
+It listens over UDP on the port of HTTPS, and tells browsers so (`Alt-Svc`, for one hour, with the
+port of `APP_URL`). Clients that cannot reach it go on with HTTP/2 or HTTP/1.1. If somebody else has
+that UDP port, the server says so in the log and goes on without HTTP/3.
+
+A request takes the same way as one of HTTP/2 after its head is decoded: it is written as one of
+HTTP/1.1 and read with the proven functions of the [table](#http2). **All limits of HTTP/2 hold
+here too**, and one address has them once for all versions together: places, heads and bodies,
+answers that it does not take, what a reset means, `HTTP2_MAX_STREAMS`, 1,000 requests for each
+connection. Besides:
+
+- **An address is proven first.** A client gets a question (`Retry`), which is shorter than its
+  packet, and nothing is kept of it until the answer comes from the same address. So the server
+  cannot be used to send much to somebody else. That is one round trip more, but for clients that
+  were there before.
+- **A client can move to another address**, for example from Wi-Fi to a phone network, and its
+  requests go on. The handlers see the address that it began with, and its shares stay with that.
+- **No 0-RTT**: requests before the end of a handshake could be sent again by somebody who heard them.
+- **A connection ends** (`H3_EXCESSIVE_LOAD`) after 100 resets more than requests that were finished,
+  100 streams that carry no request, or 256 KiB on those. A stream may have 48 KiB that are no body
+  before its head is there, or between two parts of it.
+- **A client that is gone without a word** is found out after 30 seconds.
+- **A body that is too long** is read on for `WRITE_TIMEOUT_SECONDS` and up to 64 MiB, and nothing of
+  it is kept. Chromium (131) does not show the page its 413 otherwise, and waits for ever; for one that
+  is longer still, it does so.
+- **What one address can take**, measured as for HTTP/2: 670 MiB for 1,000
+  connections with 100 requests each whose bodies do not come, 490 MiB for 100 connections that ask
+  100 times for 3 MB and take nothing. The client is a larger part of that than there. Another
+  address got all of its 30 answers without a delay. The limits do not depend on the version, and
+  neither does what they leave open: several addresses together, a proxy in front, and 3 GB for 1,000
+  connections that each hold one answer of 3 MB.
+
+What the crates leave open, found while this was made. `h3` reads up to 1 MiB for one head, does not
+look for fields such as `Connection` or for `:protocol` in a request that is no `CONNECT`, and has no
+limit for control frames. `quinn` ends an answer that is dropped as if it were whole, and tells of the
+new address of a client before that is proven. Its connection IDs have only 24 random bits: with
+thousands of connections, a new client now and then got that of another and heard nothing for 15
+seconds. `ironwire-web` closes each of these, and a test fails without. One is left: `h3` takes an
+empty `DATA` frame in the middle of a body for the end of it, and then ends the connection. No client
+is known to send one, and the handler does not run.
+
+It does not do: `CONNECT`, WebSocket, WebTransport, datagrams, priorities, server push, trailers, a
+port of its own, and several processes that share a UDP port. `scripts/browser-web.sh` uses it from
+Chromium and Firefox; WebKit was not tried. It costs the server about 2.4 times the
+processor time of HTTP/1.1 over TLS for a short request, 3.7 times for 100 KB there and back, and
+2.6 times for a new connection
+([`docs/benchmarks.md`](../docs/benchmarks.md#2026-12-23-http3-in-ironwire-web)), since QUIC does in
+the program what the system does for TCP.
 
 ## WebSocket
 

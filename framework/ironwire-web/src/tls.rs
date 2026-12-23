@@ -68,6 +68,14 @@ pub struct TlsConfig {
     /// of them. One more gets 503.
     #[cfg(feature = "http2")]
     pub http2_max_streams: u32,
+    /// `HTTP3`: whether the server speaks HTTP/3 too, over UDP at the port of its address, and
+    /// tells clients so. `false`. **Experimental**: the crate `h3`, which reads its frames, says so
+    /// of itself.
+    ///
+    /// Browsers come to the port of `url`, or to that of the server without one. `http2_max_streams`
+    /// counts here too.
+    #[cfg(feature = "http3")]
+    pub http3: bool,
 }
 
 impl TlsConfig {
@@ -84,6 +92,8 @@ impl TlsConfig {
             http2: true,
             #[cfg(feature = "http2")]
             http2_max_streams: 100,
+            #[cfg(feature = "http3")]
+            http3: false,
         }
     }
 
@@ -115,6 +125,8 @@ impl TlsConfig {
             http2: optional(&variable, "HTTP2")?.unwrap_or(default.http2),
             #[cfg(feature = "http2")]
             http2_max_streams: optional(&variable, "HTTP2_MAX_STREAMS")?.unwrap_or(default.http2_max_streams),
+            #[cfg(feature = "http3")]
+            http3: optional(&variable, "HTTP3")?.unwrap_or(default.http3),
             ..default
         }))
     }
@@ -142,6 +154,11 @@ pub(crate) struct Tls {
     pub hsts: Option<HeaderValue>,
     /// What serves `TlsConfig::redirect`.
     pub redirect: Option<Server>,
+    #[cfg(feature = "http3")]
+    quic: Option<quinn::ServerConfig>,
+    /// Tells clients where HTTP/3 is, once it is there.
+    #[cfg(feature = "http3")]
+    pub alt_svc: std::sync::OnceLock<HeaderValue>,
 }
 
 /// The certificate that new connections get.
@@ -187,6 +204,20 @@ impl Tls {
             // The first that the client has too.
             tls.alpn_protocols.insert(0, HTTP2.to_vec());
         }
+        #[cfg(feature = "http3")]
+        let quic = match config.http3 {
+            true => {
+                let quic = ServerConfig::builder_with_provider(provider.clone())
+                    .with_protocol_versions(&[&version::TLS13])
+                    .map_err(io::Error::other)?;
+                let mut quic = quic.with_no_client_auth().with_cert_resolver(current.clone());
+                quic.alpn_protocols = vec![b"h3".to_vec()];
+                // What somebody recorded could be sent once more, and nothing here would know.
+                quic.max_early_data_size = 0;
+                Some(crate::http3::quic(quic, config.http2_max_streams as usize)?)
+            }
+            false => None,
+        };
         let hsts = Some(config.hsts.as_secs()).filter(|it| *it > 0);
         let hsts = hsts.map(|it| HeaderValue::try_from(format!("max-age={it}")).expect("digits are valid"));
         Ok(Tls {
@@ -198,12 +229,51 @@ impl Tls {
             seen: Mutex::new(seen),
             hsts,
             redirect,
+            #[cfg(feature = "http3")]
+            quic,
+            #[cfg(feature = "http3")]
+            alt_svc: std::sync::OnceLock::new(),
         })
     }
 
     #[cfg(feature = "http2")]
     pub fn max_streams(&self) -> usize {
         self.config.http2_max_streams as usize
+    }
+
+    /// Listens for HTTP/3 at this address, if the settings want it.
+    #[cfg(feature = "http3")]
+    pub fn listen(&self, address: SocketAddr) -> io::Result<Option<quinn::Endpoint>> {
+        let Some(quic) = self.quic.clone() else { return Ok(None) };
+        let socket = std::net::UdpSocket::bind(address)?;
+        let runtime = Arc::new(quinn::TokioRuntime);
+        let mut config = quinn::EndpointConfig::default();
+        let random = self.provider.secure_random;
+        config.cid_generator(move || Box::new(crate::http3::Ids(random)));
+        let endpoint = quinn::Endpoint::new(config, Some(quic), socket, runtime)?;
+        let url: Option<Uri> = self.config.url.as_ref().and_then(|it| it.parse().ok());
+        let port = url.map_or(address.port(), |it| it.port_u16().unwrap_or(443));
+        // For an hour, so that a client which finds nothing there soon forgets it.
+        let value = HeaderValue::try_from(format!("h3=\":{port}\"; ma=3600")).expect("digits are valid");
+        let _ = self.alt_svc.set(value);
+        Ok(Some(endpoint))
+    }
+
+    /// The handshake of HTTP/3. As `accept`.
+    #[cfg(feature = "http3")]
+    pub async fn accept_quic(&self, incoming: quinn::Incoming) -> Option<quinn::Connection> {
+        let peer = incoming.remote_address().ip();
+        match timeout(self.config.handshake_timeout, async { incoming.accept()?.await }).await {
+            Ok(Ok(connection)) => Some(connection),
+            Ok(Err(error)) => {
+                tracing::debug!(address = %peer, %error, "no encryption with a client");
+                None
+            }
+            Err(_) => {
+                tracing::debug!(address = %peer, "a client took too long to begin the encryption");
+                None
+            }
+        }
     }
 
     /// None if there is no encryption in time, or the client wants something else.
@@ -352,6 +422,12 @@ mod tests {
             ("HTTP_PORT", "80"),
             ("HSTS_SECONDS", "3600"),
         ]);
+        #[cfg(feature = "http3")]
+        {
+            assert!(!default.http3);
+            let on = from(&[("TLS_CERT_FILE", "a"), ("TLS_KEY_FILE", "b"), ("HTTP3", "true")]);
+            assert!(on.unwrap().unwrap().http3);
+        }
         let all = all.unwrap().unwrap();
         assert_eq!((all.handshake_timeout.as_secs(), all.reload.as_secs(), all.hsts.as_secs()), (2, 3, 3600));
         assert_eq!((all.url.as_deref(), all.redirect), (Some("https://example.com"), Some(80)));
