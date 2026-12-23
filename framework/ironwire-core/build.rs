@@ -15,8 +15,8 @@ fn main() {
     println!("cargo::rerun-if-changed={}", library.display());
     if !library.is_file() {
         println!(
-            "cargo::error={} does not exist: run scripts/build-core.sh from the repository root, \
-             or set {VARIABLE} to the directory that has it",
+            "cargo::error={} does not exist: from the repository root, run scripts/fetch-core.sh \
+             (prebuilt, no Bazel) or scripts/build-core.sh, or set {VARIABLE} to the directory that has it",
             library.display()
         );
         return;
