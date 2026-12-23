@@ -1,0 +1,22 @@
+[package]
+name = "ironwire-ldap"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Sign-in for ironwire-web applications with the users of an LDAP directory"
+license = "Apache-2.0"
+
+[dependencies]
+ironwire-security = { path = "../ironwire-security" }
+ironwire-web = { path = "../ironwire-web" }
+ldap3 = { version = "0.12.1", default-features = false, features = ["tls-rustls-aws-lc-rs"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-native-certs = "0.8"
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+tracing = "0.1"
+url = "2"
+
+[dev-dependencies]
+ironwire-test = { path = "../ironwire-test" }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread"] }

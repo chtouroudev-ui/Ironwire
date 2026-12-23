@@ -36,4 +36,6 @@ perf.data*
 /framework/.rabbitmq.env*
 /framework/.kafka.env*
 /framework/.mail.env*
+/framework/.ldap.env*
+/framework/.search.env*
 /dist/

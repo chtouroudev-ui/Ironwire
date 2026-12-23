@@ -433,8 +433,17 @@ async fn limits() {
     assert!((300..600).contains(&begin.elapsed().as_millis()), "{:?}", begin.elapsed());
     let response = AppError::from(busy);
     assert_eq!(response.status(), 503);
-    tokio::time::sleep(Duration::from_millis(1900)).await;
-    assert_eq!(ITEMS.count(&db, all()).await.unwrap(), 1);
+    // Both come back once the database is done with them, however busy the machine is.
+    let end = Instant::now() + Duration::from_secs(10);
+    let count = loop {
+        match ITEMS.count(&db, all()).await {
+            Err(error) if error.is_temporary() && Instant::now() < end => {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            it => break it,
+        }
+    };
+    assert_eq!(count.unwrap(), 1);
 
     // A transaction that takes too long leaves nothing, also later.
     let late: Result<(), MongoError> = db

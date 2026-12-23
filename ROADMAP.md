@@ -416,8 +416,8 @@ does; `framework/README.md` says what it does not do. None of it is proven.
 | `batch`, `batch-jdbc` | `ironwire-batch`: long work in parts that goes on where it stopped, with PostgreSQL | done, without steps at the same time |
 | `graphql` | `ironwire-graphql`: with limits on depth, cost, length and time | done, without subscriptions |
 | `thymeleaf`, `freemarker`, `mustache`, `groovy-templates` | `ironwire-html`: templates that are checked when they are compiled; `Form` of `ironwire-web` | done |
-| `elasticsearch`, `data-elasticsearch` | search | planned (14) |
-| `ldap`, `data-ldap` | a directory of users | planned (15) |
+| `elasticsearch`, `data-elasticsearch` | `ironwire-search`: with OpenSearch or Elasticsearch | done for documents and searches; without aggregations and changes of an index |
+| `ldap`, `data-ldap` | `ironwire-ldap`: sign-in with the users and groups of a directory | done for sign-in, tested with OpenLDAP; it changes nothing in the directory |
 | none: `server.ssl` of Spring Boot | HTTPS in `ironwire-web`, as an option, see below | planned (16) |
 | `grpc-client`, `grpc-server` | gRPC | not now: it needs HTTP/2, see the [study](docs/study-http2.md) |
 | `security-oauth2-authorization-server`, `oauth2-authorization-server` | | not here: use Keycloak or another one that is reviewed; `scripts/test-keycloak.sh` tests with it |

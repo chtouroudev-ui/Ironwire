@@ -57,6 +57,10 @@
 - `mail.sh start|remove`: two mail servers in containers of their own, on 127.0.0.1
   only, which deliver nothing, and `test-mail.sh`, which runs the tests of
   `ironwire-mail` against them.
+- `ldap.sh start|remove`: an OpenLDAP with a few people in it, in a container of its
+  own, on 127.0.0.1 only, for the tests of `ironwire-ldap`.
+- `search.sh start [opensearch|elasticsearch]` and `search.sh remove`: one of the two in
+  a container of its own, on 127.0.0.1 only, for the tests of `ironwire-search`.
 - `test-websocket.sh`: lets the Autobahn test suite, in a container, judge
   `ironwire-websocket`.
 - `nats-server.sh`: copies the NATS server for the tests out of its image to
