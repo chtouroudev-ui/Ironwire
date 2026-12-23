@@ -32,7 +32,7 @@ import subprocess
 import sys
 import time
 
-# id, file, old text, new text, which occurrence (0 = every one), origin, what
+# id, file, old text, new text, which occurrence (0 = every one, or a tuple), origin, what
 MUTANTS = [
     ("RL1", "crates/request_line/src/lib.rt", "| b'|' | b'~')", "| b'|')", 1, "PR 3", "method: `~` no longer a token character"),
     ("RL2", "crates/request_line/src/lib.rt", "b == b' ' && n > 0", "b == b' ' && n >= 0", 1, "PR 3", "method: empty method accepted"),
@@ -58,7 +58,7 @@ MUTANTS = [
     ("RT1", "crates/router/src/lib.rt", "if qs == 0 {\n                return Route::NoMatch;", "if false {\n                return Route::NoMatch;", 1, "PR 26", "empty parameter segment matches"),
     ("RT2", "crates/router/src/lib.rt", "if !(starts_with(p, b'/') && starts_with(q, b'/')) {\n            return Route::NoMatch;", "if !starts_with(p, b'/') {\n            return Route::NoMatch;", 1, "PR 26", "the path's / not checked"),
     ("RT3", "crates/router/src/lib.rt", "return Param::At(j + 1, qs);", "return Param::At(j + 1, qs + 1);", 1, "PR 26", "parameter one byte too long"),
-    ("RT4", "crates/router/src/lib.rt", "seen = true;", "", 0, "PR 27", "405 flag dropped"),
+    ("RT4", "crates/router/src/lib.rt", "                    seen = true;", "", (1, 2), "PR 27", "405 flag dropped"),
     ("RT5", "crates/router/src/lib.rt", "return Dispatch::Found(idx, pos + m + 1, l - m - 1);", "return Dispatch::Found(idx, pos + m + 2, l - m - 1);", 0, "PR 27", "pattern returned one byte off"),
     ("RT6", "crates/router/src/lib.rt", "d != 0 && (slash || d != b'/')", "(slash || d != b'/')", 1, "PR 28", "NUL accepted in a parameter"),
     ("RT7", "crates/router/src/lib.rt", "hex_value(a) * 16 + hex_value(b), 3)", "hex_value(a) * 16 + hex_value(b), 2)", 1, "PR 28", "%XX read with width 2"),
@@ -81,7 +81,7 @@ MUTANTS = [
     ("JS5", "crates/json/src/lib.rt", "if s % 2 == 0 { 1 } else { 0 }", "if s % 2 == 0 { 1 } else { 1 }", 1, "PR 46", "] closes an object"),
     ("JS6", "crates/json/src/lib.rt", "else { s % 2147483648 * 2 }", "else { s % 2147483648 * 2 + 1 }", 1, "PR 46", "[ pushed as an object"),
     ("JS7", "crates/json/src/lib.rt", "return st == 5 && d == 0;", "return st == 5;", 1, "PR 46", "accepted with containers open"),
-    ("CF1", "crates/config/src/lib.rt", "if is_sp(c) { 6 } else { 99 }", "if is_sp(c) { 6 } else if is_val(c) { 5 } else { 99 }", 1, "PR 48", "space accepted inside a value"),
+    ("CF1", "crates/config/src/lib.rt", "if is_sp(c) { 6 } else { 99 }", "if is_sp(c) { 6 } else if is_val(c) { 5 } else { 99 }", 2, "PR 48", "space accepted inside a value"),
     ("CF2", "crates/config/src/lib.rt", "kl == key.len()", "kl >= key.len()", 1, "PR 48", "key length >= instead of =="),
     ("AL1", "crates/accesslog/src/lib.rt", "87 + n", "55 + n", 1, "PR 49", "upper-case hex in escapes"),
     ("PT1", "crates/paths/src/lib.rt", "if name_byte(c) && c != b'.' { 1 }", "if name_byte(c) { 1 }", 1, "PR 55", ". allowed right after /"),
@@ -108,15 +108,17 @@ def apply(m):
     ident, path, old, new, which = m[:5]
     text = open(path, encoding="utf-8").read()
     count = text.count(old)
-    if count == 0 or (which > count):
+    picks = which if isinstance(which, tuple) else (range(1, count + 1) if which == 0 else (which,))
+    if count == 0 or max(picks) > count:
         raise SystemExit(f"{ident}: text not found in {path}")
-    if which == 0:
-        changed = text.replace(old, new)
-    else:
-        at = -1
-        for _ in range(which):
-            at = text.index(old, at + 1)
-        changed = text[:at] + new + text[at + len(old):]
+    starts, at = [], -1
+    for _ in range(count):
+        at = text.index(old, at + 1)
+        starts.append(at)
+    changed = text
+    for k in sorted(picks, reverse=True):
+        at = starts[k - 1]
+        changed = changed[:at] + new + changed[at + len(old):]
     open(path, "w", encoding="utf-8").write(changed)
     return text
 

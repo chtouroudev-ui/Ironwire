@@ -5,6 +5,10 @@ Every crate was built with `proved = False`, the bug was planted, and three tool
 The fuzzer ran 50,000 cases with 4 threads and seed 11400714819323198485 against the experimental server in threads mode.
 A tool catches a bug when its answer differs from its answer on the unmodified code. The raw answers are in `results.json`.
 
+CF1 and RT4 were run again the same day: as first written, CF1's edit hit the line above the one meant and changed nothing, and RT4 also removed a line of `parse_number`. The table and `results.json` hold the corrected runs.
+
+These results were measured before the tests added after the experiment: JS4 and JS7 are now caught by `//crates/json:tests` (checked by running the two bugs again).
+
 Baseline (no bug): every crate test passes; two conformance cases are not met, both documented (a MAY and a SHOULD); the fuzzer reports 0 failures and no looser answer.
 
 | Bug | Crate | Origin | What | Tests | Conformance | Fuzzer |
@@ -56,7 +60,7 @@ Baseline (no bug): every crate test passes; two conformance cases are not met, b
 | JS5 | json | PR 46 | ] closes an object | caught | missed | missed |
 | JS6 | json | PR 46 | [ pushed as an object | caught | missed | missed |
 | JS7 | json | PR 46 | accepted with containers open | missed | missed | missed |
-| CF1 | config | PR 48 | space accepted inside a value | missed | missed | missed |
+| CF1 | config | PR 48 | space accepted inside a value | caught | missed | missed |
 | CF2 | config | PR 48 | key length >= instead of == | caught | missed | missed |
 | AL1 | accesslog | PR 49 | upper-case hex in escapes | caught | missed | missed |
 | PT1 | paths | PR 55 | . allowed right after / | caught | missed | missed |

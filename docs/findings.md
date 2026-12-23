@@ -62,7 +62,7 @@ not compare their answers input by input. The numbers say "comparable" and
 
 ## 2. Do the proofs catch bugs that tests and fuzzing miss?
 
-**Some, yes: 5 of the 51 planted bugs that the checker rejected got past
+**Some, yes: 4 of the 51 planted bugs that the checker rejected got past
 the tests, the conformance cases and the fuzzer. The fuzzer on its own
 caught 13.** Measured on 2026-12-23; the raw answers and the table of every
 bug are in
@@ -88,14 +88,17 @@ unmodified code.
 
 | | Bugs caught, of 51 |
 |---|---|
-| Crate tests | 45 |
+| Crate tests | 46 |
 | Conformance cases | 20 |
 | Fuzzer | 13 |
 | Conformance or fuzzer (no hand-written expectations) | 24 |
-| Any of the three | 46 |
-| Only the proofs | **5** |
+| Any of the three | 47 |
+| Only the proofs | **4** |
 
-**The five that only the proofs caught:**
+These numbers are for the tests as they were before the experiment.
+Two JSON tests were added after it, and they now catch JS4 and JS7.
+
+**The four that only the proofs caught:**
 
 - **HD6**, stepping 15 bytes instead of 16 in the SIMD loop of
   `vchar_run`. It changes nothing a caller can see: the windows overlap,
@@ -111,12 +114,11 @@ unmodified code.
 - **JS7**, a JSON document accepted with containers still open, such as
   `[1`. The JSON tests have 29 invalid documents, and none of them is
   unclosed.
-- **CF1**, a space accepted inside a configuration value (`key = a b`).
 
-The last three are real bugs a user could hit. The server does not
-validate JSON or read its configuration per request, so neither the
-conformance cases nor the fuzzer can reach them; only a test written for
-that exact input would.
+The two JSON bugs are real bugs a user could hit. The server does not
+validate JSON per request, so neither the conformance cases nor the fuzzer
+can reach them; only a test written for that exact input would, and now
+one does.
 
 **What the fuzzer found and missed.** It caught 13 bugs: every one that
 made the server crash or lose the framing of a response (a wrong offset in
@@ -135,7 +137,7 @@ chunk-size line over 4 KiB, no crate test covers.
 
 - **The tests are not independent of the proofs.** They were written in
   the same pull requests, often right after the checker refused a planted
-  bug, so several were written to cover exactly that bug. 45 of 51 says
+  bug, so several were written to cover exactly that bug. 46 of 51 says
   that the tests now cover most of these bugs, not that tests alone would
   have found them first.
 - **The bugs are the ones we thought of.** They are small, local edits
@@ -199,7 +201,7 @@ faster once it uses SIMD, which can be proven too; the proof shapes the
 code but costs nothing at run time. The checker rejected every bug we
 planted and caught two wrong tests, and it proves properties, such as "no
 request smuggling", that tests can only sample. Planted again without the
-proofs, 5 of those 51 bugs got past the tests, the conformance cases and
+proofs, 4 of those 51 bugs got past the tests, the conformance cases and
 the fuzzer, and the fuzzer alone caught 13. The proven blocks already run a working
 server without errors under load; the next steps toward an engine are
 proving the server loop and replacing the line-by-line router.
