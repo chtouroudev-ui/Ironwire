@@ -38,6 +38,7 @@ pub fn app(seen: Seen) -> App {
         .route("/hello", get(async || "hello"))
         .route("/echo", post(async |body: Bytes| body))
         .route("/big", get(async || "x".repeat(3_000_000)))
+        .route("/huge", get(async || "x".repeat(140_000_000)))
         .route("/none", get(async || StatusCode::NO_CONTENT))
         .route("/not-modified", get(async || StatusCode::NOT_MODIFIED))
         .route("/continue", get(async || StatusCode::CONTINUE))
@@ -45,6 +46,7 @@ pub fn app(seen: Seen) -> App {
         .route("/framing", get(async || ([("content-length", "3"), ("connection", "x"), ("keep-alive", "y")], "hello")))
         .route("/users/:id", get(async |Path(id): Path<u64>| id.to_string()))
         .route("/stream", get(async || Response::new(Body::new(Parts(5, None)))))
+        .route("/counted", get(async |State(seen): State<Seen>| Response::new(Body::new(Counted(seen)))))
         .route("/broken", get(async || Response::new(Body::new(Parts(usize::MAX, None)))))
         .route("/short", get(async || Response::new(Body::new(Parts(2, Some(9))))))
         .route("/long", get(async || Response::new(Body::new(Parts(3, Some(10))))))
@@ -112,6 +114,22 @@ impl http_body::Body for Parts {
     }
 }
 
+/// A body without end, which counts in `done` how many bytes were taken.
+pub struct Counted(Seen);
+
+impl http_body::Body for Counted {
+    type Data = Bytes;
+    type Error = std::io::Error;
+
+    fn poll_frame(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<http_body::Frame<Bytes>, std::io::Error>>> {
+        self.0.done.fetch_add(16 << 10, Relaxed);
+        std::task::Poll::Ready(Some(Ok(http_body::Frame::data(vec![b'x'; 16 << 10].into()))))
+    }
+}
+
 /// A body of so many long parts.
 pub struct LongParts(pub usize);
 
@@ -176,7 +194,27 @@ pub async fn start(config: Config) -> Running {
     start_with(config, |_| {}, app).await
 }
 
+/// Ends the tests if something panics that is no test and no handler of one. In the task of a
+/// connection, Tokio would hide it.
+fn panics_count() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let usual = std::panic::take_hook();
+        use std::io::Write;
+        std::panic::set_hook(Box::new(move |info| {
+            usual(info);
+            let file = info.location().map_or("", |it| it.file());
+            if !["tests/", "ironwire-test/"].iter().any(|it| file.contains(it)) {
+                // Not with `eprintln`, which the tests keep to themselves.
+                let _ = writeln!(std::io::stderr(), "\nin the server: {info}");
+                std::process::abort();
+            }
+        }));
+    });
+}
+
 pub async fn start_with(config: Config, change: impl FnOnce(&mut TlsConfig), app: impl FnOnce(Seen) -> App) -> Running {
+    panics_count();
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let folder =
         std::env::temp_dir().join(format!("ironwire-other-{}-{}", std::process::id(), COUNT.fetch_add(1, Relaxed)));
@@ -496,7 +534,28 @@ pub fn odd_heads() -> Vec<(Fields<'static>, bool)> {
         ([vec![(&b"x-a"[..], &b"b"[..])], get.clone()].concat(), false),
         (with(&[(b":other", b"a")]), false),
         (with(&[(b":status", b"200")]), false),
+        (with(&[(b":status", b"no")]), false),
+        ([vec![(&b":status"[..], &b"200"[..])], get.clone()].concat(), false),
         (with(&[(b":protocol", b"websocket")]), false),
+        (with(&[(b":method", b"GET")]), false),
+        (with(&[(b":scheme", b"https")]), false),
+        (with(&[(b":authority", b"localhost")]), false),
+        ([without(b":method"), vec![(b"x-a", b"b"), (b":method", b"GET")]].concat(), false),
+        ([without(b":scheme"), vec![(b"x-a", b"b"), (b":scheme", b"https")]].concat(), false),
+        ([without(b":authority"), vec![(b"x-a", b"b"), (b":authority", b"localhost")]].concat(), false),
+        ([without(b":path"), vec![(b"x-a", b"b"), (b":path", b"/show")]].concat(), false),
+        (with(&[(b"x-a", b"b"), (b":status", b"200")]), false),
+        (with(&[(b":", b"a")]), false),
+        (with(&[(b":Path", b"/show")]), false),
+        (replaced(b":method", b""), false),
+        (replaced(b":method", b"G T"), false),
+        (replaced(b":scheme", b""), false),
+        (replaced(b":scheme", b"h ttps"), false),
+        (replaced(b":authority", b"user@localhost"), false),
+        // The fragment goes, as in HTTP/1.1.
+        (replaced(b":path", b"/show#a"), true),
+        // A CONNECT has no path and no scheme.
+        (replaced(b":method", b"CONNECT"), false),
         // Fields that these versions do not have, with which HTTP/1.1 behind a proxy can be fooled.
         (with(&[(b"transfer-encoding", b"chunked")]), false),
         (with(&[(b"connection", b"close")]), false),
