@@ -809,7 +809,7 @@ impl Provider {
             return Err(not_trusted(cause));
         }
         let code = query.code.ok_or_else(|| not_trusted("the provider sent no code"))?;
-        let turn = self.0.turns.wait(peer).await.ok_or_else(|| {
+        let turn = self.0.turns.wait(peer, PATIENCE).await.ok_or_else(|| {
             AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause("too many sign-ins at once")
         })?;
         if !self.tries().begin(&login.state) {

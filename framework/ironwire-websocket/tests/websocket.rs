@@ -242,6 +242,28 @@ async fn pages_of_other_sites() {
     }
 }
 
+/// With `APP_URL`, a page of the same host has to come the same way.
+#[tokio::test]
+async fn pages_without_encryption() {
+    for (app, host, page, expected) in [
+        ("https://example.org", "example.org", "https://example.org", 101),
+        ("https://example.org", "example.org:443", "https://example.org", 101),
+        ("https://example.org", "example.org", "http://example.org", 403),
+        ("https://example.org", "example.org:80", "https://example.org", 403),
+        ("http://example.org", "example.org", "http://example.org", 101),
+        ("http://example.org", "example.org:80", "http://example.org", 101),
+        ("http://example.org", "example.org", "https://example.org", 403),
+        ("https://example.org", "example.org", "https://evil.example", 403),
+    ] {
+        let config = Config { app_url: Some(app.to_string()), ..Config::default() };
+        let client = TestClient::with_config(router().with_state(()), config);
+        // What a proxy, or anybody else, says about it changes nothing.
+        let fields = [("Host", Some(host)), ("Origin", Some(page)), ("X-Forwarded-Proto", Some("http"))];
+        let answer = send_raw(&mut client.connect(), request("/echo", &fields).as_bytes()).await;
+        assert!(answer.starts_with(&format!("HTTP/1.1 {expected} ")), "{app} {host} {page}: {answer}");
+    }
+}
+
 #[tokio::test]
 async fn protocols() {
     let agreed = async |offered: Option<&str>| {

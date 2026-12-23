@@ -15,12 +15,12 @@ use std::net::{IpAddr, SocketAddr};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::pin;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::task::Poll;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
-use tokio::sync::{Semaphore, watch};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, watch};
 use tokio::task::JoinSet;
 use tracing::Instrument;
 
@@ -93,6 +93,52 @@ impl Context {
     }
 }
 
+/// The place of a connection of a server with `Config::make_room`.
+pub(crate) struct Seat {
+    /// 0 while there is a request to answer. Otherwise, the lower it is, the longer it has
+    /// waited for one.
+    waits: AtomicU64,
+    pub leave: Notify,
+}
+
+impl Seat {
+    fn new() -> Seat {
+        let seat = Seat { waits: AtomicU64::new(0), leave: Notify::new() };
+        seat.waits();
+        seat
+    }
+
+    pub fn waits(&self) {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        self.waits.store(NEXT.fetch_add(1, Ordering::Relaxed), Ordering::Relaxed);
+    }
+
+    pub fn works(&self) {
+        self.waits.store(0, Ordering::Relaxed);
+    }
+}
+
+/// Waits for a place, for which the connection that has waited longest has to leave.
+async fn make_room(places: &Arc<Semaphore>, seats: &[Weak<Seat>]) -> OwnedSemaphorePermit {
+    loop {
+        if let Ok(place) = places.clone().try_acquire_owned() {
+            return place;
+        }
+        let waiting = seats.iter().filter_map(Weak::upgrade);
+        let waiting = waiting.map(|it| (it.waits.load(Ordering::Relaxed), it)).filter(|it| it.0 > 0);
+        if let Some((_, seat)) = waiting.min_by_key(|it| it.0) {
+            // Not the same one twice. If it has just begun with a request, it leaves after that.
+            seat.works();
+            seat.leave.notify_one();
+        }
+        // If all are at work, one of them can be done with it soon.
+        let place = tokio::time::timeout(Duration::from_millis(50), places.clone().acquire_owned()).await;
+        if let Ok(place) = place {
+            return place.expect("the semaphore is never closed");
+        }
+    }
+}
+
 /// How many connections each address has.
 #[derive(Clone, Default)]
 struct Addresses(Arc<Mutex<HashMap<IpAddr, usize>>>);
@@ -156,6 +202,7 @@ impl Server {
         let limit = Some(config.max_connections_per_address).filter(|it| *it > 0).unwrap_or(usize::MAX);
         let mut warned: Option<Instant> = None;
         let mut connections = JoinSet::new();
+        let mut seats: Vec<Weak<Seat>> = Vec::new();
         let stop = async {
             stop.await;
             tracing::info!("stopping");
@@ -164,7 +211,10 @@ impl Server {
         };
         let accept = async {
             loop {
-                let place = places.clone().acquire_owned().await.expect("the semaphore is never closed");
+                let place = match config.make_room {
+                    true => None,
+                    false => Some(places.clone().acquire_owned().await.expect("the semaphore is never closed")),
+                };
                 // Forget the connections that ended.
                 while connections.try_join_next().is_some() {}
                 match listener.accept().await {
@@ -179,7 +229,17 @@ impl Server {
                             continue;
                         };
                         let _ = stream.set_nodelay(true);
-                        let connection = self.connection(stream, Some(peer));
+                        let (place, seat) = match place {
+                            Some(place) => (place, None),
+                            None => {
+                                seats.retain(|it| it.strong_count() > 0);
+                                let place = make_room(&places, &seats).await;
+                                let seat = Arc::new(Seat::new());
+                                seats.push(Arc::downgrade(&seat));
+                                (place, Some(seat))
+                            }
+                        };
+                        let connection = connection::run(stream, Some(peer), self.0.clone(), seat);
                         connections.spawn(async move {
                             connection.await;
                             drop((place, of_address));
@@ -213,7 +273,7 @@ impl Server {
     where
         I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
-        connection::run(io, peer, self.0.clone())
+        connection::run(io, peer, self.0.clone(), None)
     }
 }
 

@@ -2,7 +2,7 @@
 //! do not behave.
 
 use ironwire_ldap::{Directory, DirectoryError, LdapConfig, Tls};
-use ironwire_web::AppError;
+use ironwire_web::{AppError, PeerAddr};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -43,7 +43,7 @@ async fn who_can_sign_in() {
     for url in ["ldap://localhost:55448", "ldaps://localhost:55449"] {
         let directory = directory(|it| it.url = url.to_string());
         directory.check().await.unwrap();
-        let ada = directory.sign_in("ada", &password).await.unwrap().expect("ada");
+        let ada = directory.sign_in(None, "ada", &password).await.unwrap().expect("ada");
         assert_eq!(ada.dn, format!("cn=Ada,{PEOPLE}"));
         assert_eq!(ada.groups, ["admins", "staff"]);
         assert_eq!((ada.attribute("CN"), ada.attribute("mail")), (Some("Ada"), Some("ada@example.org")));
@@ -52,7 +52,7 @@ async fn who_can_sign_in() {
         assert_eq!((user.subject(), user.issuer()), (&*ada.id, &*format!("ldap:{PEOPLE}")));
         assert!(user.has_role("admins") && !user.has_role("nobody of these") && ada.id.len() == 36);
         // However it is written, it is the same person.
-        assert_eq!(directory.sign_in("ADA", &password).await.unwrap().unwrap().id, ada.id);
+        assert_eq!(directory.sign_in(None, "ADA", &password).await.unwrap().unwrap().id, ada.id);
     }
 }
 
@@ -80,7 +80,7 @@ async fn who_cannot() {
         // Somebody in the directory, but not one of the people.
         ("app", &variable("TEST_LDAP_PASSWORD")),
     ] {
-        assert!(directory.sign_in(name, password).await.unwrap().is_none(), "{name:?}");
+        assert!(directory.sign_in(None, name, password).await.unwrap().is_none(), "{name:?}");
     }
     for name in ["*", "a*", "", "nobody"] {
         assert!(directory.find(name).await.unwrap().is_none(), "{name:?}");
@@ -91,7 +91,7 @@ async fn who_cannot() {
 #[tokio::test]
 #[ignore = "needs OpenLDAP"]
 async fn an_odd_name() {
-    let bob = directory(|_| {}).sign_in(r"bob(*)\", &of("bob")).await.unwrap().expect("bob");
+    let bob = directory(|_| {}).sign_in(None, r"bob(*)\", &of("bob")).await.unwrap().expect("bob");
     assert_eq!((bob.attribute("cn"), &*bob.groups), (Some("Bob (the *)"), &["admins".to_string()][..]));
 }
 
@@ -99,19 +99,59 @@ async fn an_odd_name() {
 #[ignore = "needs OpenLDAP"]
 async fn two_of_one_name() {
     let directory = directory(|_| {});
-    assert_eq!(directory.sign_in("twin", &of("twin")).await.unwrap_err(), DirectoryError::Ambiguous);
+    assert_eq!(directory.sign_in(None, "twin", &of("twin")).await.unwrap_err(), DirectoryError::Ambiguous);
     assert_eq!(directory.find("twin").await.unwrap_err(), DirectoryError::Ambiguous);
 }
 
 /// The server locks an account after three wrong passwords. Then the right one is of no use.
+/// While one client keeps 200 sign-ins waiting at a directory that is slow, those of the
+/// others go on.
+#[tokio::test]
+#[ignore = "needs OpenLDAP"]
+async fn one_client_does_not_keep_the_others_out() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let mut server = TcpStream::connect("127.0.0.1:55448").await.unwrap();
+                let _ = copy_bidirectional(&mut stream, &mut server).await;
+            });
+        }
+    });
+    let directory = directory(|it| it.url = format!("ldap://localhost:{port}"));
+    let from = |last: usize| Some(PeerAddr(SocketAddr::new([192, 0, 2, last as u8].into(), 1)));
+    let mut crowd = tokio::task::JoinSet::new();
+    for _ in 0..200 {
+        let directory = directory.clone();
+        crowd.spawn(async move {
+            loop {
+                let _ = directory.sign_in(from(1), "nobody", "wrong").await;
+            }
+        });
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut honest = tokio::task::JoinSet::new();
+    for client in 2..32 {
+        let (directory, password) = (directory.clone(), of("ada"));
+        honest.spawn(async move { directory.sign_in(from(client), "ada", &password).await });
+    }
+    while let Some(one) = honest.join_next().await {
+        assert!(one.unwrap().expect("a place").is_some());
+    }
+    // Nobody else has a place that the application needs for itself.
+    directory.check().await.unwrap();
+}
+
 #[tokio::test]
 #[ignore = "needs OpenLDAP"]
 async fn a_locked_account() {
     let directory = directory(|_| {});
     for _ in 0..3 {
-        assert!(directory.sign_in("dan", "wrong").await.unwrap().is_none());
+        assert!(directory.sign_in(None, "dan", "wrong").await.unwrap().is_none());
     }
-    assert!(directory.sign_in("dan", &of("dan")).await.unwrap().is_none());
+    assert!(directory.sign_in(None, "dan", &of("dan")).await.unwrap().is_none());
     assert!(directory.find("dan").await.unwrap().is_some());
 }
 
@@ -120,7 +160,7 @@ async fn a_locked_account() {
 async fn settings_that_do_not_fit() {
     let ada = of("ada");
     let try_it =
-        async |change: fn(&mut LdapConfig)| directory(change).sign_in("ada", &ada).await.map(|it| it.map(drop));
+        async |change: fn(&mut LdapConfig)| directory(change).sign_in(None, "ada", &ada).await.map(|it| it.map(drop));
     let wrong = |it: &mut LdapConfig| it.login = Some(("cn=app,dc=example,dc=org".into(), "wrong".into()));
     assert_eq!(try_it(wrong).await, Err(DirectoryError::Login));
     assert_eq!(directory(wrong).check().await, Err(DirectoryError::Login));
@@ -128,7 +168,7 @@ async fn settings_that_do_not_fit() {
     assert!(matches!(try_it(|it| it.login = None).await, Ok(None) | Err(DirectoryError::Refused(32))));
     assert_eq!(try_it(|it| it.id_attribute = "telephoneNumber".into()).await, Err(DirectoryError::NoId));
     assert_eq!(try_it(|it| it.user_base = "ou=none,dc=example,dc=org".into()).await, Err(DirectoryError::Refused(32)));
-    let nobody = directory(|it| it.group_base = None).sign_in("ada", &ada).await.unwrap().unwrap();
+    let nobody = directory(|it| it.group_base = None).sign_in(None, "ada", &ada).await.unwrap().unwrap();
     assert!(nobody.groups.is_empty());
     assert_eq!(AppError::from(DirectoryError::Login).status(), 500);
     assert_eq!(AppError::from(DirectoryError::Unreachable).status(), 503);
@@ -139,12 +179,12 @@ async fn settings_that_do_not_fit() {
 async fn only_the_right_server() {
     let ada = of("ada");
     let refused = async |change: fn(&mut LdapConfig)| {
-        let result = directory(change).sign_in("ada", &ada).await;
+        let result = directory(change).sign_in(None, "ada", &ada).await;
         assert_eq!(result.unwrap_err(), DirectoryError::Unreachable);
     };
     for port in ["ldap://127.0.0.1:55448", "ldaps://127.0.0.1:55449"] {
         // The certificate is for `localhost`.
-        let result = directory(|it| it.url = port.to_string()).sign_in("ada", &ada).await;
+        let result = directory(|it| it.url = port.to_string()).sign_in(None, "ada", &ada).await;
         assert_eq!(result.unwrap_err(), DirectoryError::Unreachable, "{port}");
     }
     // The certificates of the system.
@@ -178,13 +218,13 @@ async fn the_server_goes_and_comes_back() {
     let (address, line) = relay(None).await;
     let directory = directory(|it| it.url = format!("ldap://localhost:{}", address.port()));
     let ada = of("ada");
-    assert!(directory.sign_in("ada", &ada).await.unwrap().is_some());
+    assert!(directory.sign_in(None, "ada", &ada).await.unwrap().is_some());
     line.abort();
     let _ = line.await;
-    let error = directory.sign_in("ada", &ada).await.unwrap_err();
+    let error = directory.sign_in(None, "ada", &ada).await.unwrap_err();
     assert!(error.is_temporary(), "{error}");
     let (_, line) = relay(Some(address)).await;
-    assert!(directory.sign_in("ada", &ada).await.unwrap().is_some());
+    assert!(directory.sign_in(None, "ada", &ada).await.unwrap().is_some());
     line.abort();
 }
 
@@ -214,7 +254,7 @@ async fn the_same_questions_for_nobody() {
     let directory = directory(|it| (it.tls, it.url) = (Tls::None, format!("ldap://localhost:{port}")));
     let mut counts = Vec::new();
     for name in ["ada", "nobody"] {
-        assert!(directory.sign_in(name, "wrong").await.unwrap().is_none());
+        assert!(directory.sign_in(None, name, "wrong").await.unwrap().is_none());
         let sent = std::mem::take(&mut *sent.lock().unwrap());
         let count = |text: &str| sent.windows(text.len()).filter(|it| *it == text.as_bytes()).count();
         counts.push((count("ou=groups"), count("wrong")));
@@ -232,8 +272,11 @@ async fn many_at_once() {
         tokio::spawn(async move {
             let (name, password) =
                 [("ada", of("ada")), (r"bob(*)\", of("bob")), ("ada", of("bob"))][number % 3].clone();
-            let found =
-                directory.sign_in(name, &password).await.unwrap().map(|it| it.attribute("cn").unwrap().to_string());
+            let found = directory
+                .sign_in(None, name, &password)
+                .await
+                .unwrap()
+                .map(|it| it.attribute("cn").unwrap().to_string());
             assert_eq!(found.as_deref(), [Some("Ada"), Some("Bob (the *)"), None][number % 3]);
         })
     });
@@ -275,7 +318,7 @@ async fn fake(answer: &'static [u8]) -> (LdapConfig, Arc<Mutex<Vec<u8>>>) {
 async fn no_password_without_encryption() {
     // The answer to the first request, STARTTLS: a protocol error.
     let (config, got) = fake(&[0x30, 0x0c, 2, 1, 1, 0x78, 7, 0x0a, 1, 2, 4, 0, 4, 0]).await;
-    let error = Directory::new(&config).unwrap().sign_in("ada", "s3cret").await.unwrap_err();
+    let error = Directory::new(&config).unwrap().sign_in(None, "ada", "s3cret").await.unwrap_err();
     assert_eq!(error, DirectoryError::Unreachable);
     let got = got.lock().unwrap().clone();
     let has = |text: &str| got.windows(text.len()).any(|it| it == text.as_bytes());
@@ -287,9 +330,9 @@ async fn a_silent_server() {
     let (config, _) = fake(&[]).await;
     let directory = Directory::new(&LdapConfig { tls: Tls::None, connections: 1, ..config }).unwrap();
     let start = Instant::now();
-    let (first, second) = tokio::join!(directory.sign_in("ada", "x"), async {
+    let (first, second) = tokio::join!(directory.sign_in(None, "ada", "x"), async {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        directory.sign_in("bob", "x").await
+        directory.sign_in(None, "bob", "x").await
     });
     assert_eq!((first.unwrap_err(), second.unwrap_err()), (DirectoryError::Unreachable, DirectoryError::Busy));
     assert!(start.elapsed() < Duration::from_secs(4), "{:?}", start.elapsed());
@@ -299,9 +342,9 @@ async fn a_silent_server() {
 async fn nobody_there() {
     let config = LdapConfig { tls: Tls::None, ..LdapConfig::new("ldap://127.0.0.1:1", PEOPLE) };
     let directory = Directory::new(&config).unwrap();
-    assert_eq!(directory.sign_in("ada", "x").await.unwrap_err(), DirectoryError::Unreachable);
+    assert_eq!(directory.sign_in(None, "ada", "x").await.unwrap_err(), DirectoryError::Unreachable);
     // It does not even ask.
     for (name, password) in [("ada", ""), ("", "x"), ("ada\0", "x"), ("ada\n", "x"), (&"a".repeat(257), "x")] {
-        assert!(directory.sign_in(name, password).await.unwrap().is_none(), "{name:?}");
+        assert!(directory.sign_in(None, name, password).await.unwrap().is_none(), "{name:?}");
     }
 }

@@ -5,7 +5,7 @@
 //! what to do next (`Lifecycle`). This file moves the bytes, keeps the time, and
 //! is not proven.
 
-use crate::server::{Held, Shared, Stage, allow, answer, refuse};
+use crate::server::{Held, Seat, Shared, Stage, allow, answer, refuse};
 use crate::upgrade;
 use crate::{AppError, Request, Response};
 use bytes::{Buf, Bytes, BytesMut};
@@ -106,9 +106,10 @@ struct Connection<I> {
     idle: Instant,
     /// What was not written yet.
     output: Vec<u8>,
+    seat: Option<Arc<Seat>>,
 }
 
-pub(crate) async fn run<I>(io: I, peer: Option<SocketAddr>, shared: Arc<Shared>)
+pub(crate) async fn run<I>(io: I, peer: Option<SocketAddr>, shared: Arc<Shared>, seat: Option<Arc<Seat>>)
 where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -130,6 +131,7 @@ where
         slow_at: None,
         idle,
         output: Vec::new(),
+        seat,
         shared,
     };
     if let Err(error) = connection.serve().await {
@@ -157,6 +159,9 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
             };
             let error = match (life.on(event), seen) {
                 (Action::Answer { close }, Ok(Some(ready))) => {
+                    if let Some(seat) = &self.seat {
+                        seat.works();
+                    }
                     if !self.respond(ready.request, ready.version, close, &mut switched).await? {
                         // The end of this body is the end of the connection, or of HTTP on it.
                         life.on(Event::Idle);
@@ -167,6 +172,9 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                         return self.io.shutdown().await;
                     }
                     self.idle = Instant::now() + self.shared.config.idle_timeout;
+                    if let Some(seat) = &self.seat {
+                        seat.waits();
+                    }
                     if close {
                         break;
                     }
@@ -211,11 +219,19 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
         }
         let end = Instant::now() + DRAIN.0;
         let mut left = DRAIN.1;
+        let seat = self.seat.clone();
         loop {
             self.input.clear();
             self.input.reserve(READ);
-            let event = match timeout_at(end, self.io.read_buf(&mut self.input)).await {
-                Ok(read) => match read? {
+            let read = async {
+                tokio::select! {
+                    read = self.io.read_buf(&mut self.input) => Some(read),
+                    () = asked_to_leave(&seat) => None,
+                }
+            };
+            let event = match timeout_at(end, read).await {
+                Ok(None) => Event::Idle,
+                Ok(Some(read)) => match read? {
                     0 => Event::Eof,
                     count if count > left => Event::Idle,
                     count => {
@@ -247,6 +263,7 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
         };
         self.input.reserve(room);
         let mut read = pin!(self.io.read_buf(&mut self.input));
+        let mut leave = pin!(asked_to_leave(&self.seat));
         let end = self.due.unwrap_or(self.idle);
         let end = self.slow_at.map_or(end, |it| it.min(end));
         let read = poll_fn(|cx| {
@@ -254,6 +271,9 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                 return Poll::Ready(Some(it));
             }
             if self.due.is_none() && self.stopping.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(None);
+            }
+            if leave.as_mut().poll(cx).is_ready() {
                 return Poll::Ready(None);
             }
             // The clock can be set to a time before `end`, and is only set
@@ -580,6 +600,14 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
             self.flush().await?;
         }
         Ok(!ends)
+    }
+}
+
+/// Done when another connection needs the place of this one.
+async fn asked_to_leave(seat: &Option<Arc<Seat>>) {
+    match seat {
+        Some(seat) => seat.leave.notified().await,
+        None => std::future::pending().await,
     }
 }
 

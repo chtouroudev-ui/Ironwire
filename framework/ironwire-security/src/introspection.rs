@@ -219,7 +219,7 @@ impl Introspector {
             };
             match self.kept(&key) {
                 Some(verdict) => Err(verdict),
-                None => Ok((asking, self.0.turns.wait(peer).await)),
+                None => Ok((asking, self.0.turns.wait(peer, PATIENCE).await)),
             }
         };
         // One limit for both, or many could wait one after the other.

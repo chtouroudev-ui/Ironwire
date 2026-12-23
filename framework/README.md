@@ -200,6 +200,7 @@ that is. These limits are on unless you change them:
 | fields in each other, `max_depth` | 10 |
 | cost, `max_cost`: 1 for each field, or what `#[graphql(complexity = "...")]` says | 200 |
 | length of the text, `max_length` | 20,000 bytes |
+| operations and fragments of one query | 20 and 100 |
 | time, `time_limit` | 20 s |
 | the schema, for clients that ask for it, `public_schema` | hidden |
 
@@ -219,7 +220,8 @@ let app = Router::new().route("/graphql", post(graphql)).with_state(graph);
   the rest. `async_graphql::Error::new("...")` is a text for the client. The field that
   failed is missing in the answer, and not `null`, as `async-graphql` does it.
 - Fragments in fragments can make a short query endless. That is counted before anything
-  walks through them, so it takes no time.
+  walks through them, so it takes no time. All operations and fragments count together, also
+  those that are not asked for or not used.
 - Only a POST with JSON is read. A page of another site cannot send that with the cookies of
   a user.
 - What a user may see is for the resolvers to check: there are no rules by field here. A
@@ -829,10 +831,10 @@ and a password, with the client [`ldap3`](https://crates.io/crates/ldap3) (0.12.
 2025). The groups of a person become the roles of `AuthUser`.
 
 ```rust
-async fn sign_in(State(app): State<App>, method: Method, headers: HeaderMap, Json(form): Json<SignIn>)
-    -> Result<Response, AppError>
-{
-    let person = app.directory.sign_in(&form.name, &form.password).await?;
+async fn sign_in(
+    State(app): State<App>, peer: PeerAddr, method: Method, headers: HeaderMap, Json(form): Json<SignIn>,
+) -> Result<Response, AppError> {
+    let person = app.directory.sign_in(Some(peer), &form.name, &form.password).await?;
     let person = person.ok_or_else(|| AppError::new(StatusCode::UNAUTHORIZED))?;
     let cookie = app.sessions.begin(&method, &headers, person.user()).await?;
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)], ()).into_response())
@@ -851,6 +853,16 @@ async fn sign_in(State(app): State<App>, method: Method, headers: HeaderMap, Jso
   name, nobody gets in with it. A server that is away is a 503, and no wrong password.
 - The user is known by an ID of the directory that is never given to somebody else, and not by
   the name.
+- **At most 8 sign-ins** (`LDAP_CONNECTIONS`) are with the directory at once, and 2 of one IPv4
+  address or /64 network of IPv6 (`LDAP_SIGN_INS_PER_ADDRESS`), so that one client does not
+  keep the others out. More wait for half of `LDAP_TIMEOUT_SECONDS` (10), and then get a 503.
+  Each instance counts for itself. People who share an address share its places.
+  - **Behind a proxy**, all clients have its address. `MAX_CONNECTIONS_PER_ADDRESS=0` turns
+    this limit off too, unless `LDAP_SIGN_INS_PER_ADDRESS` is set. Then one client can take all
+    8 places, so **let the proxy limit how often one can ask for the sign-in**.
+    `X-Forwarded-For` is not read: anybody can write into it.
+  - What is left: somebody with many addresses can still make others wait too long. Those who
+    are signed in already notice nothing.
 
 `Sessions::new` of `ironwire-security` makes sessions without OpenID Connect, for this or for
 any other way in which your application knows its users. It needs `APP_URL`, and refuses a
@@ -883,6 +895,8 @@ async fn chat(user: User, upgrade: WebSocketUpgrade) -> Result<Response, AppErro
 - **Pages of other sites are refused.** A browser sends the cookies of a user with such a
   request, whatever page asks, and no CORS stops that. So the `Origin` has to be the
   `Host`, or one that you name with `allow_origin`. Behind a proxy, let it pass on `Host`.
+  Set `APP_URL=https://...` too, and a page of the same host has to come with HTTPS as well;
+  without it, the scheme is not looked at. `X-Forwarded-Proto` is not read.
 - **Limits**: a message has 64 KiB at most (`max_message`), whole or in pieces, and a
   longer one is refused before it is read. A client that says nothing for 30 s (`idle`) is
   asked, and has to answer in as long again. One that does not read gets
@@ -1190,6 +1204,12 @@ Who may see it:
   the proxy has that address, so whoever it lets through can read it.
 - **It never shows the environment**, and of a check that fails neither the error nor the
   address: the log has them. What `setting` is told is shown as it is.
+
+- **Silent connections do not keep a probe out.** It has 100 places. When they are taken, the
+  connection that has waited longest for a request, or for the rest of one, is closed for the
+  new one, whatever address either comes from. A first request has 2 seconds. What is left:
+  somebody who opens 100 more in the moment between the connection of a probe and its request.
+  Let only those reach the address who need it.
 
 It cannot change anything: no log level, no shutdown, no dump of memory. Kubernetes and
 load balancers ask the application itself, at `/health` and `/ready`. An application

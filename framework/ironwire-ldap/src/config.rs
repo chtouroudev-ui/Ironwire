@@ -1,5 +1,6 @@
 //! The settings of the directory.
 
+use ironwire_security::turns::per_address;
 use ironwire_web::settings::{invalid, list, optional, required};
 use ldap3::ldap_escape;
 use std::fmt;
@@ -68,6 +69,11 @@ pub struct LdapConfig {
     pub timeout: Duration,
     /// `LDAP_CONNECTIONS`: how many sign-ins there can be at once. 8.
     pub connections: usize,
+    /// `LDAP_SIGN_INS_PER_ADDRESS`: how many of them one IPv4 address, or one /64 network of
+    /// IPv6, can have. More wait for a place of their own address. 2; 0 is no limit, and is
+    /// the default behind a proxy, where `MAX_CONNECTIONS_PER_ADDRESS` is 0 and all clients
+    /// have one address.
+    pub sign_ins_per_address: usize,
 }
 
 impl fmt::Debug for LdapConfig {
@@ -97,6 +103,7 @@ impl LdapConfig {
             group_name: "cn".to_string(),
             timeout: Duration::from_secs(10),
             connections: 8,
+            sign_ins_per_address: 2,
         }
     }
 
@@ -127,6 +134,7 @@ impl LdapConfig {
             group_name: optional(&variable, "LDAP_GROUP_NAME")?.unwrap_or(default.group_name),
             timeout: optional(&variable, "LDAP_TIMEOUT_SECONDS")?.map_or(default.timeout, Duration::from_secs),
             connections: optional(&variable, "LDAP_CONNECTIONS")?.unwrap_or(default.connections),
+            sign_ins_per_address: per_address(&variable, "LDAP_SIGN_INS_PER_ADDRESS", default.sign_ins_per_address)?,
             ..default
         })
     }
@@ -189,6 +197,9 @@ mod tests {
         assert_eq!((config.tls, config.timeout.as_secs(), config.connections), (Tls::StartTls, 10, 8));
         assert!(from(&[("LDAP_URL", "ldaps://ldap.example.org:1636")]).is_ok());
         assert_eq!(from(&[("LDAP_ATTRIBUTES", "a,b")]).unwrap().attributes, ["a", "b"]);
+        let share = |set: &[(&str, &str)]| from(set).unwrap().sign_ins_per_address;
+        assert_eq!((share(&[]), share(&[("LDAP_SIGN_INS_PER_ADDRESS", "5")])), (2, 5));
+        assert_eq!(share(&[("MAX_CONNECTIONS_PER_ADDRESS", "0")]), 0);
         let login = [("LDAP_BIND_DN", "cn=app"), ("LDAP_BIND_PASSWORD", "hunter2")];
         assert!(!format!("{:?}", from(&login).unwrap()).contains("hunter2"));
         for here in ["ldap://127.0.0.1", "ldap://localhost:389"] {

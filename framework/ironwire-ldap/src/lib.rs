@@ -6,7 +6,7 @@
 //! ```no_run
 //! use ironwire_ldap::Directory;
 //! use ironwire_security::Sessions;
-//! use ironwire_web::{AppError, HeaderMap, IntoResponse, Json, Method, Response, State, StatusCode, header};
+//! use ironwire_web::{AppError, HeaderMap, IntoResponse, Json, Method, PeerAddr, Response, State, StatusCode, header};
 //!
 //! #[derive(Clone)]
 //! struct App {
@@ -22,11 +22,12 @@
 //!
 //! async fn sign_in(
 //!     State(app): State<App>,
+//!     peer: PeerAddr,
 //!     method: Method,
 //!     headers: HeaderMap,
 //!     Json(form): Json<SignIn>,
 //! ) -> Result<Response, AppError> {
-//!     let Some(person) = app.directory.sign_in(&form.name, &form.password).await? else {
+//!     let Some(person) = app.directory.sign_in(Some(peer), &form.name, &form.password).await? else {
 //!         return Err(AppError::new(StatusCode::UNAUTHORIZED).with_detail("The name or the password is wrong."));
 //!     };
 //!     let cookie = app.sessions.begin(&method, &headers, person.user()).await?;
