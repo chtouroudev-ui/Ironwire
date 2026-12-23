@@ -551,6 +551,13 @@ is around it.
      Linux x86-64, as far as Rattle supports them.
    - Gate: a new project with only `ironwire-web` in its `Cargo.toml`
      builds and serves, on a machine with no Bazel.
+   - Step 1 done: `ironwire-core-0.13.0-x86_64-linux.tar.gz` is attached
+     to v0.13.0 (the library and the native answers that the tests compare
+     with), and `scripts/fetch-core.sh` fetches it, checks its SHA-256 and
+     puts it in `framework/core-lib/`. In a container with no Bazel, after
+     that one command, 64 of 64 tests of `ironwire-core` and `ironwire-web`
+     passed. Left: crates.io, which needs the owner's account; and other
+     platforms, as far as Rattle builds for them (today Linux x86-64 only).
 2. **A stable API.** Semantic versions, a list of changes with each
    release, and a guide to move from one version to the next.
    - Gate: a release that changes a public item says so, and the guide

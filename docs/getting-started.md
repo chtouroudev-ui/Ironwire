@@ -11,15 +11,26 @@ itself. `scripts/test-guide.sh` runs the commands below as they are written.
 ## 1. The proven core
 
 The framework calls it as a shared library, `framework/core-lib/libironwire_core.so`.
-To build it takes Bazel and a Rattle toolchain, as [setup.md](setup.md) says,
-and then:
+The quick way, with no Bazel and no Rattle, on Linux x86-64 with glibc 2.34
+or later, is to fetch the one attached to the latest release:
+
+```sh
+scripts/fetch-core.sh
+```
+
+It checks the file's SHA-256 against the one written in the script. The
+library was built by `scripts/build-core.sh` from the release's tag, with every
+proof checked. It only fits a checkout whose `ffi/src/lib.rt` is the release's:
+the script refuses otherwise, and so does `ironwire-core` at its first call.
+
+To build it yourself instead, which takes Bazel and a Rattle toolchain, as
+[setup.md](setup.md) says:
 
 ```sh
 scripts/build-core.sh
 ```
 
-It is needed once, and after a change in `ffi/` or `crates/`. If you have the
-file from somebody that you trust, put it there and skip this step.
+Build it again after any change in `ffi/` or `crates/`.
 
 ## 2. A new application
 

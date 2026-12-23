@@ -25,6 +25,8 @@
 - `build-core.sh`: builds `ffi/` and copies `libironwire_core.so`, and what
   native Rattle answers on the corpus, to `framework/core-lib/`, so that
   cargo needs no bazel.
+- `fetch-core.sh`: fetches the prebuilt core of the latest release into
+  `framework/core-lib/`, checked by its SHA-256, so that cargo needs no Bazel.
 - `load-core.sh [CONNECTIONS] [REQUESTS] [PASSES]`: runs that library in a
   Tokio server under load and checks every answer.
 - `bench-core.sh [ROUNDS]`: what a call through that library costs, against
