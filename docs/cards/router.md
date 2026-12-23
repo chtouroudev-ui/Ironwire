@@ -149,9 +149,42 @@ pub fn slashes(buf: &[u8]) -> usize
     ensures in_bounds { result ≤ length buf.now }
 ```
 
+### `key_len`
+
+The key of a pattern's first segment: 1 + its length when the pattern starts with `/` and that segment is not a parameter, else 0.
+
+Marks: `#[total]`
+
+```
+pub fn key_len(p: &[u8]) -> usize
+    ensures { result ≡ specs.key_len p.now }
+```
+
+### `key_head`
+
+The first byte of the first segment, 0 if that segment is empty.
+
+Marks: `#[total]`
+
+```
+pub fn key_head(p: &[u8]) -> usize
+    ensures { result ≡ specs.key_head p.now }
+```
+
+### `path_len`
+
+1 + the length of a path's first segment when it starts with `/`, else 0.
+
+Marks: `#[total]`
+
+```
+pub fn path_len(q: &[u8]) -> usize
+    ensures { result ≡ specs.path_len q.now }
+```
+
 ### `compile`
 
-Builds the index of a route table, once: four numbers per line (the bytes to the next line, the line's length, the method's length, the number of `/` in the pattern). Pass it to `dispatch_indexed`.
+Builds the index of a route table, once: six numbers per line (the bytes to the next line, the line's length, the method's length, the number of `/` in the pattern, and `key_len` and `key_head` of the pattern). Pass it to `dispatch_indexed`.
 
 ```
 pub fn compile(table: &[u8]) -> Vec<usize>
@@ -160,7 +193,7 @@ pub fn compile(table: &[u8]) -> Vec<usize>
 
 ### `dispatch_indexed`
 
-The same answer as `dispatch`, with the table's index from `compile`: it does not search for line ends, and it skips, without matching, a route whose number of `/` differs from the path's.
+The same answer as `dispatch`, with the table's index from `compile`: it does not search for line ends, and it skips, without matching, a route whose number of `/` differs from the path's, or whose first segment is a literal of another length or first byte than the path's.
 
 Marks: `#[total]`
 

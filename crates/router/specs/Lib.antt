@@ -149,15 +149,38 @@ abbrev pub slashes : List ℕ → ℕ
 slashes [] = 0
 slashes (c ∷ rest) = cond (eqb c 47) (suc (slashes rest)) (slashes rest)
 
--- The index of a route table: four numbers per line, in order. The bytes
--- to the next line, the line's length, the method's length, and the number
--- of `/` in the pattern (0 for a line with no space). Built once, it saves
+-- The first byte of a buffer, 0 if it is empty.
+abbrev pub head : List ℕ → ℕ
+head [] = 0
+head (c ∷ _) = c
+
+-- The key of a pattern's first segment, the first level of a tree of
+-- routes: 1 + its length when the pattern starts with `/` and its first
+-- segment is not a parameter, else 0 (any path).
+abbrev pub key_len : List ℕ → ℕ
+key_len p = cond (cond (starts_with (drop 1 p) 58) false (starts_with p 47)) (suc (seg_len (drop 1 p))) 0
+
+-- The first byte of the first segment, 0 if that segment is empty.
+abbrev pub key_head : List ℕ → ℕ
+key_head p = cond (eqb (seg_len (drop 1 p)) 0) 0 (head (drop 1 p))
+
+-- The same length for a path: 1 + the length of its first segment when it
+-- starts with `/`, else 0.
+abbrev pub path_len : List ℕ → ℕ
+path_len q = cond (starts_with q 47) (suc (seg_len (drop 1 q))) 0
+
+-- The index of a route table: six numbers per line, in order. The bytes
+-- to the next line, the line's length, the method's length, the number
+-- of `/` in the pattern (0 for a line with no space), and the key of the
+-- pattern's first segment, `key_len` and `key_head`. Built once, it saves
 -- `dispatch_indexed` from searching each line, and lets it skip a route
--- whose number of `/` differs from the path's.
+-- whose number of `/` differs from the path's, or whose first segment is a
+-- literal that the path's is not (proofs/Index.antt).
 abbrev pub index : ℕ → List ℕ → List ℕ
 index zero _ = []
 index (suc l) t = cond (eqb (length t) 0) []
-  (next t ∷ until t 10 ∷ mlen t ∷ slashes (drop (mlen t + 1) (line t)) ∷ index l (drop (next t) t))
+  (next t ∷ until t 10 ∷ mlen t ∷ slashes (drop (mlen t + 1) (line t))
+    ∷ key_len (drop (mlen t + 1) (line t)) ∷ key_head (drop (mlen t + 1) (line t)) ∷ index l (drop (next t) t))
 
 abbrev pub compile : List ℕ → List ℕ
 compile table = index (suc (length table)) table

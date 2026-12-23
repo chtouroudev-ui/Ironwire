@@ -4,7 +4,7 @@
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, [], cond, drop, eqb, false, length, take, true, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌∷◌, ◌≡◌, refl
-from Rattle.router.specs use index, line, match_route, mlen, next, same, seg_len, slashes, starts_with, until, walk
+from Rattle.router.specs use head, index, key_head, key_len, line, match_route, mlen, next, path_len, prefix, same, seg_len, slashes, starts_with, until, walk
 from Rattle.router.types use Route
 from native.List use drop-drop, length-drop
 from std.Path use sym, ◌∙◌
@@ -83,20 +83,104 @@ skip-route p q s w hs hw d = step (match_route p q) refl
     step (Route.Match m) e = absurd (d (rw (hs, hw) (walk-slashes (suc (length p)) 0 p q m e)))
     step Route.NoMatch e = e
 
+-- Why the index may skip a route by the key of its first segment.
+
+seg-le : (r : List ℕ) → seg_len r ≤ length r
+seg-le [] = omega
+seg-le (c ∷ cs) = step (eqb c 47) refl (seg-le cs)
+  where
+    step : (b : Bool) → eqb c 47 ≡ b → seg_len cs ≤ length cs → seg_len (c ∷ cs) ≤ length (c ∷ cs)
+    step true e ih = rw e omega
+    step false e ih = rw e (omega ih)
+
+take-len : (n : ℕ) (l : List ℕ) → n ≤ length l → length (take n l) ≡ n
+take-len zero _ _ = omega
+take-len (suc _) [] h = absurd (omega h)
+take-len (suc n) (_ ∷ rest) h = omega (take-len n rest (omega h))
+
+-- A pattern `/p'` whose first segment is a literal, against a path `/q'`,
+-- when the two first segments are not the same.
+walk-lit : (c d : ℕ) (p q : List ℕ) → eqb c 47 ≡ true → eqb d 47 ≡ true → starts_with p 58 ≡ false
+  → same (take (seg_len p) p) (take (seg_len q) q) ≡ false
+  → match_route (c ∷ p) (d ∷ q) ≡ Route.NoMatch
+walk-lit c d p q hc hd hp hs =
+  let z : eqb (suc (length p)) 0 ≡ false = grind in
+  rw (z, hc, hd, hp, hs) refl
+
+-- Segments of other lengths are not the same.
+other-len : (p q : List ℕ) → ¬ (seg_len p ≡ seg_len q) → same (take (seg_len p) p) (take (seg_len q) q) ≡ false
+other-len p q d =
+  let a : length (take (seg_len p) p) ≡ seg_len p = take-len (seg_len p) p (seg-le p) in
+  let b : length (take (seg_len q) q) ≡ seg_len q = take-len (seg_len q) q (seg-le q) in
+  grind (a, b, d)
+
+-- Segments of the same length that is not 0, with other first bytes, are
+-- not the same.
+other-head : (p q : List ℕ) → seg_len p ≡ seg_len q → ¬ (seg_len p ≡ 0) → ¬ (head p ≡ head q)
+  → same (take (seg_len p) p) (take (seg_len q) q) ≡ false
+other-head [] q e z d = absurd (z refl)
+other-head (x ∷ xs) [] e z d = absurd (omega (e, seg-le []))
+other-head (x ∷ xs) (y ∷ ys) e z d = step (seg_len (x ∷ xs)) refl
+  where
+    step : (n : ℕ) → seg_len (x ∷ xs) ≡ n → same (take (seg_len (x ∷ xs)) (x ∷ xs)) (take (seg_len (y ∷ ys)) (y ∷ ys)) ≡ false
+    step zero h = absurd (z h)
+    step (suc m) h = rw (sym e, h) (grind d)
+
+-- The key of a pattern that is not 0: it starts with `/`, and its first
+-- segment is no parameter.
+key-start : (p : List ℕ) → ¬ (key_len p ≡ 0)
+  → (starts_with p 47 ≡ true) × (starts_with (drop 1 p) 58 ≡ false)
+key-start p d = step (starts_with (drop 1 p) 58) refl
+  where
+    step : (b : Bool) → starts_with (drop 1 p) 58 ≡ b → (starts_with p 47 ≡ true) × (starts_with (drop 1 p) 58 ≡ false)
+    step true e = absurd (d (rw e refl))
+    step false e = step2 (starts_with p 47) refl
+      where
+        step2 : (b : Bool) → starts_with p 47 ≡ b → (starts_with p 47 ≡ true) × (starts_with (drop 1 p) 58 ≡ false)
+        step2 true e2 = (e2, e)
+        step2 false e2 = absurd (d (rw (e, e2) refl))
+
+-- A route whose key is not 0 and differs from the path's does not match.
+pub skip-key : (p q : List ℕ) (kl kh pl ph : ℕ) → kl ≡ key_len p → kh ≡ key_head p → pl ≡ path_len q → ph ≡ key_head q
+  → ¬ (kl ≡ 0) → ¬ ((kl ≡ pl) × (kh ≡ ph))
+  → match_route p q ≡ Route.NoMatch
+skip-key [] q kl kh pl ph hl hh hpl hph z d = absurd (z hl)
+skip-key (c ∷ p) [] kl kh pl ph hl hh hpl hph z d =
+  let y : eqb (suc (length p)) 0 ≡ false = grind in
+  rw (y, (key-start (c ∷ p) (λ k. z (hl ∙ k))).0) refl
+skip-key (c ∷ p) (e ∷ q) kl kh pl ph hl hh hpl hph z d =
+  step (key-start (c ∷ p) (λ k. z (hl ∙ k))) (eqb e 47) refl
+  where
+    step : (ks : (starts_with (c ∷ p) 47 ≡ true) × (starts_with (drop 1 (c ∷ p)) 58 ≡ false))
+      → (b : Bool) → eqb e 47 ≡ b → match_route (c ∷ p) (e ∷ q) ≡ Route.NoMatch
+    step ks false h =
+      let y : eqb (suc (length p)) 0 ≡ false = grind in
+      rw (y, ks.0, h) refl
+    step ks true h = walk-lit c e p q ks.0 h ks.1 (lens (eqb (seg_len p) (seg_len q)) refl)
+      where
+        lens : (b : Bool) → eqb (seg_len p) (seg_len q) ≡ b → same (take (seg_len p) p) (take (seg_len q) q) ≡ false
+        lens false h2 = other-len p q (grind h2)
+        lens true h2 =
+          let same_len : seg_len p ≡ seg_len q = grind h2 in
+          other-head p q same_len (λ zl. d (grind (hl, hpl, ks, h, same_len, zl), grind (hh, hph, same_len, zl)))
+               (λ hd. d (grind (hl, hpl, ks, h, same_len), grind (hh, hph, same_len, hd)))
+
 -- With at least one turn left, the index reads one line.
 pub index-unfold : (left : ℕ) (t : List ℕ) → 0 < left
   → index left t ≡ cond (eqb (length t) 0) []
-      (next t ∷ until t 10 ∷ mlen t ∷ slashes (drop (mlen t + 1) (line t)) ∷ index (left - 1) (drop (next t) t))
+      (next t ∷ until t 10 ∷ mlen t ∷ slashes (drop (mlen t + 1) (line t))
+        ∷ key_len (drop (mlen t + 1) (line t)) ∷ key_head (drop (mlen t + 1) (line t)) ∷ index (left - 1) (drop (next t) t))
 index-unfold zero t h = absurd (omega h)
 index-unfold (suc l) t h =
   let a : suc l - 1 ≡ l = omega in
   rw a refl
 
--- Four pushes, then the rest of the index.
-pub push4 : (o r : List ℕ) (a b c d : ℕ)
-  → ((((o ++ (a ∷ [])) ++ (b ∷ [])) ++ (c ∷ [])) ++ (d ∷ [])) ++ r ≡ o ++ (a ∷ b ∷ c ∷ d ∷ r)
-push4 [] r a b c d = refl
-push4 (x ∷ xs) r a b c d = rw (push4 xs r a b c d) refl
+-- Six pushes, then the rest of the index.
+pub push6 : (o r : List ℕ) (a b c d e f : ℕ)
+  → ((((((o ++ (a ∷ [])) ++ (b ∷ [])) ++ (c ∷ [])) ++ (d ∷ [])) ++ (e ∷ [])) ++ (f ∷ [])) ++ r
+    ≡ o ++ (a ∷ b ∷ c ∷ d ∷ e ∷ f ∷ r)
+push6 [] r a b c d e f = refl
+push6 (x ∷ xs) r a b c d e f = rw (push6 xs r a b c d e f) refl
 
 pub until-le : (t : List ℕ) (stop : ℕ) → until t stop ≤ length t
 until-le [] stop = omega
@@ -130,7 +214,8 @@ index-fuel (suc l) t h = absurd (omega h)
 
 -- One line of the index, when there is a line and a turn left.
 pub index-step : (left : ℕ) (t : List ℕ) → 0 < left → ¬ (length t ≡ 0)
-  → index left t ≡ next t ∷ until t 10 ∷ mlen t ∷ slashes (drop (mlen t + 1) (line t)) ∷ index (left - 1) (drop (next t) t)
+  → index left t ≡ next t ∷ until t 10 ∷ mlen t ∷ slashes (drop (mlen t + 1) (line t))
+        ∷ key_len (drop (mlen t + 1) (line t)) ∷ key_head (drop (mlen t + 1) (line t)) ∷ index (left - 1) (drop (next t) t)
 index-step zero t h d = absurd (omega h)
 index-step (suc l) [] h d = absurd (d refl)
 index-step (suc l) (x ∷ xs) h d =
@@ -144,14 +229,14 @@ index-empty left (x ∷ xs) h = absurd (grind h)
 
 -- Past one line of the index.
 pub idx-advance : (xs t : List ℕ) (k left : ℕ) → 0 < left → ¬ (length t ≡ 0) → drop k xs ≡ index left t
-  → drop (k + 4) xs ≡ index (left - 1) (drop (next t) t)
+  → drop (k + 6) xs ≡ index (left - 1) (drop (next t) t)
 idx-advance xs t k left h d e =
-  let p : drop (k + 4) xs ≡ drop 4 (drop k xs) = sym (drop-drop 4 k xs) in
-  let q : drop 4 (drop k xs) ≡ index (left - 1) (drop (next t) t) = rw (e, index-step left t h d) refl in
+  let p : drop (k + 6) xs ≡ drop 6 (drop k xs) = sym (drop-drop 6 k xs) in
+  let q : drop 6 (drop k xs) ≡ index (left - 1) (drop (next t) t) = rw (e, index-step left t h d) refl in
   p ∙ q
 
 pub idx-room : (xs t : List ℕ) (k left : ℕ) → 0 < left → ¬ (length t ≡ 0) → drop k xs ≡ index left t
-  → k + 4 ≤ length xs
+  → k + 6 ≤ length xs
 idx-room xs t k left h d e =
-  let f : length (drop k xs) ≡ suc (suc (suc (suc (length (index (left - 1) (drop (next t) t)))))) = rw (e, index-step left t h d) refl in
+  let f : length (drop k xs) ≡ suc (suc (suc (suc (suc (suc (length (index (left - 1) (drop (next t) t)))))))) = rw (e, index-step left t h d) refl in
   omega (f, length-drop k xs)

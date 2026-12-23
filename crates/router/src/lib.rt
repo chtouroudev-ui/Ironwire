@@ -336,9 +336,52 @@ pub fn slashes(buf: &[u8]) -> usize
     n
 }
 
-/// Builds the index of a route table, once: four numbers per line (the
+/// The key of a pattern's first segment: 1 + its length when the pattern
+/// starts with `/` and that segment is not a parameter, else 0.
+#[total]
+pub fn key_len(p: &[u8]) -> usize
+    ensures { result ≡ specs.key_len p.now }
+{
+    if p.len() < 1 || p[0] != b'/' {
+        return 0;
+    }
+    let rest = &p[1..];
+    if starts_with(rest, b':') {
+        return 0;
+    }
+    seg_len(rest) + 1
+}
+
+/// The first byte of the first segment, 0 if that segment is empty.
+#[total]
+pub fn key_head(p: &[u8]) -> usize
+    ensures { result ≡ specs.key_head p.now }
+{
+    if p.len() < 2 {
+        return 0;
+    }
+    let rest = &p[1..];
+    if seg_len(rest) == 0 {
+        return 0;
+    }
+    rest[0] as usize
+}
+
+/// 1 + the length of a path's first segment when it starts with `/`, else 0.
+#[total]
+pub fn path_len(q: &[u8]) -> usize
+    ensures { result ≡ specs.path_len q.now }
+{
+    if q.len() < 1 || q[0] != b'/' {
+        return 0;
+    }
+    seg_len(&q[1..]) + 1
+}
+
+/// Builds the index of a route table, once: six numbers per line (the
 /// bytes to the next line, the line's length, the method's length, the
-/// number of `/` in the pattern). Pass it to `dispatch_indexed`.
+/// number of `/` in the pattern, and `key_len` and `key_head` of the
+/// pattern). Pass it to `dispatch_indexed`.
 pub fn compile(table: &[u8]) -> Vec<usize>
     ensures { result ≡ specs.compile table.now }
 {
@@ -354,11 +397,15 @@ pub fn compile(table: &[u8]) -> Vec<usize>
         let line = &rest[..l];
         let m = until(line, b' ');
         let s = if m < l { slashes(&line[m + 1..]) } else { 0 };
+        let kl = if m < l { key_len(&line[m + 1..]) } else { 0 };
+        let kh = if m < l { key_head(&line[m + 1..]) } else { 0 };
         let n = next(rest);
         out.push(n);
         out.push(l);
         out.push(m);
         out.push(s);
+        out.push(kl);
+        out.push(kh);
         pos += n;
         left -= 1;
     }
@@ -367,7 +414,8 @@ pub fn compile(table: &[u8]) -> Vec<usize>
 
 /// The same answer as `dispatch`, with the table's index from `compile`:
 /// it does not search for line ends, and it skips, without matching, a
-/// route whose number of `/` differs from the path's.
+/// route whose number of `/` differs from the path's, or whose first
+/// segment is a literal of another length or first byte than the path's.
 #[total]
 pub fn dispatch_indexed(table: &[u8], index: &[usize], method: &[u8], path: &[u8]) -> Dispatch
     requires { index.now ≡ specs.compile table.now }
@@ -375,6 +423,8 @@ pub fn dispatch_indexed(table: &[u8], index: &[usize], method: &[u8], path: &[u8
     ensures in_bounds { (i s v : ℕ) → result ≡ types.Dispatch.Found i s v → s + v ≤ length table.now }
 {
     let want = slashes(path);
+    let plen = path_len(path);
+    let phead = key_head(path);
     let mut left = table.len() + 1;
     let mut idx = 0;
     let mut seen = false;
@@ -393,7 +443,9 @@ pub fn dispatch_indexed(table: &[u8], index: &[usize], method: &[u8], path: &[u8
         let l = e[1];
         let m = e[2];
         let s = e[3];
-        if m < l && s == want {
+        let kl = e[4];
+        let kh = e[5];
+        if m < l && s == want && (kl == 0 || (kl == plen && kh == phead)) {
             let line = &rest[..l];
             match match_route(&line[m + 1..], path) {
                 Route::Match(_) => {
@@ -407,7 +459,7 @@ pub fn dispatch_indexed(table: &[u8], index: &[usize], method: &[u8], path: &[u8
         }
         idx += 1;
         pos += n;
-        k += 4;
+        k += 6;
         left -= 1;
     }
     if seen {

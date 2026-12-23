@@ -248,6 +248,20 @@ unchanged.
   returns where the pattern is, and the caller calls `param` for each one.
 - Shared machine, no CPU pinning, one run published as it came out.
 
+**The first level of a tree (2026-12-23).** The index now has six numbers
+per line: the four above, and the key of the pattern's first segment (its
+length and first byte, or 0 when it is a parameter). `dispatch_indexed`
+skips, without matching, a route whose first segment is a literal that the
+path's first segment cannot equal. `proofs/Index.antt` proves that such a
+route does not match (`skip-key`), so the answer is still exactly
+`dispatch`'s; a planted bug, a skip that forgot parameters, was rejected.
+`scripts/bench.sh 20000 route`, the new and the old build twice each, one
+after the other: Rattle **49.4 to 49.6 ns** against 51.5 to 53.8 ns before,
+matchit 23.5 to 25.7 ns. Only about 5% faster: on this table most routes
+that pass the old test share their first segment (`/users`, `/orgs`), and
+the loop still reads every line of the index. A tree that jumps over the
+routes of another first segment would remove that walk.
+
 ## 2026-12-21, the server under load
 
 `scripts/load.sh CONNECTIONS REQUESTS` starts the experimental server
