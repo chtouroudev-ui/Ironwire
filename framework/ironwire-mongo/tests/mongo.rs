@@ -418,6 +418,10 @@ async fn limits() {
     let error = db.run(slow).await.unwrap_err();
     assert!(error.is_temporary(), "{error}");
 
+    // With connections of its own: a slow machine can still be at work on the last one.
+    db.close().await;
+    let db = test.connect().await;
+
     // One that does not say so is given up on, and holds its connection until then.
     let begin = Instant::now();
     let stuck = |it: mongodb::Database| async move {

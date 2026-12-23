@@ -121,7 +121,7 @@ async fn main() -> std::io::Result<()> {
 | Crate | What it is for |
 |---|---|
 | `ironwire-core` | safe Rust calls to the proven crates |
-| `ironwire-web` | server, routes, typed arguments, validation, middleware, errors, health checks; limits on memory, slow clients and connections of one address; safe headers for browsers |
+| `ironwire-web` | server, routes, typed arguments, validation, middleware, errors, health checks; limits on memory, slow clients and connections of one address; safe headers for browsers; HTTPS, if you ask for it |
 | `ironwire-data` | PostgreSQL with SeaORM and SQLx: pool, repositories, transactions, migrations; the same with SQLite, in one file, for one instance |
 | `ironwire-mongo` | MongoDB with the official driver: repositories, filters in which a value is only a value, transactions |
 | `ironwire-search` | full text search with OpenSearch or Elasticsearch: what somebody typed is only words, and a result is whole or an error |

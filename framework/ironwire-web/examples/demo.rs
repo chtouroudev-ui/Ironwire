@@ -35,5 +35,9 @@ async fn main() -> std::io::Result<()> {
         .route("/echo", post(async |body: Bytes| body))
         .route("/search", get(search))
         .with_state(());
+    #[cfg(feature = "tls")]
+    if let Some(tls) = ironwire_web::TlsConfig::from_env()? {
+        return Server::with_tls(app, Config::from_env()?, &tls)?.run().await;
+    }
     Server::new(app, Config::from_env()?).run().await
 }

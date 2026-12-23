@@ -741,6 +741,34 @@ rounds. Raw data:
   `inetd`, the cost of a connection differs.
 - The spread between rounds is wide because the machine was not idle.
 
+## 2026-12-23, HTTPS in `ironwire-web`
+
+What the feature `tls` costs next to plain HTTP, with the page of the example `demo` (TLS 1.3,
+a P-256 certificate, rustls 0.23.49 with aws-lc-rs). `scripts/bench-tls.sh`; an i5-12400F with
+12 threads, of which client and server together could use 6. Averages of 3 rounds; all of them
+are in [`benchmarks/2026-12-23-tls/`](benchmarks/2026-12-23-tls/).
+
+| | HTTP | HTTPS |
+|---|---|---|
+| a request on an open connection, 64 connections: processor time of the server | 37 µs | 46 µs |
+| the same, requests per second | 101,000 | 76,000 |
+| a new connection with one request, a light client: processor time of the server | 54 µs | 272 µs |
+| the same, connections per second | 17,300 | 3,600 |
+| a new connection with one request, client and server at full load: processor time | 178 µs | 1,508 µs |
+| the same, connections per second | 14,300 | 1,130 |
+| memory of a connection that waits | 14 KiB | 22 KiB |
+
+- **On open connections, HTTPS costs about a quarter more processor time.** A new connection
+  costs five times as much or more, so clients should keep theirs open.
+- **At full load, a handshake costs five times what it does with a light client.** We do not know
+  why. In runs by hand, a server with 2 threads got slower too when only the client had more, so
+  a lock in the server does not explain it, and to tell aws-lc to leave out the random generator
+  of the processor changed nothing.
+- Client and server share the machine, and the client does a handshake too: requests per second
+  say what both can do together. The machine runs other services, and rounds differ by up to 18%.
+- Each handshake is a whole one: the client does not resume sessions, which browsers do.
+- No proxy was measured, so this does not say whether Caddy costs more or less.
+
 ## The same CRUD service in Ironwire, Go, Node, Spring and Python
 
 One small service over PostgreSQL ([`bench/crud/SPEC.md`](../bench/crud/SPEC.md):
