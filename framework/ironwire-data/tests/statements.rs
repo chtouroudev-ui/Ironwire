@@ -7,13 +7,15 @@ use ironwire_data::{DataConfig, DataError, Database, sqlx};
 use ironwire_test::TestClient;
 use ironwire_web::{AppError, Router, State, get};
 use futures_util::TryStreamExt;
+use futures_util::future::{join_all, poll_immediate};
 use sea_orm::ConnectionTrait;
-use sqlx::{Connection, PgConnection};
+use sqlx::{Connection, Executor, PgConnection};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::task::unconstrained;
 use tokio::time::{sleep, timeout};
 
 async fn start(pool_size: u32) -> (TestDatabase, Database) {
@@ -67,31 +69,41 @@ async fn more_at_once_than_connections() {
     end(test, db).await;
 }
 
-/// Nobody waits for the end of a lease while a connection is free.
+/// Whoever asks first is served first, also by a connection that goes straight from one statement to
+/// the next. PostgreSQL numbers the statements, so it does not matter how fast anything is.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: scripts/test-data.sh"]
 async fn nobody_is_left_behind() {
-    let (test, db) = start(10).await;
-    let all = (0..64).map(|i| {
-        let db = db.clone();
-        tokio::spawn(async move {
-            let mut times = Vec::new();
-            for _ in 0..500 {
-                let start = Instant::now();
-                echo(&db, i).await.unwrap();
-                times.push(start.elapsed());
-            }
-            times
-        })
-    });
-    let mut times = Vec::new();
-    for one in all.collect::<Vec<_>>() {
-        times.extend(one.await.unwrap());
+    const ALL: usize = 200;
+    let (test, db) = start(1).await;
+    let mut other = PgConnection::connect(&test.config.url).await.unwrap();
+    other.execute("CREATE SEQUENCE turns; SELECT pg_advisory_lock(1)").await.unwrap();
+    let turn = async || sqlx::query_scalar::<_, i64>("SELECT nextval('turns')").fetch_one(&db).await.unwrap();
+
+    // The only connection is busy until all are in the queue, one after the other.
+    let mut busy = Box::pin(sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(1i64).execute(&db));
+    let waits = async {
+        let sql = "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+                   AND database = (SELECT oid FROM pg_database WHERE datname = current_database())";
+        while sqlx::query_scalar::<_, i64>(sql).fetch_one(&mut other).await.unwrap() == 0 {}
+    };
+    tokio::select! {
+        _ = &mut busy => panic!("it did not wait"),
+        _ = waits => {}
     }
-    times.sort();
-    let (half, most) = (times[times.len() / 2], times[times.len() * 99 / 100]);
-    println!("half of the statements in {half:?}, 99% in {most:?}");
-    assert!(most < half * 8, "{half:?} {most:?}");
+    // Each asks again as soon as it has its answer: that is behind all who wait then.
+    let mut all: Vec<_> = (0..ALL).map(|_| Box::pin(unconstrained(async { (turn().await, turn().await) }))).collect();
+    for one in &mut all {
+        assert!(poll_immediate(one).await.is_none());
+    }
+    other.execute("SELECT pg_advisory_unlock(1)").await.unwrap();
+    (&mut busy).await.unwrap();
+    drop(busy);
+    let turns = join_all(all).await;
+    let first: Vec<_> = turns.iter().map(|it| it.0).collect();
+    assert_eq!(first, (1..=ALL as i64).collect::<Vec<_>>());
+    assert!(turns.iter().all(|it| it.1 > ALL as i64), "{turns:?}");
+    other.close().await.unwrap();
     end(test, db).await;
 }
 
