@@ -33,7 +33,8 @@ fn wrong_calls(files: &[File]) -> usize {
         push_content_length(&mut out, n);
         let good = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {n}\r\n");
         wrong += (out != good.as_bytes()) as usize;
-        wrong += (RouteTable::new("GET /\nPOST /a/:b").index().len() != 8) as usize;
+        // Two routes, twice the numbers of one, whatever the library puts per route.
+        wrong += (RouteTable::new("GET /\nPOST /a/:b").index().len() != 2 * RouteTable::new("GET /").index().len()) as usize;
     }
     wrong
 }

@@ -92,7 +92,7 @@ what we checked on Rattle commit `3237c14`.
   So a proven Ironwire function either returns the proven answer or the
   process stops; it never returns a wrong one. The parsers, the body
   decoder and `dispatch_indexed` allocate nothing and do not recurse; only
-  `router::compile` allocates (one `Vec`, four numbers per route, built
+  `router::compile` allocates (one `Vec`, six numbers per route, built
   once at start). The server's buffers are bounded (64 KiB per
   connection, 4,096 connections per worker in `epoll` mode).
 - **Patterns that silently match everything.** The critique says that a
