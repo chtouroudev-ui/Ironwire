@@ -1,8 +1,8 @@
 //! What drives the sagas of one kind.
 
-use crate::message::{Answer, Said};
+use crate::message::{Answer, Said, is_id};
 use crate::saga::{Row, Saga, read};
-use crate::table::{clean, execute, failed};
+use crate::table::{execute, failed, many};
 use ironwire_data::sea_orm::DatabaseTransaction;
 use ironwire_data::{DataError, Database, sqlx};
 use ironwire_messaging::{Background, Event, Handler, Messaging};
@@ -21,6 +21,8 @@ const COUNTING: Duration = Duration::from_secs(15);
 const CLEANING: Duration = Duration::from_secs(3600);
 /// Up to where to count.
 const MOST: i64 = 100_001;
+/// How many to delete at once.
+const SOME: i64 = 100;
 
 /// Work that goes on until this is stopped, or dropped.
 #[must_use = "it ends when this is dropped"]
@@ -51,8 +53,9 @@ pub enum State {
 #[derive(Clone, Debug)]
 pub struct Stuck {
     pub id: String,
-    /// The part that was asked last.
+    /// The part that was asked last, and which step that is.
     pub part: String,
+    pub step: u32,
     /// Why the saga is undone.
     pub reason: String,
     /// For how long it is stuck.
@@ -81,9 +84,7 @@ impl<S: Serialize + DeserializeOwned + Send + Sync + 'static> Saga<S> {
                 }
                 if cleaned.is_none_or(|it| it.elapsed() > CLEANING) {
                     cleaned = Some(Instant::now());
-                    let sql = "DELETE FROM sagas WHERE id IN (SELECT id FROM sagas WHERE state IN ('done', 'undone')
-                        AND changed_at < clock_timestamp() - make_interval(secs => $1) LIMIT $2 FOR UPDATE SKIP LOCKED)";
-                    if let Err(error) = clean(&db, sql, saga.inner().keep).await {
+                    if let Err(error) = saga.clean(&db).await {
                         tracing::warn!(%error, "cannot delete old sagas");
                     }
                 }
@@ -93,6 +94,28 @@ impl<S: Serialize + DeserializeOwned + Send + Sync + 'static> Saga<S> {
             }
         });
         Running(vec![consumer, clock])
+    }
+
+    /// Deletes the old ones of this kind, each with a last word to its parts: the one at its end can be lost, and they
+    /// would keep what they were asked.
+    async fn clean(&self, db: &Database) -> Result<(), AppError> {
+        loop {
+            let transaction = db.begin().await?;
+            let sql = "DELETE FROM sagas WHERE id IN (SELECT id FROM sagas WHERE name = $3 AND state IN ('done', 'undone')
+                AND changed_at < clock_timestamp() - make_interval(secs => $1) LIMIT $2 FOR UPDATE SKIP LOCKED)
+                RETURNING id, steps";
+            let inner = self.inner();
+            let values = [inner.keep.as_secs_f64().into(), SOME.into(), inner.name.clone().into()];
+            let rows = many(&transaction, sql, values).await?;
+            for row in &rows {
+                let of = |name| row.try_get::<String>("", name).map_err(failed);
+                self.forget(&transaction, &of("id")?, &of("steps")?).await?;
+            }
+            transaction.commit().await.map_err(failed)?;
+            if rows.len() < SOME as usize {
+                return Ok(());
+            }
+        }
     }
 
     async fn count(&self, db: &Database, levels: &[Arc<Level>; 2]) {
@@ -147,13 +170,19 @@ impl<S: Serialize + DeserializeOwned + Send + Sync + 'static> Saga<S> {
         }
         transaction.commit().await.map_err(failed)?;
         if is_stuck {
-            tracing::error!(saga = name, id, part, "an undo goes on failing: this saga is stuck, and needs a person");
+            tracing::error!(saga = name, id, part, "an undo goes on failing: this saga is stuck, and needs a person. Repair the part and call Saga::again; or do the undo by hand, call ironwire_saga::undone_by_hand in the same transaction of the database of the part, and then Saga::again");
         }
         Ok(())
     }
 
     /// How far it is, and what it knows. None if there is none, or not any more.
+    ///
+    /// Like `stuck` and `again`, it does not ask who wants to know. A route for users has to look whose saga it is,
+    /// and one for those who repair needs a role.
     pub async fn look(&self, db: &Database, id: &str) -> Result<Option<(State, S)>, AppError> {
+        if !is_id(id) {
+            return Ok(None);
+        }
         let sql = "SELECT state, data FROM sagas WHERE id = $1 AND name = $2";
         let query = sqlx::query_as::<_, (String, String)>(sql).bind(id).bind(&self.inner().name);
         let Some((state, data)) = query.fetch_optional(db.pool()).await.map_err(DataError::from)? else { return Ok(None) };
@@ -174,7 +203,7 @@ impl<S: Serialize + DeserializeOwned + Send + Sync + 'static> Saga<S> {
         let query = sqlx::query_as::<_, (String, i32, String, f64)>(sql).bind(&self.inner().name);
         let rows = query.fetch_all(db.pool()).await.map_err(DataError::from)?;
         let stuck = |(id, step, reason, since): (String, i32, String, f64)| {
-            Stuck { id, part: self.part(step).to_string(), reason, since: Duration::from_secs_f64(since.max(0.0)) }
+            Stuck { id, part: self.part(step).to_string(), step: step as u32, reason, since: Duration::from_secs_f64(since.max(0.0)) }
         };
         Ok(rows.into_iter().map(stuck).collect())
     }
@@ -185,17 +214,11 @@ impl<S: Serialize + DeserializeOwned + Send + Sync + 'static> Saga<S> {
         if row.state == "stuck" { Ok(row) } else { Err(AppError::conflict("this saga is not stuck")) }
     }
 
-    /// Asks the part again to undo its step, once what was in its way is repaired.
+    /// Asks the part again to undo its step, once what was in its way is repaired, or a person has done it by hand and
+    /// `undone_by_hand` has told the part so.
     pub async fn again(&self, db: &DatabaseTransaction, id: &str) -> Result<(), AppError> {
         let row = self.find_stuck(db, id).await?;
         self.ask_to_undo(db, id, row.step, 1, row.reason.as_deref().unwrap_or_default()).await
-    }
-
-    /// Goes on as if the part had undone its step: a person has seen to it.
-    pub async fn undone_by_hand(&self, db: &DatabaseTransaction, id: &str) -> Result<(), AppError> {
-        let row = self.find_stuck(db, id).await?;
-        tracing::warn!(saga = self.inner().name, id, part = self.part(row.step), "a step was undone by hand");
-        self.undo_from(db, &row, row.step - 1, row.reason.as_deref().unwrap_or_default()).await
     }
 }
 
@@ -205,10 +228,14 @@ struct Answers<S> {
 
 impl<S: Serialize + DeserializeOwned + Send + Sync + 'static> Handler for Answers<S> {
     async fn handle(&self, event: &Event, db: &DatabaseTransaction) -> Result<(), AppError> {
-        let Answer { saga: id, step, said } = event.json()?;
+        let Answer { saga: id, step, part, said } = event.json()?;
         let Some(row) = self.saga.find(db, &id, false).await? else { return Ok(()) };
         if row.step != step {
             // An answer that was given twice, since it was asked for twice.
+            return Ok(());
+        }
+        if part != self.saga.part(step) {
+            tracing::error!(saga = self.saga.inner().name, id, step, part, "a part has answered for the step of another one, and nobody listens");
             return Ok(());
         }
         match (&*row.state, said) {

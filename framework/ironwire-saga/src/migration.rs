@@ -46,7 +46,7 @@ impl MigrationTrait for SagaTables {
             answer text,
             -- When the saga was over.
             ended_at timestamptz,
-            PRIMARY KEY (saga, step)
+            PRIMARY KEY (saga, step, part)
         );
         CREATE INDEX saga_parts_ended_at ON saga_parts (ended_at) WHERE ended_at IS NOT NULL";
         manager.get_connection().execute_unprepared(sql).await?;

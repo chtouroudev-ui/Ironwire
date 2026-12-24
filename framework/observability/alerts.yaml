@@ -55,7 +55,7 @@ groups:
       - alert: SagaIsStuck
         expr: max by (job, saga) (ironwire_saga_stuck) > 0
         labels: { severity: critical }
-        annotations: { summary: "{{ $labels.job }}: {{ $value }} sagas {{ $labels.saga }} are half undone, and wait for a person" }
+        annotations: { summary: "{{ $labels.job }}: {{ $value }} sagas {{ $labels.saga }} are half undone, and wait for a person: README, Work in several services" }
 
       - alert: ServiceIsLeftAlone
         # A service is tried again now and then, and is not left alone in that moment.

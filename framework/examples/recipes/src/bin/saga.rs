@@ -1,16 +1,18 @@
 //! Work of several steps in several services, with an undo for each: an order that takes something out of the
 //! stock and then a payment. If there is no money, what was taken goes back, also if a process is killed.
 //!
-//! Needs: ironwire-web, ironwire-data, ironwire-messaging, ironwire-saga, sea-orm-migration, async-trait, serde,
-//! tokio; for the tests ironwire-test, serde_json, and the feature `testing` of ironwire-data and
-//! ironwire-messaging.
-//! Settings: DATABASE_URL, NATS_URL, as in `events.rs`, which also says how to run NATS.
+//! Needs: ironwire-web, ironwire-data, ironwire-messaging, ironwire-saga, ironwire-security, sea-orm-migration,
+//! async-trait, serde, tokio; for the tests ironwire-test, serde_json, and the feature `testing` of ironwire-data,
+//! ironwire-messaging and ironwire-security.
+//! Settings: DATABASE_URL, NATS_URL, as in `events.rs`, which also says how to run NATS; JWT_ISSUER, JWT_AUDIENCE,
+//! JWT_JWKS_URL, as in `tokens.rs`, for those who repair.
 
 use ironwire_data::sea_orm::{ConnectionTrait, DatabaseTransaction, DbBackend, Statement, Value};
 use ironwire_data::{DataConfig, DataError, Database, sqlx};
 use ironwire_messaging::{EventTables, Messaging, MessagingConfig};
-use ironwire_saga::{Call, End, Ended, Part, Saga, SagaTables, start_part};
+use ironwire_saga::{Call, End, Ended, Part, Saga, SagaTables, start_part, undone_by_hand};
 use ironwire_web::{App, AppError, BoxError, Config, FromRef, Json, Path, Router, Server, State, StatusCode, get, post};
+use ironwire_security::{Auth, JwtConfig, JwtVerifier};
 use sea_orm_migration::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -104,7 +106,7 @@ impl Part for Payment {
     type Answer = ();
 
     /// A payment service on the internet would get `call.key()` as its `Idempotency-Key`: the same step can be
-    /// tried more than once.
+    /// tried more than once. In `undo` it is another key.
     async fn act(&self, ask: &Pay, _: &Call, db: &DatabaseTransaction) -> Result<(), AppError> {
         let sql = "UPDATE accounts SET cents = cents - $2 WHERE name = $1 AND cents >= $2";
         match change(db, sql, [ask.who.clone().into(), ask.cents.into()]).await? {
@@ -167,13 +169,52 @@ async fn state(State(db): State<Database>, Path(id): Path<String>) -> Result<Str
     state.fetch_optional(&db).await.map_err(DataError::from)?.ok_or_else(AppError::not_found)
 }
 
-fn app(shop: Shop) -> App {
-    Router::new().route("/orders", post(order)).route("/orders/:id", get(state)).with_state(shop)
+/// The sagas whose undo goes on failing: which part, which step, and why. There is an alert for them.
+async fn stuck(State(shop): State<Shop>) -> Result<String, AppError> {
+    let all = shop.buy.stuck(&shop.db).await?;
+    Ok(all.iter().map(|it| format!("{} {} {}: {}\n", it.id, it.part, it.step, it.reason)).collect())
+}
+
+/// Lets it go on, once the part is repaired or the undo is done by hand.
+async fn again(State(shop): State<Shop>, Path(id): Path<String>) -> Result<(), AppError> {
+    let transaction = shop.db.begin().await?;
+    shop.buy.again(&transaction, &id).await?;
+    transaction.commit().await.map_err(DataError::from)?;
+    Ok(())
+}
+
+/// In the service of the stock: a person puts the piece back, and the part is told so in the same transaction. Or the
+/// part would do it a second time, once it works again. Then call `again`.
+async fn put_back(State(db): State<Database>, Path((id, item)): Path<(String, String)>) -> Result<(), AppError> {
+    let transaction = db.begin().await?;
+    // A 409 if there is nothing to undo.
+    undone_by_hand(&transaction, "stock", &id, 0).await?;
+    if change(&transaction, "UPDATE stock SET pieces = pieces + 1 WHERE item = $1", [item.into()]).await? == 0 {
+        return Err(AppError::not_found());
+    }
+    transaction.commit().await.map_err(DataError::from)?;
+    Ok(())
+}
+
+fn app(shop: Shop, auth: &Auth) -> App {
+    // The crate does not ask who somebody is.
+    let repair = Router::new()
+        .route("/", get(stuck))
+        .route("/:id/again", post(again))
+        .route("/:id/stock/:item", post(put_back))
+        .route_layer(auth.require_role("OPERATOR"));
+    Router::new()
+        .route("/orders", post(order))
+        // Here whoever knows the ID may see it. For orders of users see `tokens.rs`.
+        .route("/orders/:id", get(state))
+        .nest("/repair", repair)
+        .with_state(shop)
 }
 
 #[tokio::main]
 async fn main() -> Result<(), BoxError> {
     ironwire_web::init_logging();
+    let auth = Auth::new().with_jwt(JwtVerifier::new(JwtConfig::from_env()?)?);
     let db = Database::connect(&DataConfig::from_env()?).await?;
     db.migrate::<Migrator>().await?;
     let messaging = Messaging::connect(&MessagingConfig::from_env()?).await?;
@@ -183,7 +224,7 @@ async fn main() -> Result<(), BoxError> {
     let sagas = buy.run(&messaging, db.clone());
     let stock = start_part(&messaging, "stock", db.clone(), Stock);
     let payment = start_part(&messaging, "payment", db.clone(), Payment);
-    Server::new(app(Shop { db: db.clone(), buy }), Config::from_env()?).run().await?;
+    Server::new(app(Shop { db: db.clone(), buy }, &auth), Config::from_env()?).run().await?;
     // After the server, and before the database.
     for it in [stock, payment, sagas] {
         it.stop().await;
@@ -198,6 +239,7 @@ mod tests {
     use super::*;
     use ironwire_data::testing::TestDatabase;
     use ironwire_messaging::testing::TestNats;
+    use ironwire_security::testing::TestIssuer;
     use ironwire_test::TestClient;
     use serde_json::json;
     use std::time::{Duration, Instant};
@@ -219,7 +261,8 @@ mod tests {
             start_part(&messaging, "stock", db.clone(), Stock),
             start_part(&messaging, "payment", db.clone(), Payment),
         ];
-        let client = TestClient::new(app(Shop { db: db.clone(), buy }));
+        let issuer = TestIssuer::start().await;
+        let client = TestClient::new(app(Shop { db: db.clone(), buy }, &issuer.auth()));
         // 1000 cents are enough for two.
         for expected in ["done", "done", "not done: not enough money"] {
             let answer = client.post("/orders").json(&json!({ "who": "ada", "item": "tea" })).send().await;
@@ -237,6 +280,15 @@ mod tests {
         }
         let left = "SELECT (SELECT pieces FROM stock), (SELECT cents FROM accounts)";
         assert_eq!(sqlx::query_as::<_, (i64, i64)>(left).fetch_one(db.pool()).await.unwrap(), (8, 200));
+        // Nothing is stuck, and only an operator can ask.
+        for (roles, status) in [(&[][..], 403), (&["OPERATOR"], 200)] {
+            let answer = client.get("/repair").header("Authorization", &issuer.bearer("eve", roles)).send().await;
+            assert_eq!((answer.status().as_u16(), answer.text() == ""), (status, status == 200));
+        }
+        assert_eq!(client.get("/repair").send().await.status(), 401);
+        let operator = issuer.bearer("eve", &["OPERATOR"]);
+        let answer = client.post("/repair/none/stock/tea").header("Authorization", &operator).send().await;
+        assert_eq!(answer.status(), 409);
         for it in running {
             it.stop().await;
         }

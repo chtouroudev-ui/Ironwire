@@ -689,6 +689,15 @@ async fn health_is_asked_of_the_application_now_and_then() {
         assert_eq!(check.await.unwrap(), 1);
         assert_eq!(timeout(PATIENCE, watch.message()).await.unwrap().unwrap().unwrap().status, 1);
     }
+    // Also by those who do not wait for it, once that result is old.
+    sleep(Duration::from_millis(1100)).await;
+    for number in 0..150 {
+        let mut request = Request::new(HealthCheckRequest::default());
+        if number % 2 == 0 {
+            request.set_timeout(Duration::from_millis(5));
+        }
+        let _ = timeout(Duration::from_millis(10), client.check(request)).await;
+    }
     let most = 1 + begin.elapsed().as_secs() as usize;
     assert!((1..=most).contains(&checks.load(Relaxed)), "{checks:?} {most}");
 }

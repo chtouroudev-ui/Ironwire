@@ -35,6 +35,8 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 
 ### Changed
 
+- `/ready`, the health of `ironwire-manage` and that of `ironwire-grpc` check once a second at most, also when those who
+  ask do not wait. All who ask within a second get the same answer.
 - `ironwire-test`: a `Host` that a test sends takes the place of `Host: test`, and is no second one.
 - `ironwire-web`: a handler with two arguments that take the body does not compile. Before, the second one always
   found it empty.

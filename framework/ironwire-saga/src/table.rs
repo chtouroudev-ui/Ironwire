@@ -34,8 +34,18 @@ pub(crate) async fn one(
     db.query_one_raw(statement(sql, values)).await.map_err(failed)
 }
 
-/// Deletes what `sql` finds, a part at a time: `$1` is how old in seconds, and `$2` how many.
-pub(crate) async fn clean(db: &Database, sql: &'static str, age: Duration) -> Result<(), sqlx::Error> {
-    while sqlx::query(sql).bind(age.as_secs_f64()).bind(BATCH).execute(db.pool()).await?.rows_affected() == BATCH as u64 {}
+pub(crate) async fn many(
+    db: &DatabaseTransaction,
+    sql: &str,
+    values: impl IntoIterator<Item = Value>,
+) -> Result<Vec<QueryResult>, AppError> {
+    db.query_all_raw(statement(sql, values)).await.map_err(failed)
+}
+
+/// Deletes what `sql` finds, a part at a time: `$1` is how old in seconds, `$2` how many, and `$3` the name of the part
+/// that they are of.
+pub(crate) async fn clean(db: &Database, sql: &'static str, age: Duration, name: &str) -> Result<(), sqlx::Error> {
+    let query = || sqlx::query(sql).bind(age.as_secs_f64()).bind(BATCH).bind(name);
+    while query().execute(db.pool()).await?.rows_affected() == BATCH as u64 {}
     Ok(())
 }

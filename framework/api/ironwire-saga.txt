@@ -9,6 +9,7 @@ pub ironwire_saga::State::Stuck
 pub ironwire_saga::State::Undoing
 pub ironwire_saga::State::Undone
 pub struct ironwire_saga::Call
+pub ironwire_saga::Call::is_undo: bool
 pub ironwire_saga::Call::saga: alloc::string::String
 pub ironwire_saga::Call::step: u32
 impl ironwire_saga::Call
@@ -22,7 +23,6 @@ pub async fn ironwire_saga::Saga<S>::again(&self, &sea_orm::database::transactio
 pub async fn ironwire_saga::Saga<S>::look(&self, &ironwire_data::database::Database, &str) -> core::result::Result<core::option::Option<(ironwire_saga::State, S)>, ironwire_web::error::AppError>
 pub fn ironwire_saga::Saga<S>::run(&self, &ironwire_messaging::Messaging, ironwire_data::database::Database) -> ironwire_saga::Running
 pub async fn ironwire_saga::Saga<S>::stuck(&self, &ironwire_data::database::Database) -> core::result::Result<alloc::vec::Vec<ironwire_saga::Stuck>, ironwire_web::error::AppError>
-pub async fn ironwire_saga::Saga<S>::undone_by_hand(&self, &sea_orm::database::transaction::DatabaseTransaction, &str) -> core::result::Result<(), ironwire_web::error::AppError>
 impl<S: serde_core::ser::Serialize + serde_core::de::DeserializeOwned + core::marker::Send + core::marker::Sync + 'static> ironwire_saga::Saga<S>
 pub fn ironwire_saga::Saga<S>::keep(self, core::time::Duration) -> ironwire_saga::Saga<S>
 pub fn ironwire_saga::Saga<S>::new(&str) -> ironwire_saga::Saga<S>
@@ -45,6 +45,7 @@ pub ironwire_saga::Stuck::id: alloc::string::String
 pub ironwire_saga::Stuck::part: alloc::string::String
 pub ironwire_saga::Stuck::reason: alloc::string::String
 pub ironwire_saga::Stuck::since: core::time::Duration
+pub ironwire_saga::Stuck::step: u32
 pub trait ironwire_saga::Ended<S>: core::marker::Send + core::marker::Sync + 'static
 pub fn ironwire_saga::Ended::ended(&self, &str, &S, &ironwire_saga::End, &sea_orm::database::transaction::DatabaseTransaction) -> impl core::future::future::Future<Output = core::result::Result<(), ironwire_web::error::AppError>> + core::marker::Send
 pub trait ironwire_saga::Part: core::marker::Send + core::marker::Sync + 'static
@@ -53,3 +54,4 @@ pub type ironwire_saga::Part::Ask: serde_core::de::DeserializeOwned + core::mark
 pub fn ironwire_saga::Part::act(&self, &Self::Ask, &ironwire_saga::Call, &sea_orm::database::transaction::DatabaseTransaction) -> impl core::future::future::Future<Output = core::result::Result<Self::Answer, ironwire_web::error::AppError>> + core::marker::Send
 pub fn ironwire_saga::Part::undo(&self, &Self::Ask, &Self::Answer, &ironwire_saga::Call, &sea_orm::database::transaction::DatabaseTransaction) -> impl core::future::future::Future<Output = core::result::Result<(), ironwire_web::error::AppError>> + core::marker::Send
 pub fn ironwire_saga::start_part(&ironwire_messaging::Messaging, &str, ironwire_data::database::Database, impl ironwire_saga::Part) -> ironwire_saga::Running
+pub async fn ironwire_saga::undone_by_hand(&sea_orm::database::transaction::DatabaseTransaction, &str, &str, u32) -> core::result::Result<(), ironwire_web::error::AppError>

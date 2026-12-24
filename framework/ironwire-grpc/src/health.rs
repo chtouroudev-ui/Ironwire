@@ -1,11 +1,11 @@
 //! `grpc.health.v1.Health`.
 
-use ironwire_web::{BoxError, is_stopping};
+use ironwire_web::{BoxError, Fresh, is_stopping};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{Mutex, mpsc};
-use tokio::time::{Instant, sleep, timeout};
+use tokio::sync::mpsc;
+use tokio::time::{sleep, timeout};
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 use tonic_health::pb::health_check_response::ServingStatus;
@@ -16,20 +16,18 @@ pub(crate) type Check = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Result<(), B
 
 /// How often `watch` looks.
 const OFTEN: Duration = Duration::from_secs(2);
-/// How long a result is good for all who ask: anybody may, as often as they like.
-const FRESH: Duration = Duration::from_secs(1);
 
 #[derive(Clone)]
 pub(crate) struct Watched {
     names: Vec<&'static str>,
     check: Check,
-    /// Who finds it locked waits for the result of another.
-    last: Arc<Mutex<Option<(Instant, ServingStatus)>>>,
+    /// For all who ask: anybody may, as often as they like.
+    last: Fresh<ServingStatus>,
 }
 
 impl Watched {
     pub fn new(names: Vec<&'static str>, check: Check) -> Watched {
-        Watched { names, check, last: Arc::default() }
+        Watched { names, check, last: Fresh::default() }
     }
 
     fn knows(&self, name: &str) -> bool {
@@ -41,26 +39,18 @@ impl Watched {
         if is_stopping(extensions) {
             return ServingStatus::NotServing;
         }
-        let mut last = self.last.lock().await;
-        if let Some((at, status)) = *last
-            && at.elapsed() < FRESH
-        {
-            return status;
-        }
-        let status = self.look().await;
-        *last = Some((Instant::now(), status));
-        status
+        self.last.get(ServingStatus::NotServing, || look(self.check.clone())).await
     }
+}
 
-    async fn look(&self) -> ServingStatus {
-        let error = match timeout(Duration::from_secs(2), (self.check)()).await {
-            Ok(Ok(())) => return ServingStatus::Serving,
-            Ok(Err(error)) => error,
-            Err(elapsed) => elapsed.into(),
-        };
-        tracing::warn!(error = %error, "not ready");
-        ServingStatus::NotServing
-    }
+async fn look(check: Check) -> ServingStatus {
+    let error = match timeout(Duration::from_secs(2), check()).await {
+        Ok(Ok(())) => return ServingStatus::Serving,
+        Ok(Err(error)) => error,
+        Err(elapsed) => elapsed.into(),
+    };
+    tracing::warn!(error = %error, "not ready");
+    ServingStatus::NotServing
 }
 
 fn say(status: ServingStatus) -> HealthCheckResponse {
