@@ -63,7 +63,8 @@ async fn rename(State(shop): State<Shop>, Path(id): Path<i64>, Json(title): Json
 }
 
 // With an event, `begin` of the `Database` itself: `publish(&change, ...)` takes only that kind of transaction, and
-// so does whatever else goes into it. (Entities of SeaORM take it as well.)
+// so does whatever else goes into it. (Entities of SeaORM take it as well. To read a row: `query_one_raw(statement)`,
+// then `row.try_get::<String>("", "title")?`.)
 async fn remove(State(db): State<Database>, Path(id): Path<i64>) -> Result<StatusCode, AppError> {
     let change = db.begin().await?;
     let delete = "DELETE FROM notes WHERE id = $1";
@@ -84,13 +85,13 @@ fn routes() -> Router<Shop> {
   `AppError::new(StatusCode::...)`, `.with_detail("...")`. The client never sees a cause, only the log does.
 - **Validation**: `Valid<Json<T>>` with `impl Validate for T`, which gives a 422 with all wrong fields.
 - **Arguments** are read from left to right, before the handler begins, and the first that fails is the answer. One that
-  cannot be read, such as `?done=maybe` for a `bool`, is a 400.
+  cannot be read, such as `?done=maybe` for a `bool`, is a 400, and JSON without a field or with a wrong type is a 422.
 - **Who may do what**: `.route_layer(auth.require_role("ADMIN"))` on the routes before it, and `user: AuthUser` as an
   argument. For one method of a path only, two routers with the same path and different methods, each with its own
   `route_layer`, and `merge` (`tokens.rs`). `user.require_role(...)?` in a handler comes after the arguments, so a body
   that is not valid is refused before the user. What belongs to a user has their `user.issuer()` and `user.subject()`, and a handler checks that too.
-- **Dates and times**: `chrono::DateTime<Utc>` for `timestamptz`, with `chrono` and the feature `with-chrono` of
-  `sea-orm` (`bookings.rs`).
+- **Dates and times**: `time::OffsetDateTime` for `timestamptz` and `time::Date` for `date`, with `time` and the
+  feature `with-time` of `sea-orm` (`bookings.rs`). Not `chrono`, which nobody maintains any more (RUSTSEC-2026-0543).
 - **A rule over several rows**, such as no overlap or no more than ten: a constraint, or a lock on the row above them
   with `FOR UPDATE` in the same transaction (`bookings.rs`). To look first and then write lets two through at once.
 - **Tables**: a new migration at the end of the list in `src/lib.rs`. Never change one that has run.

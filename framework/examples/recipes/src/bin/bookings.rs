@@ -1,17 +1,18 @@
 //! Dates and times, a lock on a row, and a rule that the database keeps: no two at the same time.
 //!
-//! Needs: ironwire-web, ironwire-data, sea-orm with the feature `with-chrono` (it lets `sqlx` know
-//! chrono too), sea-orm-migration, chrono with `serde` and `clock`, async-trait, serde, tokio; for the
-//! tests ironwire-test, ironwire-data with the feature `testing`, serde_json.
+//! Needs: ironwire-web, ironwire-data, sea-orm with the feature `with-time` (it lets `sqlx` know
+//! `time` too), sea-orm-migration, time with `serde-well-known`, async-trait, serde, tokio; for the tests
+//! ironwire-test, ironwire-data with the feature `testing`, serde_json.
 //! Settings: DATABASE_URL.
 
-use chrono::{DateTime, Utc};
 use ironwire_data::{DataConfig, DataError, Database, sqlx};
 use ironwire_web::{
     App, AppError, BoxError, Config, Invalid, Json, Path, Router, Server, State, StatusCode, Valid, Validate, get,
 };
 use sea_orm_migration::prelude::*;
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+use time::serde::rfc3339;
 
 /// How many bookings a room may have that are not over.
 const MOST: i64 = 3;
@@ -56,22 +57,24 @@ impl MigratorTrait for Migrator {
 /// In JSON, a time is a text as in RFC 3339: `2030-01-31T09:00:00Z`.
 #[derive(Deserialize, Serialize)]
 struct Booking {
-    begins: DateTime<Utc>,
-    ends: DateTime<Utc>,
+    #[serde(with = "rfc3339")]
+    begins: OffsetDateTime,
+    #[serde(with = "rfc3339")]
+    ends: OffsetDateTime,
 }
 
 impl Validate for Booking {
     fn validate(&self, invalid: &mut Invalid) {
         invalid.check(self.begins < self.ends, "ends", "must be after the begin");
-        invalid.check(self.begins > Utc::now(), "begins", "must not be over");
+        invalid.check(self.begins > OffsetDateTime::now_utc(), "begins", "must not be over");
     }
 }
 
 async fn list(State(db): State<Database>, Path(room): Path<i64>) -> Result<Json<Vec<Booking>>, AppError> {
-    let rows = sqlx::query_as::<_, (DateTime<Utc>, DateTime<Utc>)>(
+    let rows = sqlx::query_as::<_, (OffsetDateTime, OffsetDateTime)>(
         "SELECT begins, ends FROM bookings WHERE room = $1 AND ends > $2 ORDER BY begins",
     );
-    let rows = rows.bind(room).bind(Utc::now()).fetch_all(&db).await.map_err(DataError::from)?;
+    let rows = rows.bind(room).bind(OffsetDateTime::now_utc()).fetch_all(&db).await.map_err(DataError::from)?;
     Ok(Json(rows.into_iter().map(|(begins, ends)| Booking { begins, ends }).collect()))
 }
 
@@ -118,6 +121,7 @@ mod tests {
     use ironwire_data::testing::TestDatabase;
     use ironwire_test::TestClient;
     use serde_json::{Value, json};
+    use time::format_description::well_known::Rfc3339;
 
     #[tokio::test]
     #[ignore = "needs PostgreSQL: scripts/postgres.sh start"]
@@ -126,7 +130,7 @@ mod tests {
         let db = test.connect().await;
         db.migrate::<Migrator>().await.unwrap();
         let client = TestClient::new(app(db));
-        let at = |hour: i64| (Utc::now() + chrono::Duration::days(1) + chrono::Duration::hours(hour)).to_rfc3339();
+        let at = |hour: i64| (OffsetDateTime::now_utc() + time::Duration::days(1) + time::Duration::hours(hour)).format(&Rfc3339).unwrap();
         let (nine, ten, eleven) = (at(9), at(10), at(11));
         let book = async |room: i64, begins: &str, ends: &str| {
             let body = json!({ "begins": begins, "ends": ends });
@@ -151,9 +155,9 @@ mod tests {
         let db = test.connect().await;
         db.migrate::<Migrator>().await.unwrap();
         let client = TestClient::new(app(db));
-        let start = Utc::now() + chrono::Duration::days(1);
+        let start = OffsetDateTime::now_utc() + time::Duration::days(1);
         let booked = async |hour: i64| {
-            let time = |hour| (start + chrono::Duration::hours(hour)).to_rfc3339();
+            let time = |hour| (start + time::Duration::hours(hour)).format(&Rfc3339).unwrap();
             let body = json!({ "begins": time(hour), "ends": time(hour + 1) });
             client.post("/rooms/1/bookings").json(&body).send().await.status().as_u16() == 201
         };

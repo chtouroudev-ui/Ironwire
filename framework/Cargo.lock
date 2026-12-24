@@ -4896,7 +4896,6 @@ version = "0.0.0"
 dependencies = [
  "async-graphql",
  "async-trait",
- "chrono",
  "futures-util",
  "ironwire-batch",
  "ironwire-cache",
@@ -4924,6 +4923,7 @@ dependencies = [
  "sea-orm-migration",
  "serde",
  "serde_json",
+ "time",
  "tokio",
  "tokio-tungstenite",
  "tracing",
