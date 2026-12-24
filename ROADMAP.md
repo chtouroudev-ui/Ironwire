@@ -594,6 +594,31 @@ is around it.
    tests do not.
    - Gate: a written report of what ran, for how long, and what broke.
 
+Five modules for services that work together, planned on 2026-12-24, in this
+order. All of it will be tested and not proven:
+
+1. **Limits for each client, and protection against doubles.** A rate limit by
+   user, key or address, in memory or in Redis (429 with `Retry-After`); and
+   `Idempotency-Key`, whose answer is kept in PostgreSQL in the transaction of
+   the handler.
+   - Gate: a request that is sent again counts once, with the process killed
+     at every moment.
+2. **gRPC**, server and client, on the HTTP/2 of `ironwire-web`, with its limits
+   and its sign-in.
+   - Gate: the four kinds of calls, deadlines and cancelling, with a client and
+     a server that are not ours.
+3. **Sagas.** Work of several steps in several services, with an undo for each,
+   on the outbox and inbox of `ironwire-messaging`.
+   - Gate: after a kill at any moment, each step and each undo counts once; an
+     undo that goes on failing is put aside for a person, loudly.
+4. **Files.** Forms with files, read as a stream with limits, and storage on disk
+   or in S3, with signed links that expire.
+   - Gate: tested against a real server that speaks S3.
+5. **MCP**, so that an AI assistant can use chosen routes as tools, with the
+   rights of the user who signed in, limits, and a log of each call.
+   - Gate: tested with a client that is not ours. The framework cannot take away
+     the risk of prompt injection, and the documents say so.
+
 Also planned on 2026-12-23, and listed here so that each has one owner:
 a proven loop that accepts and serves many connections, from `oneconn` (done: [`manyconn/`](manyconn/README.md), proven never to panic, to make no system call outside a fixed list, and to read, write and close only descriptors that its `accept4` gave; next, that a slot keeps the connection it was given, and writes that do not block the loop);
 a proven tree of routes (done, two levels: the index keeps the key of each pattern's first segment and how many routes in a row share it, and `dispatch_indexed` jumps over the whole group when the path's first segment cannot be that literal; proven; about 5% faster on the 25-route benchmark table, about 37% on a table of 110 routes, 56 ns against 89 ns); CI that checks the proofs on each PR; HTTP/2 and
