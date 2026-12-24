@@ -28,6 +28,7 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 - `ironwire-idempotency`: requests with an `Idempotency-Key` count once, and a repeat gets the same answer.
 - `ironwire-saga`: work of several steps in several services, with an undo for each step, that goes on after a kill.
 - `ironwire-grpc`: gRPC services on the HTTP/2 of `ironwire-web`, with limits, deadlines, sign-in and health; and calls to others.
+- `ironwire-security`: `AuthUser::expires`; `ironwire-websocket`: `until`, so that a conversation ends with a sign-in.
 - `ironwire-web`: `Methods::streamed`, for handlers that read a body while it arrives, and trailers in answers over HTTP/2 and HTTP/3.
 - `scripts/fuzz-framework.sh` fuzzes what reads bytes from outside, with eight targets.
 - The public items of each crate, in `framework/api/`, and the rules for versions (`docs/stability.md`).

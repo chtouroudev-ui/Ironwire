@@ -34,6 +34,7 @@ pub fn ironwire_websocket::WebSocketUpgrade::max_message(self, usize) -> Self
 pub fn ironwire_websocket::WebSocketUpgrade::protocol(&self) -> core::option::Option<&'static str>
 pub fn ironwire_websocket::WebSocketUpgrade::protocols(self, &[&'static str]) -> Self
 pub fn ironwire_websocket::WebSocketUpgrade::start<F>(self, impl core::ops::function::FnOnce(ironwire_websocket::WebSocket) -> F + core::marker::Send + 'static) -> core::result::Result<ironwire_web::Response, ironwire_web::error::AppError> where F: core::future::future::Future<Output = core::result::Result<(), ironwire_web::error::BoxError>> + core::marker::Send + 'static
+pub fn ironwire_websocket::WebSocketUpgrade::until(self, core::option::Option<std::time::SystemTime>) -> Self
 impl<S: core::marker::Sync> ironwire_web::extract::FromRequest<S> for ironwire_websocket::WebSocketUpgrade
 pub type ironwire_websocket::WebSocketUpgrade::Rejection = ironwire_web::error::AppError
 pub async fn ironwire_websocket::WebSocketUpgrade::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, ironwire_web::error::AppError>

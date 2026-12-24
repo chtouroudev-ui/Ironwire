@@ -11,7 +11,8 @@ use tokio::sync::broadcast::{Sender, channel, error::RecvError};
 /// Reaches those of this instance only. For several, send through Redis or events.
 type Room = Sender<String>;
 
-/// A page of another site is refused. To know the user, take `AuthUser` as an argument too.
+/// A page of another site is refused. To know the user, take `AuthUser` as an argument too, and say
+/// `upgrade.until(user.expires())`: a session that ends does not end the connection otherwise.
 async fn chat(State(room): State<Room>, upgrade: WebSocketUpgrade) -> Result<Response, AppError> {
     upgrade.start(async move |mut socket| {
         let mut news = room.subscribe();

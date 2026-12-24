@@ -32,9 +32,20 @@ tracing = "0.1"
 name = "calls"
 required-features = ["client", "security"]
 
+[[test]]
+name = "labels"
+required-features = ["client", "security"]
+
 [dev-dependencies]
 prost = "0.14"
 h2 = "0.4.21"
+h3 = "=0.0.9"
+h3-quinn = "=0.0.12"
+http-body-util = "0.1"
+quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
+serde_json = "1"
+ironwire-web = { path = "../ironwire-web", features = ["http3"] }
+tonic = { version = "0.14.11", default-features = false, features = ["gzip"] }
 ironwire-security = { path = "../ironwire-security", features = ["testing"] }
 # They make `tests/proto/talk.v1.rs`, as a `build.rs` would.
 protox = "0.10"

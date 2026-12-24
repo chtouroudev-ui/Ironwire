@@ -253,6 +253,9 @@ pub(crate) struct Record {
     /// A `UserTokens`, sealed for this session only.
     #[serde(default)]
     pub tokens: Option<String>,
+    /// When the session ends if it is used all the time, in seconds since 1970.
+    #[serde(default)]
+    pub ends: Option<u64>,
 }
 
 /// The tokens with which the application calls others for a user.
@@ -422,7 +425,7 @@ impl Sessions {
             return Err(AppError::internal("a session must not begin with a GET"));
         }
         self.check_origin(method, headers)?;
-        let mut record = Record { user, provider: NO_PROVIDER.to_string(), id_token: None, tokens: None };
+        let mut record = Record { user, provider: NO_PROVIDER.to_string(), id_token: None, tokens: None, ends: None };
         let cookie = self.start(&mut record, None, None, headers).await?;
         cookie.ok_or_else(|| AppError::internal("the session has ended already"))
     }
@@ -515,6 +518,7 @@ impl Sessions {
         let id = CsrfToken::new_random_len(32).into_secret();
         let key_of_it = key("session", &id);
         record.tokens = tokens.map(|it| self.seal_tokens(&key_of_it, it)).transpose()?;
+        record.ends = Some(seconds(SystemTime::now() + self.0.lifetime));
         let user = &record.user;
         let session = NewSession {
             key: key_of_it.clone(),
@@ -608,7 +612,10 @@ impl Sessions {
         if record.is_some() {
             self.check_origin(method, headers)?;
         }
-        Ok(record.map(|it| it.user))
+        Ok(record.map(|it| {
+            let ends = it.ends.and_then(|it| UNIX_EPOCH.checked_add(Duration::from_secs(it)));
+            it.user.with_expires(ends)
+        }))
     }
 
     fn seal_tokens(&self, key: &str, tokens: &UserTokens) -> Result<String, AppError> {

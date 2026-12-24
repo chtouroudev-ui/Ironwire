@@ -12,6 +12,7 @@ use std::fmt;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
+use std::time::SystemTime;
 use tower_layer::Layer;
 use tower_service::Service;
 
@@ -30,13 +31,17 @@ pub struct AuthUser {
     #[serde(default)]
     scopes: Vec<String>,
     claims: Map<String, Value>,
+    /// Each time from the token or the session itself.
+    #[serde(skip)]
+    expires: Option<SystemTime>,
 }
 
 impl AuthUser {
     /// A user that something other than this crate has authenticated, such as a
     /// test.
     pub fn new(issuer: impl Into<String>, subject: impl Into<String>, roles: Vec<String>) -> AuthUser {
-        AuthUser { issuer: issuer.into(), subject: subject.into(), roles, scopes: Vec::new(), claims: Map::new() }
+        let (issuer, subject) = (issuer.into(), subject.into());
+        AuthUser { issuer, subject, roles, scopes: Vec::new(), claims: Map::new(), expires: None }
     }
 
     /// The same user with these scopes instead of others.
@@ -48,6 +53,27 @@ impl AuthUser {
     pub(crate) fn with_claims(mut self, claims: Map<String, Value>) -> AuthUser {
         self.claims = claims;
         self
+    }
+
+    /// The same user, who is signed in until then.
+    pub fn with_expires(mut self, expires: Option<SystemTime>) -> AuthUser {
+        self.expires = expires;
+        self
+    }
+
+    /// Until when the user is signed in: the end of the access token, with the leeway that its check allows, or
+    /// the latest end of the session. `None` if nobody knows. One request is over long before. What stays open,
+    /// such as a stream, has to look at it.
+    ///
+    /// It does not know of a token that is revoked, of a sign-out, or of a session that ends since nobody uses it.
+    pub fn expires(&self) -> Option<SystemTime> {
+        self.expires
+    }
+
+    /// The user whom a middleware of `Auth` has let pass with this request.
+    #[doc(hidden)]
+    pub fn of(extensions: &Extensions) -> Option<&AuthUser> {
+        extensions.get::<Identified>().map(|it| &it.user)
     }
 
     /// Who the user is (`sub`), for the issuer. It never changes, while a name
@@ -102,7 +128,7 @@ impl fmt::Debug for AuthUser {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut out = f.debug_struct("AuthUser");
         out.field("issuer", &self.issuer).field("subject", &self.subject).field("roles", &self.roles);
-        out.field("scopes", &self.scopes);
+        out.field("scopes", &self.scopes).field("expires", &self.expires);
         out.finish_non_exhaustive()
     }
 }

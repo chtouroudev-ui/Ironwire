@@ -48,5 +48,5 @@ mod client;
 #[cfg(feature = "client")]
 pub use client::{Channel, ChannelConfig};
 pub use deadline::Deadline;
-pub use server::{Grpc, to_status};
+pub use server::{Grpc, opaque, to_status};
 pub use tonic;

@@ -842,7 +842,7 @@ impl Provider {
         let id_token = id_token.filter(|it| self.0.end_session.is_some() && it.len() <= MOST_HINT);
         let id_token = id_token.map(|it| self.0.sessions.seal(ID_TOKEN, it.as_bytes())).transpose()?;
         let kept = self.0.config.keep_tokens.then(|| kept_tokens(&tokens, None));
-        let mut record = Record { user, provider: self.0.config.name.clone(), id_token, tokens: None };
+        let mut record = Record { user, provider: self.0.config.name.clone(), id_token, tokens: None, ends: None };
         let session = self.0.sessions.start(&mut record, kept.as_ref(), provider_session.as_deref(), headers).await?;
         let session = session.ok_or_else(|| start_again("the provider has ended this sign-in meanwhile"))?;
         let user = &record.user;

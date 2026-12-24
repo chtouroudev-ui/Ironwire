@@ -6,7 +6,8 @@ use ironwire_web::{
     AppError, BoxError, FromRequest, HeaderMap, HeaderName, HeaderValue, Method, Request, RequestId, Response,
     StatusCode, Version, header, upgrade,
 };
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
+use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tracing::Instrument;
 
@@ -139,6 +140,15 @@ impl WebSocketUpgrade {
         self
     }
 
+    /// When the connection ends at the latest, with 1008: when whoever talks is no longer signed in, as
+    /// `AuthUser::expires` of `ironwire-security` says. `receive` returns `None` then, and `send` fails. Without this, a
+    /// connection goes on after the end of a token or a session.
+    pub fn until(mut self, end: Option<SystemTime>) -> Self {
+        let left = end.map(|it| it.duration_since(SystemTime::now()).unwrap_or_default());
+        self.limits.until = left.and_then(|it| Instant::now().checked_add(it));
+        self
+    }
+
     /// What this application can speak, such as `chat.v2`. The first of these that the
     /// client offers is said to it. `protocol` says which.
     pub fn protocols(mut self, known: &[&'static str]) -> Self {
@@ -155,8 +165,8 @@ impl WebSocketUpgrade {
     /// connection is closed; an error is logged, and the client hears that there was one.
     ///
     /// It goes on without `REQUEST_TIMEOUT_SECONDS`, and keeps its place among
-    /// `MAX_CONNECTIONS`. Whether the user may still be there is up to you: a session that
-    /// ends does not end it.
+    /// `MAX_CONNECTIONS`. A session or a token that ends does not end it, unless `until`
+    /// says when that is.
     pub fn start<F>(self, talk: impl FnOnce(WebSocket) -> F + Send + 'static) -> Result<Response, AppError>
     where
         F: Future<Output = Result<(), BoxError>> + Send + 'static,

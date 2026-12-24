@@ -5,6 +5,7 @@ use ironwire_test::{TestClient, TestResponse};
 use ironwire_web::*;
 use ironwire_websocket::{Message, WebSocket, WebSocketError, WebSocketUpgrade};
 use std::convert::Infallible;
+use std::future::ready;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -545,4 +546,56 @@ fn a_code_of_the_protocol() {
         let _open = open(&TestClient::new(app), "/").await;
         told.await.unwrap().close(1000, "");
     });
+}
+
+/// With the end of a sign-in, whether the handler waits for the client, for something else, or only sends.
+#[tokio::test]
+async fn a_sign_in_that_ends() {
+    const WAIT: Duration = Duration::from_millis(500);
+    let later = || Some(std::time::SystemTime::now() + WAIT);
+    let echo = move |it: WebSocketUpgrade| ready(it.until(later()).start(talk));
+    let busy = move |it: WebSocketUpgrade| {
+        ready(it.until(later()).start(async |mut socket| {
+            while socket.send("news").await.is_ok() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            assert_eq!(socket.receive().await, Ok(None));
+            Ok(())
+        }))
+    };
+    // For the handler, it is the end that a client makes too.
+    let (heard, mut ends) = tokio::sync::mpsc::unbounded_channel();
+    let quiet = move |it: WebSocketUpgrade| {
+        let heard = heard.clone();
+        ready(it.until(later()).start(async move |mut socket| {
+            let _ = heard.send(socket.receive().await);
+            Ok(())
+        }))
+    };
+    let never = |it: WebSocketUpgrade| ready(it.until(None).start(talk));
+    let over = |it: WebSocketUpgrade| ready(it.until(Some(std::time::UNIX_EPOCH)).start(talk));
+    let app = Router::new().route("/echo", get(echo)).route("/busy", get(busy)).route("/quiet", get(quiet));
+    let client = TestClient::new(app.route("/never", get(never)).route("/over", get(over)).with_state(()));
+    let end = (1008, "the sign-in has ended".to_string());
+    let mut never = open(&client, "/never").await;
+    assert_eq!(goodbye(&mut open(&client, "/over").await).await, end);
+    let begin = Instant::now();
+    let mut socket = open(&client, "/echo").await;
+    socket.send(Frame::text("a")).await.unwrap();
+    assert_eq!(next(&mut socket).await, Frame::text("a"));
+    assert_eq!(goodbye(&mut socket).await, end);
+    assert!((WAIT - Duration::from_millis(20)..4 * WAIT).contains(&begin.elapsed()), "{:?}", begin.elapsed());
+    let mut socket = open(&client, "/busy").await;
+    let code = loop {
+        match next(&mut socket).await {
+            Frame::Text(_) => {}
+            Frame::Close(it) => break it.unwrap().code,
+            it => panic!("{it:?}"),
+        }
+    };
+    assert_eq!(u16::from(code), 1008);
+    assert_eq!(goodbye(&mut open(&client, "/quiet").await).await, end);
+    assert_eq!(ends.recv().await, Some(Ok(None)));
+    never.send(Frame::text("a")).await.unwrap();
+    assert_eq!(next(&mut never).await, Frame::text("a"));
 }
