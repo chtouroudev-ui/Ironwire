@@ -60,12 +60,12 @@ mod tests {
         };
         heap().await;
         let app = TestClient::new(app(Mails::default()));
-        for _ in 0..30 {
-            assert_eq!(app.post("/mails").body(vec![b'a'; 1_000_000]).send().await.status(), 202);
+        for _ in 0..150 {
+            assert_eq!(app.post("/mails").body(vec![b'a'; 200_000]).send().await.status(), 202);
         }
         let heap = heap().await;
         let grown = heap.split_once("What has grown since").unwrap().1;
-        // It is the text of the request, which `write` keeps.
-        assert!(grown.contains("ironwire_web::extract"), "{heap}");
+        // It is the body as it has arrived: `write` keeps that, and no copy.
+        assert!(grown.contains("ironwire_web::connection"), "{heap}");
     }
 }

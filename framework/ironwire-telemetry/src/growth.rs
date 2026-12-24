@@ -272,14 +272,12 @@ impl Window {
         }
         self.looked = 0;
         self.slots.push(std::mem::take(&mut self.filling));
-        if self.slots.len() >= SLOTS {
-            if self.slot_time() * SLOTS as u32 * 2 <= self.longest * 2 && self.time() < self.longest {
-                let pairs = self.slots.chunks(2);
-                self.slots = pairs.map(|it| it[1..].iter().fold(it[0].clone(), Slot::with)).collect();
-                self.looks *= 2;
-            } else {
-                self.slots.remove(0);
-            }
+        if self.time() > self.longest {
+            self.slots.remove(0);
+        } else if self.slots.len() >= SLOTS {
+            let pairs = self.slots.chunks(2);
+            self.slots = pairs.map(|it| it[1..].iter().fold(it[0].clone(), Slot::with)).collect();
+            self.looks *= 2;
         }
         true
     }
@@ -788,7 +786,7 @@ mod tests {
         life.live(24 * 60, |_| (vec![(&measure::MEMORY, 100.0 * MIB)], 100.0));
         assert!(life.watcher.window.slots.len() < SLOTS);
         let hours = life.watcher.window.time().as_secs() / 3600;
-        assert!((48..=144).contains(&hours), "{hours}");
+        assert!((70..=72).contains(&hours), "{hours}");
     }
 
     #[test]

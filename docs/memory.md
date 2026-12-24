@@ -35,7 +35,7 @@ the growth has gone on for three times as long as when it was seen first. It say
 | not what the Rust code holds | step 5 |
 
 No warning is no proof. It does not see what grows by less than `GROWTH_MEMORY_MB` (32) or `GROWTH_COUNT` (100) in
-`GROWTH_WINDOW_HOURS` (72), or what kills the program before it has seen enough: with the settings as they are, that
+`GROWTH_WINDOW_HOURS` (72), what grows by less than a tenth of what it was in that time, or what kills the program before it has seen enough: with the settings as they are, that
 takes about an hour.
 
 ## 2. Say what you know
@@ -71,15 +71,20 @@ The second answer has `What has grown since`, the largest first:
 ```text
 == What has grown since ==
 
-31.2 MiB in about 33 pieces
-    <alloc::string::String as ironwire_web::extract::FromRequest>::from_request
-    mails::write
+31.9 MiB in about 126 pieces
+    <bytes::bytes_mut::BytesMut>::reserve
+    <ironwire_web::connection::Connection<...>>::fill::{closure#0}
+    <ironwire_web::connection::Connection<...>>::serve::{closure#0}
     ...
 ```
+
+(This is the [example](../framework/examples/recipes/src/bin/memory.rs), shortened: it keeps the bodies of requests in a list.)
 
 Read it from the top: the first name of your own code is where it was asked for. Who keeps it is often close by, but not
 always there: a value can be made in one place and kept in another.
 
+- **`ironwire_web::connection` is a body as it arrived.** A handler that takes `Bytes` or `String` gets that, and no copy: look for
+  who keeps it.
 - **A release build merges functions into their callers**, and then the name is that of a caller. With
   `debug = "line-tables-only"` under `[profile.release]` most are there again, and the program is larger. A function whose last act is to
   call another one can still be missing.

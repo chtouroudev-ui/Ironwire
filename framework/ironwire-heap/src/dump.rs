@@ -10,7 +10,7 @@ use std::ffi::CString;
 use std::io::{self, Read};
 use std::os::fd::AsRawFd;
 use std::ptr::NonNull;
-use std::sync::Mutex;
+use std::sync::{Mutex, TryLockError};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tikv_jemalloc_ctl::raw;
@@ -29,7 +29,12 @@ pub(crate) struct Stack {
 /// One at a time: a second one is told so.
 pub(crate) fn stacks() -> Result<Vec<Stack>, BoxError> {
     static ONE: Mutex<()> = Mutex::new(());
-    let Ok(_one) = ONE.try_lock() else { return Err("another profile is being taken".into()) };
+    let _one = match ONE.try_lock() {
+        // It guards nothing that a panic could leave half done.
+        Ok(it) => it,
+        Err(TryLockError::Poisoned(it)) => it.into_inner(),
+        Err(TryLockError::WouldBlock) => return Err("another profile is being taken".into()),
+    };
     is_on()?;
     let mut room = Room::new()?;
     let length = dump(room.bytes())?;
@@ -69,7 +74,8 @@ fn dump(text: &mut [u8]) -> Result<usize, BoxError> {
     let has_ended = AtomicBool::new(false);
     std::thread::scope(|scope| {
         let (path, has_ended) = (&path, &has_ended);
-        let writer = scope.spawn(move || {
+        // A program that leaks threads may get no other one.
+        let writer = std::thread::Builder::new().spawn_scoped(scope, move || {
             // SAFETY: the name ends with a 0, its value is a pointer to a text that does too, and which
             // lives until after the call.
             let result = unsafe { raw::write(b"prof.dump\0", path.as_ptr()) };
@@ -77,7 +83,7 @@ fn dump(text: &mut [u8]) -> Result<usize, BoxError> {
             // The reader sees the end now.
             drop(to);
             result
-        });
+        })?;
         let read = read(from, text, has_ended, LONGEST);
         // It closed its end, so that a writer that is not done gets an error, and ends.
         let written = writer.join().map_err(|_| "the thread that writes the profile has panicked")?;

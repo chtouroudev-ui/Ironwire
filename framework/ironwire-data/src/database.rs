@@ -61,10 +61,13 @@ impl Database {
             .test_before_acquire(false)
             .before_acquire(move |connection, state| {
                 note.note();
-                let _ = GOT.try_with(|it| it.set(Some(Instant::now())));
                 Box::pin(async move {
+                    let works = state.idle_for < TRUSTED || connection.ping().await.is_ok();
+                    if works {
+                        let _ = GOT.try_with(|it| it.set(Some(Instant::now())));
+                    }
                     // False makes the pool take another one, or open one.
-                    Ok(state.idle_for < TRUSTED || connection.ping().await.is_ok())
+                    Ok(works)
                 })
             })
             .connect_with(connect)
@@ -103,7 +106,8 @@ impl Database {
             (result, GOT.with(Cell::get))
         });
         let (result, got) = begun.await;
-        if let Some(got) = got {
+        // `before_acquire` is not asked about one that the pool has just made. Then `BEGIN` counts too.
+        if let Some(got) = got.or_else(|| result.is_ok().then(Instant::now)) {
             waiting.done_at(got);
         } else if let Err(error) = &result {
             waiting.has_timed_out(crate::error::kind(error) == "pool_timeout");

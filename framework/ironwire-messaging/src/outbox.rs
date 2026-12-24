@@ -89,16 +89,20 @@ impl Stock {
             return;
         }
         self.looked = Some(Instant::now());
-        let sql = "SELECT (SELECT count(*) FROM (SELECT FROM outbox WHERE position > 0 LIMIT $1) AS some),
-            (SELECT count(*) FROM (SELECT FROM outbox WHERE position < 0 LIMIT $1) AS some),
+        let sql = "SELECT (SELECT count(*) FROM (SELECT FROM outbox WHERE position > 0 LIMIT $1) AS those),
+            (SELECT count(*) FROM (SELECT FROM outbox WHERE position < 0 LIMIT $1) AS those),
             (SELECT min(position) FROM outbox WHERE position > 0)";
         let query = sqlx::query_as::<_, (i64, i64, Option<i64>)>(sql).bind(MOST);
-        let Ok((events, aside, first)) = query.fetch_one(db).await else {
-            // What was known is old now.
-            for it in [&self.events, &self.age, &self.aside] {
-                it.set(None);
+        let (events, aside, first) = match query.fetch_one(db).await {
+            Ok(it) => it,
+            Err(error) => {
+                tracing::debug!(%error, "cannot tell how much is in the outbox");
+                // What was known is old now.
+                for it in [&self.events, &self.age, &self.aside] {
+                    it.set(None);
+                }
+                return;
             }
-            return;
         };
         self.oldest = first.map(|it| self.oldest.filter(|old| old.0 == it).unwrap_or((it, Instant::now())));
         self.events.set(events as f64);

@@ -1385,7 +1385,9 @@ telemetry.stop().await;
   published or handled is a span, in one trace across all services (W3C Trace
   Context). What a handler logs has the `trace_id` with it.
 - A statement of SQL in a trace is a span, with the statement and a `?` for each value that is written in it. Values that
-  are bound were never there.
+  are bound were never there. In SQLite, a text in `"double quotes"` looks like a name, and stays. The log is another matter:
+  SQLx writes a statement there as it is if it takes longer than a second, or all with `RUST_LOG=debug`. Those lines stay on the
+  standard error and do not go to the collector.
 - They go to a collector over OTLP (protobuf on HTTP) if
   `OTEL_EXPORTER_OTLP_ENDPOINT` is set, such as `http://collector:4318`. The other
   variables of OpenTelemetry work too: `OTEL_SERVICE_NAME`,

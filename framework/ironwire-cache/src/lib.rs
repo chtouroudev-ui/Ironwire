@@ -78,6 +78,17 @@ where
     }
 }
 
+impl<K, V> Drop for Inner<K, V> {
+    /// A count does not go down again, also if this cache was not the only one of its name.
+    fn drop(&mut self) {
+        let name = self.name.get().map_or("unnamed", |it| it).to_string();
+        let labels = [("cache.name", name.into())];
+        for (metric, count) in [(&measure::CACHE_ASKED, &self.asked), (&measure::CACHE_LOADED, &self.loaded)] {
+            measure::add(metric, &labels, count.load(Ordering::Relaxed) as f64);
+        }
+    }
+}
+
 /// Values by their keys. See the crate.
 pub struct Cache<K, V>(Arc<Inner<K, V>>);
 

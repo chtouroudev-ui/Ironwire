@@ -76,7 +76,7 @@ impl<S: Subscriber> Layer<S> for Statements {
         let span = self.0.span_builder(operation).with_kind(SpanKind::Client);
         let mut attributes = vec![
             KeyValue::new("db.operation.name", operation),
-            KeyValue::new("db.query.text", without_values(statement)),
+            KeyValue::new("db.query.text", without_values(statement, system == Some("postgresql"))),
         ];
         attributes.extend(system.map(|it| KeyValue::new("db.system.name", it)));
         let span = span.with_start_time(end - Duration::from_secs_f64(seconds)).with_attributes(attributes);
@@ -98,10 +98,12 @@ fn operation(statement: &str) -> &'static str {
 /// The statement with a `?` for each value that is written in it, and without its comments. A value
 /// of `bind` was never there: `$1` is.
 ///
-/// If it cannot tell where a text ends, all that follows is left out.
-fn without_values(sql: &str) -> String {
+/// If it cannot tell where a text ends, all that follows is left out. In SQLite, `[` begins a name.
+fn without_values(sql: &str, is_postgres: bool) -> String {
     let mut out = String::new();
     let mut rest = sql;
+    // `E'a'` can go on after a space, with the same rules: `E'a' 'b'`, with a new line between them.
+    let mut was_escaped = false;
     while let Some(next) = rest.chars().next() {
         if out.len() >= LONGEST {
             out.push_str(" ...");
@@ -113,18 +115,22 @@ fn without_values(sql: &str) -> String {
             // `E'...'` has `\'`, and others have not, such as that of `LIKE'...'`.
             let before = out.strip_suffix(['e', 'E']);
             let is_escaped = before.is_some_and(|it| !it.ends_with(|it: char| it.is_alphanumeric() || it == '_'));
-            let length = end_of_text(rest, is_escaped);
+            was_escaped = is_escaped || (was_escaped && out.trim_end().ends_with('?'));
+            let length = end_of_text(rest, was_escaped);
             out.push('?');
             length
-        } else if next == '"' {
-            // A name, not a value, in PostgreSQL. In SQLite it can be a text, if there is no such name.
-            let length = rest[1..].find('"').map(|it| it + 2);
+        } else if next == '"' || next == '`' || (next == '[' && !is_postgres) {
+            // A name, not a value, in PostgreSQL. In SQLite `"a"` can be a text, if there is no such name.
+            let end = if next == '[' { ']' } else { next };
+            let length = rest[1..].find(end).map(|it| it + 2);
             out.push_str(length.map_or("?", |it| &rest[..it]));
             length
-        } else if rest.starts_with("--") {
-            Some(rest.find('\n').unwrap_or(rest.len()))
-        } else if rest.starts_with("/*") {
-            end_of_comment(rest)
+        } else if rest.starts_with("--") || rest.starts_with("/*") {
+            // It parts words, as a space does.
+            if !out.ends_with(' ') && !out.is_empty() {
+                out.push(' ');
+            }
+            if next == '-' { Some(rest.find('\n').unwrap_or(rest.len())) } else { end_of_comment(rest) }
         } else if next == '$' && !is_in_word && let Some(length) = end_of_dollars(rest) {
             out.push('?');
             length
@@ -150,12 +156,14 @@ fn without_values(sql: &str) -> String {
     out
 }
 
+/// None if it has no end, or if that depends on `standard_conforming_strings`, which can be off.
 fn end_of_text(text: &str, is_escaped: bool) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut at = 1;
     while at < bytes.len() {
         match bytes[at] {
             b'\\' if is_escaped => at += 2,
+            b'\'' if !is_escaped && bytes[at - 1] == b'\\' && at > 1 => return None,
             b'\'' if bytes.get(at + 1) == Some(&b'\'') => at += 2,
             b'\'' => return Some(at + 1),
             _ => at += 1,
@@ -206,9 +214,13 @@ mod tests {
             ("SELECT * FROM t2 WHERE a = 'secret' AND b=12.5e3", "SELECT * FROM t2 WHERE a = ? AND b=?"),
             ("SELECT 'it''s secret', x", "SELECT ?, x"),
             (r"SELECT E'it\'s secret', x", "SELECT E?, x"),
-            (r"SELECT * FROM a WHERE b LIKE'a\' AND c = 'secret'", "SELECT * FROM a WHERE b LIKE? AND c = ?"),
-            // Without the E, the text ends before the last quote, and what is open at the end is cut.
-            (r"SELECT 'a\', 'secret'", "SELECT ?, ?"),
+            ("SELECT E'a'\n -- x\n 'it\\'s secret', 'b'", "SELECT E? ?, ?"),
+            ("SELECT E'a', 'b' /* secret */ 'c'", "SELECT E?, ? ?"),
+            // Without the E, it depends on a setting whether the text ends here.
+            (r"SELECT * FROM a WHERE b LIKE'a\' AND c = 'secret'", "SELECT * FROM a WHERE b LIKE? ..."),
+            (r"SELECT 'a\b', 'secret'", "SELECT ?, ?"),
+            ("SELECT/**/4111111111111111, a/**/$$secret$$, b--\n12", "SELECT ?, a ?, b ?"),
+            ("SELECT ARRAY['secret', $1], a[17]", "SELECT ARRAY[?, $1], a[?]"),
             ("SELECT 'secret", "SELECT ? ..."),
             ("SELECT $$secret 'a$$, $x$secret $$ $x$, $1", "SELECT ?, ?, $1"),
             ("SELECT $a$secret", "SELECT ? ..."),
@@ -218,9 +230,16 @@ mod tests {
             ("SELECT a1, _2, é3 FROM ünïcode WHERE x = 'é'", "SELECT a1, _2, é3 FROM ünïcode WHERE x = ?"),
             ("SELECT 0xSECRET, x'5EC2E7', -4", "SELECT ?, x?, -?"),
         ] {
-            assert_eq!(without_values(sql), expected, "{sql}");
+            assert_eq!(without_values(sql, true), expected, "{sql}");
         }
-        let long = without_values(&"SELECT a, ".repeat(10_000));
+        for (sql, expected) in [
+            ("SELECT [it's], 'secret', 7", "SELECT [it's], ?, ?"),
+            ("SELECT `it's`, 'secret'", "SELECT `it's`, ?"),
+            ("SELECT [secret", "SELECT ? ..."),
+        ] {
+            assert_eq!(without_values(sql, false), expected, "{sql}");
+        }
+        let long = without_values(&"SELECT a, ".repeat(10_000), true);
         assert!(long.len() < LONGEST + 10 && long.ends_with(" ..."));
     }
 

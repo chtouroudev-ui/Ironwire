@@ -293,6 +293,10 @@ async fn nats_comes_and_goes() {
     world.publish("a", "1").await;
     tokio::time::sleep(milliseconds(1500)).await;
     assert_eq!(world.count("outbox").await, 1);
+    // It looks every 15 seconds. Other tests have events there too.
+    let waits = |metric: &Metric| measure::read().iter().any(|it| it.metric == metric && it.value >= 1.0);
+    until("the outbox is measured", async || waits(&measure::OUTBOX)).await;
+    until("and for how long", async || waits(&measure::OUTBOX_AGE)).await;
     world.nats.start().await;
     world.expect(&["1"]).await;
 

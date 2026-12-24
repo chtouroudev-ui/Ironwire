@@ -6,6 +6,7 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
@@ -170,22 +171,26 @@ pub fn read() -> Vec<Reading> {
     let sources = lock(&SOURCES).clone();
     let mut all = Vec::new();
     for source in sources.iter().filter_map(Weak::upgrade) {
-        source.read(&mut all);
+        // It can be the application's, such as a `lock().unwrap()` after a panic of somebody else. The others
+        // still have something to say.
+        let before = all.len();
+        if catch_unwind(AssertUnwindSafe(|| source.read(&mut all))).is_err() {
+            all.truncate(before);
+        }
     }
     let mut readings: Vec<Reading> = Vec::new();
-    for new in all {
+    let counts = lock(&COUNTS).iter().map(count_of).collect::<Vec<_>>();
+    for new in all.into_iter().chain(counts) {
         match readings.iter_mut().find(|it| it.metric == new.metric && it.labels == new.labels) {
             Some(it) => it.value += new.value,
             None => readings.push(new),
         }
     }
-    let counts = lock(&COUNTS);
-    readings.extend(counts.iter().map(|((_, labels), (metric, value))| Reading {
-        metric,
-        labels: labels.clone(),
-        value: *value,
-    }));
     readings
+}
+
+fn count_of(((_, labels), (metric, value)): (&(&'static str, Vec<Label>), &(&'static Metric, f64))) -> Reading {
+    Reading { metric, labels: labels.clone(), value: *value }
 }
 
 /// Counts one more.
@@ -279,6 +284,25 @@ mod tests {
         count(&JOB_TIME, &[("job", "a".into())]);
         count(&JOB_TIME, &[("job", "b".into())]);
         assert_eq!(of(&JOB_TIME), [2.0, 1.0]);
+        // One that has ended gives what it has counted to the others, and it is still one number.
+        struct Asked;
+        impl Source for Asked {
+            fn read(&self, readings: &mut Vec<Reading>) {
+                readings.push(Reading { metric: &JOB_TIME, labels: vec![("job", "a".into())], value: 5.0 });
+            }
+        }
+        struct Broken;
+        impl Source for Broken {
+            fn read(&self, readings: &mut Vec<Reading>) {
+                readings.push(Reading { metric: &JOB_TIME, labels: vec![("job", "a".into())], value: 100.0 });
+                panic!("on purpose");
+            }
+        }
+        let (asked, broken): (Arc<dyn Source>, Arc<dyn Source>) = (Arc::new(Asked), Arc::new(Broken));
+        add_source(Arc::downgrade(&broken));
+        add_source(Arc::downgrade(&asked));
+        assert_eq!(of(&JOB_TIME), [7.0, 1.0]);
+        drop((asked, broken));
         // However many there are, they do not fill the memory.
         for number in 0..3 * MOST_COUNTS {
             count(&JOB_TIME, &[("job", number.to_string().into())]);

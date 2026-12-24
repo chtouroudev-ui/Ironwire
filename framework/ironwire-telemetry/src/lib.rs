@@ -144,9 +144,10 @@ impl Telemetry {
         // makes a small request slower by some percent.
         let more: Box<dyn Layer<_> + Send + Sync> = match &logs {
             Some(logs) => {
-                // The same lines as on the standard error, but for those of what sends them.
+                // The same lines as on the standard error, but for those of what sends them, and statements with
+                // the values that are written in them: their spans have those without.
                 let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-                let filter = filter.and(filter_fn(|it| !is_noise(it.target())));
+                let filter = filter.and(filter_fn(|it| !is_noise(it.target()) && it.target() != sql::TARGET));
                 Box::new(statements.and_then(OpenTelemetryTracingBridge::new(logs).with_filter(filter)))
             }
             None => Box::new(statements),

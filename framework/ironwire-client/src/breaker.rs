@@ -45,7 +45,8 @@ impl Breakers {
     /// How many are left alone now.
     pub fn open(&self) -> Vec<String> {
         let services = self.services();
-        services.iter().filter(|it| it.1.open.is_some()).map(|it| it.0.clone()).collect()
+        let is_alone = |it: &Open| it.until > Instant::now() || it.has_trial;
+        services.iter().filter(|it| it.1.open.as_ref().is_some_and(is_alone)).map(|it| it.0.clone()).collect()
     }
 
     fn services(&self) -> MutexGuard<'_, HashMap<String, Service>> {
@@ -138,8 +139,12 @@ mod tests {
         late.done(true);
         assert!(breakers.enter("a").is_err());
 
+        assert_eq!(breakers.open(), ["a"]);
+
         std::thread::sleep(SHORT);
+        assert!(breakers.open().is_empty(), "the next one may go there");
         let trial = breakers.enter("a").unwrap();
+        assert_eq!(breakers.open(), ["a"], "and all others may not");
         assert!(breakers.enter("a").is_err(), "one at a time");
         drop(trial);
         breakers.enter("a").unwrap().done(false);

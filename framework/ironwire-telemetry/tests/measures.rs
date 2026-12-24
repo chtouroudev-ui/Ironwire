@@ -57,7 +57,8 @@ async fn run(collector: Collector) {
     assert_eq!(client.get("/broken").send().await.unwrap().status(), 500);
     assert_eq!(client.get("/items/hunter5").header(ironwire_web::header::HOST, "a b".parse().unwrap()).send().await.unwrap().status(), 400);
     // This belongs to no request, so it has no span, or each look into the outbox would have one.
-    sqlx::query("SELECT 'of nobody'").execute(&shop.db).await.unwrap();
+    // And SQLx warns of one that is slow, with its values.
+    sqlx::query("SELECT 'hunter6', pg_sleep(1.1)").execute(&shop.db).await.unwrap();
     // Both connections are taken, and somebody waits.
     let (one, two) = (shop.db.begin().await.unwrap(), shop.db.begin().await.unwrap());
     let waits = tokio::spawn({
@@ -67,7 +68,24 @@ async fn run(collector: Collector) {
     tokio::time::sleep(Duration::from_millis(300)).await;
     drop((one, two));
     waits.await.unwrap();
+    // The time counts too if the pool has to make a new connection.
+    let kill = format!("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{}'", test.name);
+    test.admin(&kill).await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let waits = || {
+        let all = collector.metrics().into_iter().filter(|it| it.name == "db.client.connection.wait_time");
+        all.map(|it| it.count).max().unwrap()
+    };
+    let before = waits();
+    drop(shop.db.begin().await.unwrap());
+    // A cache that is gone has still been asked.
+    let brief = Cache::<u8, u8>::new(10, Duration::from_secs(60)).named("brief");
+    brief.get_or_load(1, async || Ok::<_, AppError>(1)).await.unwrap();
+    drop(brief);
+    // What is sent can be 0.2 seconds old.
+    tokio::time::sleep(Duration::from_millis(300)).await;
     telemetry.stop().await;
+    assert_eq!(waits(), before + 1);
 
     let metrics = collector.metrics();
     let of = |name: &str, labels: &[(&str, &str)]| -> Vec<SeenMetric> {
@@ -91,6 +109,7 @@ async fn run(collector: Collector) {
     assert_eq!(of("http.client.request.duration", &called).iter().map(|it| it.count).max(), Some(3));
     assert_eq!(most("ironwire.cache.asked", &[("cache.name", "names")]), 3.0);
     assert_eq!(most("ironwire.cache.loaded", &[("cache.name", "names")]), 1.0);
+    assert_eq!(most("ironwire.cache.asked", &[("cache.name", "brief")]), 1.0);
     assert!(most("ironwire.http.connections", &[("network.protocol.version", "1")]) >= 1.0);
     assert_eq!(most("ironwire.http.refused", &[]), 1.0, "{:?}", of("ironwire.http.refused", &[]));
     for name in ["process.memory.usage", "process.uptime", "process.thread.count", "ironwire.tokio.tasks"] {
@@ -110,7 +129,7 @@ async fn run(collector: Collector) {
     assert_eq!((shown.level.as_str(), shown.attributes["item"].as_str()), ("INFO", "7"));
     assert!(spans.iter().any(|it| it.name == "GET /items/:name" && it.trace == shown.trace), "{shown:?}");
     let all = format!("{metrics:?} {logs:?}");
-    assert!(!all.contains("hunter1") && !all.contains("hunter2"), "{all}");
+    assert!(!["hunter1", "hunter2", "hunter6"].iter().any(|it| all.contains(it)), "{all}");
     assert!(!format!("{metrics:?}").contains("hunter"));
     for span in spans.iter().filter(|it| it.attributes.contains_key("db.query.text")) {
         assert!(!format!("{span:?}").contains("hunter"), "{span:?}");
