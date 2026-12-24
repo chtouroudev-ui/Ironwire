@@ -10,6 +10,7 @@ use ironwire_web::measure::{self, FILES_BYTES};
 use ironwire_web::{AppError, Body, BoxError, Bytes, HeaderValue, Method, Response, StatusCode, header};
 use object_store::aws::{AmazonS3, AmazonS3Builder};
 use object_store::buffered::BufWriter;
+use object_store::list::{PaginatedListOptions, PaginatedListStore};
 use object_store::local::LocalFileSystem;
 use object_store::path::Path;
 use object_store::signer::{SignedUrlOptions, Signer};
@@ -33,6 +34,8 @@ const DISK_PART: usize = 256 << 10;
 const AT_ONCE: usize = 2;
 /// How many files a sweep looks at at once.
 const SWEEP: usize = 500;
+/// How many S3 lists at once, its most.
+const PAGE: usize = 1000;
 
 /// A place for files, or a folder in it. Clones are the same place.
 #[derive(Clone)]
@@ -207,12 +210,11 @@ impl Files {
         let before = SystemTime::now().checked_sub(older_than).ok_or_else(|| AppError::internal("before 1970"))?;
         let mut all = match &*self.place {
             Place::Disk(config) => on_disk(config.dir.clone(), self.folder.clone(), before),
-            Place::S3(_) => {
-                let folder = (!self.folder.is_empty()).then(|| Path::from(&*self.folder));
+            Place::S3(store) => {
                 let old = move |it: ObjectMeta| {
                     (SystemTime::from(it.last_modified) < before).then(|| String::from(it.location))
                 };
-                let all = self.store.list(folder.as_ref()).map_err(away);
+                let all = in_bucket(store.clone(), self.folder.clone()).map_err(away);
                 all.try_filter_map(move |it| std::future::ready(Ok(old(it)))).boxed()
             }
         }
@@ -280,6 +282,79 @@ fn is_ours(key: &str) -> bool {
 fn is_folder(name: &str) -> bool {
     let is_name = |it: u8| it.is_ascii_lowercase() || it.is_ascii_digit() || it == b'-' || it == b'_';
     !name.is_empty() && name.bytes().all(is_name)
+}
+
+/// All in this folder of a bucket that can be from here, and more. It goes past names that `object_store` cannot have,
+/// such as `a//b`, since each would end its own list.
+fn in_bucket(store: AmazonS3, folder: String) -> BoxStream<'static, object_store::Result<ObjectMeta>> {
+    // Names from here begin with `-`, or with something behind `0`. Between the two is `/`, which `object_store` takes
+    // away from the front of a name, so that nobody could tell where the next page begins.
+    let dash = Next { after: String::new(), token: None, count: PAGE };
+    let rest = Next { after: format!("{folder}0"), ..dash.clone() };
+    let ranges = futures_util::stream::iter([(format!("{folder}-"), dash), (folder, rest)]);
+    let pages = ranges.map(move |(prefix, first)| {
+        let store = store.clone();
+        futures_util::stream::try_unfold(Some(first), move |next| {
+            let (store, prefix) = (store.clone(), prefix.clone());
+            async move {
+                match next {
+                    Some(next) => page(&store, &prefix, next).await.map(Some),
+                    None => Ok(None),
+                }
+            }
+        })
+    });
+    pages.flatten().map_ok(|files| futures_util::stream::iter(files.into_iter().map(Ok))).try_flatten().boxed()
+}
+
+/// Where a page begins.
+#[derive(Clone)]
+struct Next {
+    /// The last name before it.
+    after: String,
+    /// What the store said, unless a name was in the way.
+    token: Option<String>,
+    count: usize,
+}
+
+async fn page(store: &AmazonS3, prefix: &str, next: Next) -> object_store::Result<(Vec<ObjectMeta>, Option<Next>)> {
+    let Next { after, token, count } = next;
+    let options = PaginatedListOptions {
+        offset: (token.is_none() && !after.is_empty()).then(|| after.clone()),
+        page_token: token,
+        max_keys: Some(count),
+        ..PaginatedListOptions::default()
+    };
+    let again = |after, count| Ok((Vec::new(), Some(Next { after, token: None, count })));
+    match store.list_paginated((!prefix.is_empty()).then_some(prefix), options).await {
+        Ok(page) => {
+            let files = page.result.objects;
+            let (after, count) = match files.last() {
+                Some(last) if *last.location.as_ref() > *after => (last.location.to_string(), (count * 2).min(PAGE)),
+                // None, or it ended with a slash, which it has lost here.
+                _ => (after, count),
+            };
+            Ok((files, page.page_token.map(|token| Next { after, token: Some(token), count })))
+        }
+        // What is in front of it is still to be read, so ever less at once, until it is the next.
+        Err(object_store::Error::InvalidPath { .. }) if count > 1 => again(after, (count / 10).max(1)),
+        Err(object_store::Error::InvalidPath { source }) => match behind(&source).filter(|it| *it > after) {
+            Some(after) => again(after, 1),
+            // The store does not begin where it is told to.
+            None => Err(object_store::Error::InvalidPath { source }),
+        },
+        Err(error) => Err(error),
+    }
+}
+
+/// A name after this one, and in front of all that can be from here.
+fn behind(error: &object_store::path::Error) -> Option<String> {
+    match error {
+        // `0` comes right after `/`, so this is behind all in the folder without a name.
+        object_store::path::Error::EmptySegment { path } => Some(format!("{}/0", path.split_once("//")?.0)),
+        object_store::path::Error::BadSegment { path, .. } => Some(path.clone()),
+        _ => None,
+    }
 }
 
 /// The files in this folder that are old. Those that were not finished, it removes.
