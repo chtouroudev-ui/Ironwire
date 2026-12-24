@@ -7,7 +7,7 @@
 #
 # Usage, from the repository root, after scripts/fetch-core.sh or scripts/build-core.sh:
 #   scripts/test-guide.sh
-# Needs what the guide needs, and that the ports 5433, 8080 and 8443 are free. It works
+# Needs what the guide needs, clippy, and that the ports 5433, 8080 and 8443 are free. It works
 # in framework/target/guide, and deletes that and its containers at the end. It
 # tests what is committed.
 

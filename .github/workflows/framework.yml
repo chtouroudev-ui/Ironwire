@@ -96,6 +96,9 @@ jobs:
           persist-credentials: false
       - name: The proven core, prebuilt and checked
         run: scripts/fetch-core.sh
+      - name: Clippy, which the script asks about the new application
+        working-directory: framework
+        run: rustup component add clippy
       - name: Each command of the guide that needs no server
         run: scripts/test-guide.sh
 
