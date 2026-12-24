@@ -31,6 +31,7 @@ mod config;
 mod connection;
 mod error;
 mod extract;
+mod fresh;
 mod handler;
 mod headers;
 #[cfg(feature = "http2")]
@@ -67,6 +68,8 @@ pub use config::Config;
 pub use exchange::{Room, is_grpc};
 pub use error::{AppError, BoxError, InvalidField};
 pub use extract::{Form, FromRef, FromRequest, Json, Path, PeerAddr, Query, RequestId, State};
+#[doc(hidden)]
+pub use fresh::Fresh;
 pub use handler::Handler;
 pub use headers::{SafeHeaders, WithSafeHeaders};
 pub use logging::{init_logging, log_layer};

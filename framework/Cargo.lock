@@ -3060,7 +3060,9 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "ironwire-data",
+ "ironwire-idempotency",
  "ironwire-messaging",
+ "ironwire-test",
  "ironwire-web",
  "rand 0.10.5",
  "serde",

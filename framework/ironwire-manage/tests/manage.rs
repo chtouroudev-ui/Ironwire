@@ -120,6 +120,10 @@ async fn many_ask_for_the_health() {
     }
     assert_eq!(count.load(Ordering::SeqCst), 1);
     tokio::time::sleep(Duration::from_millis(1100)).await;
+    // Also when those who ask do not wait.
+    for _ in 0..5 {
+        assert!(tokio::time::timeout(Duration::from_millis(5), health.report()).await.is_err());
+    }
     health.report().await;
     assert_eq!(count.load(Ordering::SeqCst), 2);
 }

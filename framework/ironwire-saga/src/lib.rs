@@ -8,7 +8,8 @@
 //! - They talk through `ironwire-messaging`, whose outbox and inbox lose nothing. Whatever process is killed, the
 //!   work goes on, and each `act` and each `undo` has its effect in the database once.
 //! - An `undo` that goes on failing makes the saga *stuck*: an error in the log, and a metric with an alert.
-//!   Then a person decides: `Saga::again` or `Saga::undone_by_hand`.
+//!   Then a person repairs the part and calls `Saga::again`, or does the undo by hand and says so with
+//!   `undone_by_hand`, before `Saga::again`.
 //!
 //! **It does not isolate.** Between the steps, everybody sees what is done and may be undone: what is out of the
 //! stock and not paid. Say so in the data (`reserved` and not `sold`), and undo by adding back a number, not by
@@ -92,6 +93,6 @@ mod saga;
 mod table;
 
 pub use migration::SagaTables;
-pub use part::{Call, Part, start_part};
+pub use part::{Call, Part, start_part, undone_by_hand};
 pub use run::{Running, State, Stuck};
 pub use saga::{End, Ended, Saga};

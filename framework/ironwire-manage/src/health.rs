@@ -2,23 +2,17 @@
 
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, join_all};
-use ironwire_web::BoxError;
+use ironwire_web::{BoxError, Fresh};
 use serde::Serialize;
 use std::fmt;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::Mutex;
 
 /// How long one check can take.
 const LIMIT: Duration = Duration::from_secs(2);
-/// How long a result counts, so that many who ask do not make the services busy.
-const FRESH: Duration = Duration::from_secs(1);
 
 type Ask = Arc<dyn Fn() -> BoxFuture<'static, Result<(), BoxError>> + Send + Sync>;
-
-/// A report, and when it was made.
-type Last = (Instant, Arc<Report>);
 
 #[derive(Clone)]
 struct Named {
@@ -31,7 +25,8 @@ struct Named {
 #[derive(Clone, Default)]
 pub struct Health {
     all: Arc<Vec<Named>>,
-    last: Arc<Mutex<Option<Last>>>,
+    /// So that many who ask do not make the services busy.
+    last: Fresh<Arc<Report>>,
 }
 
 impl fmt::Debug for Health {
@@ -103,19 +98,21 @@ impl Health {
         let mut all = Arc::unwrap_or_clone(self.all);
         all.push(Named { name: name.to_string(), is_needed, ask });
         // Not the results of the shorter one.
-        Health { all: Arc::new(all), last: Arc::default() }
+        Health { all: Arc::new(all), last: Fresh::default() }
     }
 
     /// Asks all at once, or gives what they said less than a second ago.
     pub async fn report(&self) -> Arc<Report> {
-        let mut last = self.last.lock().await;
-        if let Some((_, report)) = last.as_ref().filter(|it| it.0.elapsed() < FRESH) {
-            return report.clone();
-        }
-        let checks = join_all(self.all.iter().map(ask)).await;
-        let report = Arc::new(Report { ok: checks.iter().all(|it| it.ok || !it.needed), checks });
-        *last = Some((Instant::now(), report.clone()));
-        report
+        // Each of them catches its own panic.
+        let failed = Arc::new(Report { ok: false, checks: Vec::new() });
+        let look = || {
+            let all = self.all.clone();
+            async move {
+                let checks = join_all(all.iter().map(ask)).await;
+                Arc::new(Report { ok: checks.iter().all(|it| it.ok || !it.needed), checks })
+            }
+        };
+        self.last.get(failed, look).await
     }
 
     /// For `Router::ready_check`: an error if something that is needed is not there.

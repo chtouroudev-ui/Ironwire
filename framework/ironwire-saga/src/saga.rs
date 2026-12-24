@@ -1,6 +1,6 @@
 //! What a saga is made of.
 
-use crate::message::{Ask, What, assert_name};
+use crate::message::{Ask, What, assert_name, is_id};
 use crate::table::{execute, failed, one};
 use ironwire_data::sea_orm::DatabaseTransaction;
 use ironwire_messaging::publish;
@@ -173,7 +173,7 @@ impl<S: Serialize + DeserializeOwned + Send + Sync + 'static> Saga<S> {
         self.change(|it| (it.undo_timeout, it.undo_tries) = (time, tries))
     }
 
-    /// For how long to keep the rows of sagas that are over (30 days).
+    /// For how long to keep the rows of sagas of this name that are over (30 days).
     pub fn keep(self, time: Duration) -> Saga<S> {
         self.change(|it| it.keep = time)
     }
@@ -211,6 +211,9 @@ impl<S: Serialize + DeserializeOwned + Send + Sync + 'static> Saga<S> {
 
     /// Its row, locked. None if there is none, or, with `skip`, if somebody else has it.
     pub(crate) async fn find(&self, db: &DatabaseTransaction, id: &str, skip: bool) -> Result<Option<Row>, AppError> {
+        if !is_id(id) {
+            return Ok(None);
+        }
         let sql = format!("{FIND} FOR UPDATE{}", if skip { " SKIP LOCKED" } else { "" });
         let Some(row) = one(db, &sql, [id.into(), self.0.name.clone().into()]).await? else { return Ok(None) };
         let steps: String = row.try_get("", "steps").map_err(failed)?;
@@ -230,9 +233,13 @@ impl<S: Serialize + DeserializeOwned + Send + Sync + 'static> Saga<S> {
         Ok(Some(row))
     }
 
-    pub(crate) async fn send(&self, db: &DatabaseTransaction, id: &str, step: i32, what: What) -> Result<(), AppError> {
-        let ask = Ask { from: self.0.name.clone(), saga: id.to_string(), step, what };
-        publish(db, &format!("saga.ask.{}", self.part(step)), &ask).await.map(|_| ())
+    async fn send(&self, db: &DatabaseTransaction, id: &str, step: i32, what: What) -> Result<(), AppError> {
+        self.send_to(self.part(step).to_string(), db, id, step, what).await
+    }
+
+    async fn send_to(&self, part: String, db: &DatabaseTransaction, id: &str, step: i32, what: What) -> Result<(), AppError> {
+        let subject = format!("saga.ask.{part}");
+        publish(db, &subject, &Ask { from: self.0.name.clone(), saga: id.to_string(), step, part, what }).await.map(|_| ())
     }
 
     async fn ask_to_act(&self, db: &DatabaseTransaction, id: &str, step: i32, data: &S) -> Result<(), AppError> {
@@ -285,6 +292,14 @@ impl<S: Serialize + DeserializeOwned + Send + Sync + 'static> Saga<S> {
         self.send(db, id, step, what).await
     }
 
+    /// Tells the parts of one with these steps that it is over.
+    pub(crate) async fn forget(&self, db: &DatabaseTransaction, id: &str, steps: &str) -> Result<(), AppError> {
+        for (step, part) in steps.split(' ').enumerate() {
+            self.send_to(part.trim_end_matches('!').into(), db, id, step as i32, What::Forget).await?;
+        }
+        Ok(())
+    }
+
     async fn end(&self, db: &DatabaseTransaction, id: &str, data: &S, end: End) -> Result<(), AppError> {
         let (state, reason) = match &end {
             End::Done => ("done", None),
@@ -295,9 +310,7 @@ impl<S: Serialize + DeserializeOwned + Send + Sync + 'static> Saga<S> {
         if let Some(ended) = &self.0.ended {
             ended.ended(id, data, &end, db).await?;
         }
-        for step in 0..self.0.steps.len() {
-            self.send(db, id, step as i32, What::Forget).await?;
-        }
+        self.forget(db, id, &self.steps()).await?;
         measure::count(&measure::SAGA_ENDED, &[("saga", self.0.name.clone().into()), ("result", state.into())]);
         Ok(())
     }

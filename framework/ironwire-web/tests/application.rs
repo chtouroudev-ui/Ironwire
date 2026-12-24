@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Clone)]
 struct Everything {
@@ -359,9 +359,27 @@ async fn health_and_readiness() {
     assert_eq!(checked.get("/health").send().await.text(), r#"{"status":"ok"}"#);
     assert_eq!(checked.get("/ready").send().await.text(), r#"{"status":"ok"}"#);
     *up.lock().unwrap() = false;
+    // All who ask within a second get the same answer.
+    assert_eq!(checked.get("/ready").send().await.status(), 200);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
     let response = checked.get("/ready").send().await;
     assert_eq!((response.status().as_u16(), response.text()), (503, r#"{"status":"unavailable"}"#));
     assert_eq!(checked.get("/health").send().await.status(), 200);
+
+    // However many ask, it checks once a second.
+    let count = Arc::new(AtomicUsize::new(0));
+    let slow = async |count: Arc<AtomicUsize>| {
+        count.fetch_add(1, Ordering::Relaxed);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        Ok::<_, BoxError>(())
+    };
+    let checked = client(Router::new().ready_check(slow), count.clone());
+    let begin = Instant::now();
+    for _ in 0..100 {
+        assert_eq!(checked.get("/ready").send().await.status(), 200);
+    }
+    let most = 1 + begin.elapsed().as_secs() as usize;
+    assert!((1..=most).contains(&count.load(Ordering::Relaxed)), "{count:?} {most}");
 
     let own = client(Router::new().route("/health", get(async || "mine")), ());
     assert_eq!(own.get("/health").send().await.text(), "mine");

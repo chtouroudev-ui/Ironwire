@@ -8,8 +8,10 @@ use ironwire_data::testing::TestDatabase;
 use ironwire_data::{DataConfig, DataError, Database, sqlx};
 use ironwire_messaging::testing::TestNats;
 use ironwire_messaging::{EventTables, Messaging, MessagingConfig, publish};
-use ironwire_saga::{Call, End, Ended, Part, Running, Saga, SagaTables, State, start_part};
-use ironwire_web::AppError;
+use ironwire_saga::{Call, End, Ended, Part, Running, Saga, SagaTables, State, start_part, undone_by_hand};
+use ironwire_idempotency::{Idempotency, IdempotencyTable, Once, Turn};
+use ironwire_test::TestClient;
+use ironwire_web::{AppError, FromRef, Response, Router, post};
 use serde::{Deserialize, Serialize};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -21,7 +23,7 @@ struct Migrator;
 #[async_trait::async_trait]
 impl MigratorTrait for Migrator {
     fn migrations() -> Vec<Box<dyn MigrationTrait>> {
-        vec![Box::new(EventTables), Box::new(SagaTables)]
+        vec![Box::new(EventTables), Box::new(SagaTables), Box::new(IdempotencyTable)]
     }
 }
 
@@ -77,8 +79,9 @@ impl Part for Booking {
     async fn act(&self, ask: &Book, call: &Call, db: &DatabaseTransaction) -> Result<String, AppError> {
         // Before it says no: that has to be undone too.
         note(db, &call.saga, format!("+{}", self.name)).await?;
-        if ask.refused_by == self.name {
-            return Err(AppError::conflict("full"));
+        if ask.refused_by.trim_end_matches('\0') == self.name {
+            // With what came from the client.
+            return Err(AppError::conflict(ask.refused_by.replace(self.name, "full")));
         }
         if self.is_away.load(Ordering::SeqCst) {
             self.failures.fetch_add(1, Ordering::SeqCst);
@@ -90,6 +93,7 @@ impl Part for Booking {
 
     async fn undo(&self, ask: &Book, answer: &String, call: &Call, db: &DatabaseTransaction) -> Result<(), AppError> {
         assert_eq!(*answer, format!("{} {}", self.name, call.step));
+        assert_eq!(call.key(), format!("{}-{}-undo", call.saga, call.step));
         assert_ne!(ask.refused_by, self.name);
         note(db, &call.saga, format!("-{}", self.name)).await?;
         if self.is_broken.load(Ordering::SeqCst) {
@@ -206,6 +210,7 @@ async fn done_or_undone() {
     for (refused_by, effects) in [
         ("train", "undone: full"),
         ("hotel", "+train | -train | undone: full"),
+        ("hotel\0", "+train | -train | undone: full\u{fffd}"),
         ("mail", "+train | +hotel | -hotel | -train | undone: full"),
     ] {
         let id = world.start(&saga, refused_by).await;
@@ -226,8 +231,11 @@ async fn done_or_undone() {
     assert_eq!(world.effects(&never).await, "");
     // The parts keep no data of sagas that are over.
     let left = "SELECT count(*) FROM saga_parts WHERE ended_at IS NULL OR ask IS NOT NULL OR answer IS NOT NULL";
-    until("the parts forget", async || world.count(left).await == 0).await;
-    assert_eq!(world.count("SELECT count(*) FROM saga_parts").await, 12);
+    // Also of steps that nobody has asked for.
+    until("the parts forget", async || world.count("SELECT count(*) FROM saga_parts").await == 18 && world.count(left).await == 0).await;
+    for id in ["x", "a\0", ""] {
+        assert!(saga.look(&world.db, id).await.unwrap().is_none());
+    }
 
     for it in parts {
         it.stop().await;
@@ -305,13 +313,18 @@ async fn an_undo_that_goes_on_failing() {
     assert_eq!(stuck.len(), 2);
     assert!(stuck.iter().all(|it| ids.contains(&it.id) && it.part == "hotel" && it.reason == "full"), "{stuck:?}");
 
-    // A person repairs it, and asks again; and does the other one by hand.
+    // A person does one by hand; then repairs the part, and asks again for both.
+    let transaction = world.db.begin().await.unwrap();
+    undone_by_hand(&transaction, "hotel", &ids[1], 1).await.unwrap();
+    saga.again(&transaction, &ids[1]).await.unwrap();
+    transaction.commit().await.unwrap();
     hotel.is_broken.store(false, Ordering::SeqCst);
     let transaction = world.db.begin().await.unwrap();
     saga.again(&transaction, &ids[0]).await.unwrap();
-    saga.undone_by_hand(&transaction, &ids[1]).await.unwrap();
     assert_eq!(saga.again(&transaction, &ids[1]).await.unwrap_err().status().as_u16(), 409);
-    assert_eq!(saga.again(&transaction, "x").await.unwrap_err().status().as_u16(), 404);
+    for id in ["x", "a\0"] {
+        assert_eq!(saga.again(&transaction, id).await.unwrap_err().status().as_u16(), 404);
+    }
     transaction.commit().await.unwrap();
     for id in &ids {
         world.becomes(&saga, id, State::Undone).await;
@@ -327,6 +340,209 @@ async fn an_undo_that_goes_on_failing() {
     world.end().await;
 }
 
+/// The part is not there while a person does its work, and finds the questions of before when it comes back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs PostgreSQL and NATS"]
+async fn what_was_undone_by_hand_is_not_undone_again() {
+    let world = World::new().await;
+    let saga = trip().undo_timeout(SHORT, 2);
+    let relay = world.messaging.start_relay(world.db.clone());
+    let running = saga.run(&world.messaging, world.db.clone());
+    let (_, train) = world.part("train");
+    let (_, hotel) = world.part("hotel");
+    let id = world.start(&saga, "mail").await;
+    until("the hotel is there", async || world.effects(&id).await == "+train | +hotel").await;
+    hotel.stop().await;
+    let (_, mail) = world.part("mail");
+    world.becomes(&saga, &id, State::Stuck).await;
+    let stuck = saga.stuck(&world.db).await.unwrap().remove(0);
+    assert_eq!((&*stuck.part, stuck.step), ("hotel", 1));
+
+    let transaction = world.db.begin().await.unwrap();
+    note(&transaction, &id, "-hotel by hand".into()).await.unwrap();
+    undone_by_hand(&transaction, &stuck.part, &id, stuck.step).await.unwrap();
+    // Nothing is there to undo: twice, a step that said no, one of another part, and others that never were.
+    for (part, id, step) in [("hotel", &*id, 1), ("mail", &id, 2), ("train", &id, 1), ("hotel", "x", 1), ("hotel", "a\0", 1), ("hotel", &id, u32::MAX)] {
+        let error = undone_by_hand(&transaction, part, id, step).await.unwrap_err();
+        assert_eq!(error.status().as_u16(), 409, "{part} {id:?} {step}");
+    }
+    transaction.commit().await.unwrap();
+    let transaction = world.db.begin().await.unwrap();
+    saga.again(&transaction, &id).await.unwrap();
+    transaction.commit().await.unwrap();
+    let (_, hotel) = world.part("hotel");
+    world.becomes(&saga, &id, State::Undone).await;
+    let asked = "SELECT count(*) FROM inbox WHERE consumer = 'saga-hotel'";
+    // To act, to undo it three times, and to forget it.
+    until("it has handled all", async || world.count(asked).await == 5).await;
+    assert_eq!(world.effects(&id).await, "+train | +hotel | -hotel by hand | -train | undone: full");
+    for it in [train, hotel, mail, running] {
+        it.stop().await;
+    }
+    relay.stop().await;
+    world.end().await;
+}
+
+/// Neither a part nor a saga takes a word that is meant for another.
+#[tokio::test]
+#[ignore = "needs PostgreSQL and NATS"]
+async fn the_step_of_another_part() {
+    let world = World::new().await;
+    let saga = trip();
+    let relay = world.messaging.start_relay(world.db.clone());
+    let running = saga.run(&world.messaging, world.db.clone());
+    let (_, hotel) = world.part("hotel");
+    let id = world.start(&saga, "").await;
+    let act = |part: &str, saga: &str| {
+        let what = serde_json::json!({ "act": { "refused_by": "" } });
+        serde_json::json!({ "from": "trip", "saga": saga, "step": 0, "part": part, "what": what })
+    };
+    let answer = serde_json::json!({ "saga": id, "step": 0, "part": "hotel", "said": { "done": "hotel 0" } });
+    let transaction = world.db.begin().await.unwrap();
+    publish(&transaction, "saga.ask.hotel", &act("train", &id)).await.unwrap();
+    publish(&transaction, "saga.answer.trip", &answer).await.unwrap();
+    // The hotel says this by itself, for a step that it was asked for and that is not its own.
+    publish(&transaction, "saga.ask.hotel", &act("hotel", &id)).await.unwrap();
+    publish(&transaction, "saga.ask.hotel", &act("hotel", "other")).await.unwrap();
+    transaction.commit().await.unwrap();
+    until("the last one is done", async || world.effects("other").await == "+hotel").await;
+    let heard = "SELECT count(*) FROM inbox WHERE consumer = 'saga-of-trip'";
+    until("the answers were heard", async || world.count(heard).await == 3).await;
+    tokio::time::sleep(SHORT).await;
+    assert_eq!(world.effects(&id).await, "+hotel");
+    let (state, trip) = saga.look(&world.db, &id).await.unwrap().unwrap();
+    assert_eq!((state, trip.tickets), (State::Acting, vec![]));
+    // The right one still does it.
+    let (_, train) = world.part("train");
+    until("the train has answered", async || saga.look(&world.db, &id).await.unwrap().unwrap().1.tickets == ["train 0", "hotel 1"]).await;
+    for it in [train, hotel, running] {
+        it.stop().await;
+    }
+    relay.stop().await;
+    world.end().await;
+}
+
+/// A payment service that ties an `Idempotency-Key` to its first request, as many do.
+#[derive(Clone)]
+struct Payments(Idempotency);
+
+impl FromRef<Payments> for Idempotency {
+    fn from_ref(payments: &Payments) -> Idempotency {
+        payments.0.clone()
+    }
+}
+
+async fn pay(once: Once, cents: String) -> Result<Response, AppError> {
+    match once.begin().await? {
+        Turn::Again(answer) => Ok(answer),
+        Turn::First(work) => {
+            note(work.db(), "payments", cents.clone()).await?;
+            work.commit(cents).await
+        }
+    }
+}
+
+struct Payer {
+    service: TestClient,
+    tries: AtomicUsize,
+}
+
+impl Payer {
+    async fn send(&self, call: &Call, cents: &str) -> Result<(), AppError> {
+        let answer = self.service.post("/pay").header("Idempotency-Key", &call.key()).body(cents.to_string()).send().await;
+        // The first answer to each is lost on its way.
+        if self.tries.fetch_add(1, Ordering::SeqCst).is_multiple_of(2) {
+            return Err(AppError::internal("no answer"));
+        }
+        assert_eq!((answer.status().as_u16(), answer.text()), (200, cents));
+        Ok(())
+    }
+}
+
+impl Part for Payer {
+    type Ask = Book;
+    type Answer = String;
+
+    async fn act(&self, _: &Book, call: &Call, _: &DatabaseTransaction) -> Result<String, AppError> {
+        self.send(call, "500").await.map(|()| "paid".to_string())
+    }
+
+    async fn undo(&self, _: &Book, _: &String, call: &Call, _: &DatabaseTransaction) -> Result<(), AppError> {
+        self.send(call, "-500").await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs PostgreSQL and NATS"]
+async fn a_payment_and_its_refund_have_two_keys() {
+    let world = World::new().await;
+    let saga = trip();
+    let relay = world.messaging.start_relay(world.db.clone());
+    let running = saga.run(&world.messaging, world.db.clone());
+    let once = Idempotency::new(&world.db, |_| Some("shop".to_string()));
+    let app = Router::new().route("/pay", post(pay)).with_state(Payments(once));
+    let payer = Payer { service: TestClient::new(app), tries: AtomicUsize::new(0) };
+    let train = start_part(&world.messaging, "train", world.db.clone(), payer);
+    let (_, hotel) = world.part("hotel");
+    let id = world.start(&saga, "hotel").await;
+    world.becomes(&saga, &id, State::Undone).await;
+    assert_eq!(world.effects("payments").await, "500 | -500");
+    for it in [train, hotel, running] {
+        it.stop().await;
+    }
+    relay.stop().await;
+    world.end().await;
+}
+
+/// Each kind deletes its own rows, after its own time, and says goodbye to its parts once more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs PostgreSQL and NATS"]
+async fn old_rows_go() {
+    let world = World::new().await;
+    let relay = world.messaging.start_relay(world.db.clone());
+    let ask = |it: &Trip| Book { refused_by: it.refused_by.clone() };
+    let new = |name| Saga::<Trip>::new(name).step("train", ask, |_, _: String| ()).step("hotel", ask, |_, _: String| ());
+    let (short, long) = (new("short").keep(Duration::from_secs(60)), new("long"));
+    let (_, train) = world.part("train");
+    let (_, hotel) = world.part("hotel");
+    let mut ids = Vec::new();
+    for saga in [&short, &long] {
+        let running = saga.run(&world.messaging, world.db.clone());
+        ids.push(world.start(saga, "").await);
+        world.becomes(saga, ids.last().unwrap(), State::Done).await;
+        running.stop().await;
+    }
+    let over = "SELECT count(*) FROM saga_parts WHERE ended_at IS NOT NULL";
+    until("the parts forget", async || world.count(over).await == 4).await;
+    // As if the parts had not heard of the end.
+    for sql in [
+        "UPDATE sagas SET changed_at = changed_at - interval '1 day'",
+        "UPDATE saga_parts SET ended_at = NULL, ask = 'null', answer = 'null'",
+    ] {
+        sqlx::query(sql).execute(world.db.pool()).await.unwrap();
+    }
+    // Also if the saga of this name has other steps now.
+    let newer = Saga::<Trip>::new("short").step("mail", ask, |_, _: String| ()).keep(Duration::from_secs(60));
+    let running = newer.run(&world.messaging, world.db.clone());
+    until("they forget again", async || world.count(over).await == 2).await;
+    running.stop().await;
+    let left: Vec<String> = sqlx::query_scalar("SELECT id FROM sagas").fetch_all(world.db.pool()).await.unwrap();
+    assert_eq!(left, [&*ids[1]]);
+    let known = "SELECT count(*) FROM saga_parts WHERE ask IS NOT NULL";
+    assert_eq!(world.count(known).await, 2);
+    // So do the parts.
+    train.stop().await;
+    sqlx::query("UPDATE saga_parts SET ended_at = now() - interval '91 days'").execute(world.db.pool()).await.unwrap();
+    let (_, train) = world.part("train");
+    until("the train has none", async || world.count("SELECT count(*) FROM saga_parts WHERE part = 'train'").await == 0).await;
+    assert_eq!(world.count("SELECT count(*) FROM saga_parts").await, 2);
+    for it in [train, hotel] {
+        it.stop().await;
+    }
+    relay.stop().await;
+    world.end().await;
+}
+
 /// Events can come in another order than they were sent in.
 #[tokio::test]
 #[ignore = "needs PostgreSQL and NATS"]
@@ -336,7 +552,7 @@ async fn an_undo_before_its_act() {
     let (_, hotel) = world.part("hotel");
     let send = async |step: u32, what: serde_json::Value| {
         let transaction = world.db.begin().await.unwrap();
-        let ask = serde_json::json!({ "from": "nobody", "saga": "x", "step": step, "what": what });
+        let ask = serde_json::json!({ "from": "nobody", "saga": "x", "step": step, "part": "hotel", "what": what });
         publish(&transaction, "saga.ask.hotel", &ask).await.unwrap();
         transaction.commit().await.unwrap();
     };
@@ -359,7 +575,11 @@ async fn an_undo_before_its_act() {
     for what in [act(), "undo".into(), "undo".into(), act()] {
         send(3, what).await;
     }
-    until("all are handled", async || world.count("SELECT count(*) FROM inbox").await == 12).await;
+    // Nor is one that was over before it was asked for.
+    for what in ["forget".into(), act()] {
+        send(4, what).await;
+    }
+    until("all are handled", async || world.count("SELECT count(*) FROM inbox").await == 14).await;
     assert_eq!(world.effects("x").await, "+hotel | +hotel | -hotel");
     hotel.stop().await;
     relay.stop().await;
@@ -379,7 +599,7 @@ async fn many_who_do_the_same() {
     let at_the_hotel = "SELECT count(*) FROM sagas WHERE state = 'acting' AND step = 1";
     until("both wait for the hotel", async || world.count(at_the_hotel).await == 2).await;
     let transaction = world.db.begin().await.unwrap();
-    let again = serde_json::json!({ "saga": ids[0], "step": 0, "said": { "done": "train 9" } });
+    let again = serde_json::json!({ "saga": ids[0], "step": 0, "part": "train", "said": { "done": "train 9" } });
     publish(&transaction, "saga.answer.trip", &again).await.unwrap();
     transaction.commit().await.unwrap();
     until("it was heard", async || world.count("SELECT count(*) FROM inbox WHERE consumer = 'saga-of-trip'").await == 3).await;

@@ -18,6 +18,8 @@ tokio = { version = "1", features = ["rt", "time"] }
 tracing = "0.1"
 
 [dev-dependencies]
+ironwire-idempotency = { path = "../ironwire-idempotency" }
+ironwire-test = { path = "../ironwire-test" }
 ironwire-data = { path = "../ironwire-data", features = ["testing"] }
 ironwire-messaging = { path = "../ironwire-messaging", features = ["testing"] }
 tokio = { version = "1", features = ["macros", "process", "rt-multi-thread", "sync", "time"] }

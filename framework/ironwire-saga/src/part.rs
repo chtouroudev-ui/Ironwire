@@ -1,10 +1,10 @@
 //! The service that does a step.
 
-use crate::message::{Answer, Ask, Said, What, assert_name};
+use crate::message::{Answer, Ask, Said, What, assert_name, is_id};
 use crate::run::Running;
 use crate::table::{clean, execute, failed, one};
 use ironwire_data::Database;
-use ironwire_data::sea_orm::{DatabaseTransaction, TransactionTrait};
+use ironwire_data::sea_orm::{DatabaseTransaction, TransactionTrait, Value};
 use ironwire_messaging::{Background, Event, Handler, Messaging, publish};
 use ironwire_web::AppError;
 use serde::Serialize;
@@ -25,13 +25,16 @@ pub struct Call {
     pub saga: String,
     /// From 0.
     pub step: u32,
+    /// Whether it is taken back.
+    pub is_undo: bool,
 }
 
 impl Call {
     /// The same each time that this step is tried, and no other's: an `Idempotency-Key` for a call to a
-    /// service that is not in this database.
+    /// service that is not in this database. `undo` has another one than `act`, which is the same each time too: it is
+    /// another request.
     pub fn key(&self) -> String {
-        format!("{}-{}", self.saga, self.step)
+        format!("{}-{}{}", self.saga, self.step, if self.is_undo { "-undo" } else { "" })
     }
 }
 
@@ -65,6 +68,26 @@ pub trait Part: Send + Sync + 'static {
     }
 }
 
+/// For a person who has done the undo of a step by hand, since the part goes on failing: the part does not do it a
+/// second time then, also if it is asked by a question that still waits at the broker. Call it **in the database of the
+/// part, in the same transaction as the changes** of that person, with what `Saga::stuck` says. After it is committed,
+/// `Saga::again` lets the saga go on.
+///
+/// A 409 if there is nothing to undo, since the part has done nothing or has undone it already: then leave the
+/// changes out, and call `Saga::again` alone.
+///
+/// It does not ask who the person is. A route for it needs a role.
+pub async fn undone_by_hand(db: &DatabaseTransaction, part: &str, saga: &str, step: u32) -> Result<(), AppError> {
+    let sql = "UPDATE saga_parts SET state = 'undone' WHERE saga = $1 AND step = $2 AND part = $3 AND state = 'done' AND ended_at IS NULL";
+    let nothing = || AppError::conflict("there is nothing to undo: this part has not done this step, or has undone it");
+    let step = i32::try_from(step).map_err(|_| nothing())?;
+    if !is_id(saga) || execute(db, sql, [saga.into(), step.into(), part.into()]).await? == 0 {
+        return Err(nothing());
+    }
+    tracing::warn!(id = saga, part, step, "a step was undone by hand");
+    Ok(())
+}
+
 /// Does this step for all sagas that ask for it by this name, one at a time, until it is stopped. All
 /// instances of a service share the work. To do more at the same time, start several.
 ///
@@ -74,12 +97,13 @@ pub trait Part: Send + Sync + 'static {
 pub fn start_part(messaging: &Messaging, name: &str, db: Database, part: impl Part) -> Running {
     assert_name(name);
     let handler = Asked { name: name.to_string(), part };
+    let name = name.to_string();
     let consumer = messaging.start_consumer(&format!("saga-{name}"), &format!("saga.ask.{name}"), db.clone(), handler);
     let cleaner = Background::start(async move |mut stop| {
         loop {
-            let sql = "DELETE FROM saga_parts WHERE (saga, step) IN (SELECT saga, step FROM saga_parts
-                WHERE ended_at < clock_timestamp() - make_interval(secs => $1) LIMIT $2 FOR UPDATE SKIP LOCKED)";
-            if let Err(error) = clean(&db, sql, KEEP).await {
+            let sql = "DELETE FROM saga_parts WHERE (saga, step, part) IN (SELECT saga, step, part FROM saga_parts
+                WHERE part = $3 AND ended_at < clock_timestamp() - make_interval(secs => $1) LIMIT $2 FOR UPDATE SKIP LOCKED)";
+            if let Err(error) = clean(&db, sql, KEEP, &name).await {
                 tracing::warn!(%error, "cannot delete what is old from saga_parts");
             }
             if stop.wait_for(CLEANING).await {
@@ -105,13 +129,16 @@ fn read<T: DeserializeOwned>(what: &str, text: &str) -> Result<T, AppError> {
 }
 
 impl<P: Part> Asked<P> {
+    /// That of the row of this step.
+    fn key(&self, call: &Call) -> [Value; 3] {
+        [call.saga.clone().into(), (call.step as i32).into(), self.name.clone().into()]
+    }
+
     /// Does it if nobody has, and says what became of it. None if it was undone before.
     async fn act(&self, ask: String, call: &Call, db: &DatabaseTransaction) -> Result<Option<Said>, AppError> {
         // If another instance does the same step now, this waits for it.
         let sql = "INSERT INTO saga_parts (saga, step, part, state) VALUES ($1, $2, $3, 'done') ON CONFLICT DO NOTHING";
-        let key = || [call.saga.clone().into(), (call.step as i32).into()];
-        let [saga, step] = key();
-        if execute(db, sql, [saga, step, self.name.clone().into()]).await? == 0 {
+        if execute(db, sql, self.key(call)).await? == 0 {
             return self.before(call, db).await.map(|it| it.and_then(|it| it.said));
         }
         let inner = db.begin().await.map_err(failed)?;
@@ -123,21 +150,23 @@ impl<P: Part> Asked<P> {
             }
             Err(error) if error.status().is_client_error() => {
                 inner.rollback().await.map_err(failed)?;
-                let reason = error.detail().map_or_else(|| error.status().to_string(), str::to_string);
+                // It can have a text of the client, and PostgreSQL has no room for this character.
+                let reason = error.detail().map_or_else(|| error.status().to_string(), |it| it.replace('\0', "\u{fffd}"));
                 ("refused", Said::Refused(reason.clone()), reason)
             }
             Err(error) => return Err(error),
         };
-        let [saga, step] = key();
-        let sql = "UPDATE saga_parts SET state = $3, ask = $4, answer = $5 WHERE saga = $1 AND step = $2";
-        execute(db, sql, [saga, step, state.into(), ask.into(), answer.into()]).await?;
+        let [saga, step, part] = self.key(call);
+        let sql = "UPDATE saga_parts SET state = $4, ask = $5, answer = $6 WHERE saga = $1 AND step = $2 AND part = $3";
+        execute(db, sql, [saga, step, part, state.into(), ask.into(), answer.into()]).await?;
         Ok(Some(said))
     }
 
     /// What was done before. The row has to be there. None if the saga is over.
     async fn before(&self, call: &Call, db: &DatabaseTransaction) -> Result<Option<Before>, AppError> {
-        let sql = "SELECT state, ask, answer, ended_at IS NOT NULL AS is_over FROM saga_parts WHERE saga = $1 AND step = $2 FOR UPDATE";
-        let row = one(db, sql, [call.saga.clone().into(), (call.step as i32).into()]).await?;
+        let sql = "SELECT state, ask, answer, ended_at IS NOT NULL AS is_over FROM saga_parts
+            WHERE saga = $1 AND step = $2 AND part = $3 FOR UPDATE";
+        let row = one(db, sql, self.key(call)).await?;
         let row = row.ok_or_else(|| AppError::internal("the row of a step is gone"))?;
         if row.try_get("", "is_over").map_err(failed)? {
             return Ok(None);
@@ -157,9 +186,7 @@ impl<P: Part> Asked<P> {
     /// Takes it back if it was done, and sees to it that it is not done later.
     async fn undo(&self, can_undo: bool, call: &Call, db: &DatabaseTransaction) -> Result<Option<Said>, AppError> {
         let sql = "INSERT INTO saga_parts (saga, step, part, state) VALUES ($1, $2, $3, 'undone') ON CONFLICT DO NOTHING";
-        let key = || [call.saga.clone().into(), (call.step as i32).into()];
-        let [saga, step] = key();
-        if execute(db, sql, [saga, step, self.name.clone().into()]).await? == 1 {
+        if execute(db, sql, self.key(call)).await? == 1 {
             return Ok(Some(Said::Undone));
         }
         let Some(before) = self.before(call, db).await? else { return Ok(None) };
@@ -171,7 +198,7 @@ impl<P: Part> Asked<P> {
             }
             _ => {}
         }
-        execute(db, "UPDATE saga_parts SET state = 'undone' WHERE saga = $1 AND step = $2", key()).await?;
+        execute(db, "UPDATE saga_parts SET state = 'undone' WHERE saga = $1 AND step = $2 AND part = $3", self.key(call)).await?;
         Ok(Some(Said::Undone))
     }
 }
@@ -184,21 +211,27 @@ struct Before {
 
 impl<P: Part> Handler for Asked<P> {
     async fn handle(&self, event: &Event, db: &DatabaseTransaction) -> Result<(), AppError> {
-        let Ask { from, saga, step, what } = event.json()?;
-        let call = Call { saga, step: step as u32 };
+        let Ask { from, saga, step, part, what } = event.json()?;
+        if part != self.name || step < 0 || !is_id(&saga) {
+            // Whoever sent it is no saga of this crate, and nobody waits for an answer.
+            return Err(AppError::internal(format!("{} was asked for the step of another part", self.name)));
+        }
+        let call = Call { saga, step: step as u32, is_undo: !matches!(what, What::Act(_)) };
         let said = match what {
             What::Act(ask) => self.act(json(&ask)?, &call, db).await?,
             What::Undo => self.undo(true, &call, db).await?,
             What::Cancel => self.undo(false, &call, db).await?,
             What::Forget => {
-                let sql = "UPDATE saga_parts SET ended_at = clock_timestamp(), ask = NULL, answer = NULL
-                    WHERE saga = $1 AND step = $2";
-                execute(db, sql, [call.saga.clone().into(), step.into()]).await?;
+                // Also a step that was never done, or a question that comes after this would do it.
+                let sql = "INSERT INTO saga_parts (saga, step, part, state, ended_at) VALUES ($1, $2, $3, 'undone', clock_timestamp())
+                    ON CONFLICT (saga, step, part) DO UPDATE
+                    SET ended_at = excluded.ended_at, ask = NULL, answer = NULL";
+                execute(db, sql, self.key(&call)).await?;
                 None
             }
         };
         if let Some(said) = said {
-            let answer = Answer { saga: call.saga, step, said };
+            let answer = Answer { saga: call.saga, step, part, said };
             publish(db, &format!("saga.answer.{from}"), &answer).await?;
         }
         Ok(())

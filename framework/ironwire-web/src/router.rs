@@ -1,5 +1,6 @@
 //! Routes, middleware, and the application that they make.
 
+use crate::fresh::Fresh;
 use crate::extract::Pattern;
 use crate::handler::{Answer, Endpoint, Handler, WithState};
 use crate::server::{Context, settle};
@@ -278,7 +279,7 @@ impl<S: Clone + Send + Sync + 'static> Router<S> {
     }
 
     /// Makes `GET /ready` answer 503 when `check` fails or takes over 2 s. The
-    /// client does not see the error, the log does.
+    /// client does not see the error, the log does. All who ask within a second share one answer.
     pub fn ready_check<F, E>(mut self, check: impl Fn(S) -> F + Send + Sync + 'static) -> Router<S>
     where
         F: Future<Output = Result<(), E>> + Send + 'static,
@@ -314,7 +315,7 @@ impl<S: Clone + Send + Sync + 'static> Router<S> {
                 let state = state.clone();
                 Box::new(move || check(state.clone())) as Box<dyn Fn() -> Checked + Send + Sync>
             });
-            self.routes.push(own("/ready", Arc::new(Ready { checks: checks.collect() })));
+            self.routes.push(own("/ready", Arc::new(Ready { checks: Arc::new(checks.collect()), last: Fresh::default() })));
         }
 
         // The first route of a table that matches wins, so those with a fixed
@@ -472,7 +473,26 @@ impl Endpoint for Health {
 }
 
 struct Ready {
-    checks: Vec<Box<dyn Fn() -> Checked + Send + Sync>>,
+    checks: Arc<Vec<Box<dyn Fn() -> Checked + Send + Sync>>>,
+    last: Fresh<bool>,
+}
+
+impl Ready {
+    fn is_ready(&self) -> impl Future<Output = bool> + Send + use<> {
+        let checks = self.checks.clone();
+        async move {
+            for check in &*checks {
+                let error = match tokio::time::timeout(Duration::from_secs(2), check()).await {
+                    Ok(Ok(())) => continue,
+                    Ok(Err(error)) => error,
+                    Err(elapsed) => elapsed.into(),
+                };
+                tracing::warn!(error = %error, "not ready");
+                return false;
+            }
+            true
+        }
+    }
 }
 
 fn status(code: StatusCode, text: &'static str) -> Response {
@@ -486,16 +506,10 @@ impl Endpoint for Ready {
             if stopping {
                 return status(StatusCode::SERVICE_UNAVAILABLE, "stopping");
             }
-            for check in &self.checks {
-                let error = match tokio::time::timeout(Duration::from_secs(2), check()).await {
-                    Ok(Ok(())) => continue,
-                    Ok(Err(error)) => error,
-                    Err(elapsed) => elapsed.into(),
-                };
-                tracing::warn!(error = %error, "not ready");
-                return status(StatusCode::SERVICE_UNAVAILABLE, "unavailable");
+            match self.last.get(false, || self.is_ready()).await {
+                true => status(StatusCode::OK, "ok"),
+                false => status(StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
             }
-            status(StatusCode::OK, "ok")
         })
     }
 }

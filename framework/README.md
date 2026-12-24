@@ -126,7 +126,8 @@ async fn main() -> std::io::Result<()> {
   `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`, and
   `Cache-Control: no-store` if the request has an `Authorization` or a `Cookie` or
   the response a `Set-Cookie`. What a handler sets itself stays. The starter has it.
-- `GET /health` and `GET /ready` are there, `ready_check` adds a check. Every
+- `GET /health` and `GET /ready` are there, `ready_check` adds a check, which is
+  made once a second at most, however many ask. Every
   response has an `X-Request-Id`, which is also in each line of the log.
 - **Settings** come from the environment (`Config`): `HOST` (127.0.0.1),
   `PORT` (8080), `MAX_BODY_BYTES` (256 KiB), `MAX_BODIES_BYTES` (64 MiB),
@@ -335,7 +336,8 @@ Server::with_tls(app, Config::from_env()?, &tls)?.run().await
   says. `tonic` keeps the buffer of a stream as large as its longest message was: 300 quiet streams that had sent
   one of 250 kB each still held 75 MB. So with the defaults about 256 calls can be open that have sent the longest
   message. For more streams, set `max_message` lower or `MAX_BODIES_BYTES` higher. What a handler keeps of a stream, or gives to a
-  task of its own, does not count.
+  task of its own, does not count. One address gets half of the room at most, so quiet streams from two can fill it, until
+  `longest_call` ends them: with a long `longest_call`, that lasts as long.
 - **All four kinds of calls**: one message or a stream, in either direction, and both at once. What a handler does not read, the
   client cannot send. What the client does not read, the handler cannot send.
 - **A client that takes its call back, or is gone, ends the handler** where it waits. This is not so for other routes. Work
@@ -352,7 +354,7 @@ Server::with_tls(app, Config::from_env()?, &tls)?.run().await
   are not seen before that; `longest_call` is the limit for them.
 - An `AppError` becomes a status with `map_err(to_status)`. The cause of a 5xx stays in the log.
 - `health` is `grpc.health.v1`, for Kubernetes and load balancers. It says `NOT_SERVING` while the server stops. It answers without
-  a sign-in, so all who ask share one result for a second.
+  a sign-in, so all who ask share one result for a second, and a check goes on to its end when whoever asked is gone.
 
 A `Channel` (feature `client`) is for the clients that `tonic` makes:
 
@@ -1486,14 +1488,18 @@ Both services need `EventTables` and `SagaTables` in `Migrator::migrations`, and
 other goes through [the outbox and the inbox](#events-between-services), on any of the three brokers.
 
 - **It goes on after a kill**, of any of the processes at any moment. Each `act` and each `undo` counts once, for what is
-  done with `db`. A call to somebody else can happen twice: send `call.key()` as its `Idempotency-Key`.
+  done with `db`. A call to somebody else can happen twice: send `call.key()` as its `Idempotency-Key`. It is the same each
+  time, and another one in `undo` than in `act`.
 - **A 4xx of `act` says no**: what it did in `db` is undone, then the steps before, the last one first. After any other
   error, a panic or no time left, it is tried again, as often as the settings of the broker say.
 - **No answer for an hour** (`step_timeout`) undoes the saga, and this step with it, if it was done. A part that comes back later
   does not do it any more.
 - **An undo that goes on failing makes the saga stuck**: 5 times 15 minutes (`undo_timeout`), then an error in the log,
-  `ironwire.saga.stuck` and an alert. It waits for a person: `stuck` lists such sagas, `again` asks once more, and
-  `undone_by_hand` goes on without this step. Look before that one whether the part has undone it after all.
+  `ironwire.saga.stuck` and an alert. It waits for a person: `stuck` lists such sagas, with the part and the step. Either
+  repair the part and call `again`; or do the undo by hand, with `undone_by_hand(&transaction, part, id, step)` **in
+  the same transaction, in the database of the part**, and then call `again`. Without that call the part does it a second time as
+  soon as it works again, since the questions of before still wait for it. A 409 says that it has undone the step already.
+- **Those functions ask for no user**, and neither does `look`: put their routes behind a role, as the example does.
 - **`step_without_undo` is for what nothing takes back**, such as a mail. It stays done if a later step says no, so put it
   last.
 - **It does not isolate.** Others see each step at once, and may use what will be undone: the last piece is gone for another
@@ -1502,9 +1508,12 @@ other goes through [the outbox and the inbox](#events-between-services), on any 
 - **A saga keeps the steps that it began with.** For other steps, or another form of its data, give the new one another name,
   and let the old one run until `ironwire.saga.open` is 0 for it. One that finds other steps than its own does nothing but
   say so in the log.
+- Each question and each answer names its part. One for the step of another part changes nothing, and gives an error in the
+  log. It protects against mistakes, not against who can write to the broker.
 - A part does one step at a time. Start it several times to do more at once.
 - What a saga knows is JSON in the table `sagas`, for 30 days after its end (`keep`); parts forget what they were asked as soon as
-  it is over. Do not put secrets in it.
+  it is over, or at the latest when the saga is deleted. That they had a step stays with them for 90 days more. Do not put secrets
+  in it. A text of a client in a refusal is kept too; a NUL in it, which PostgreSQL cannot store, becomes `\u{fffd}`.
 
 ## E-mail
 
