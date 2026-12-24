@@ -3203,6 +3203,7 @@ dependencies = [
  "httparse",
  "httpdate",
  "ironwire-core",
+ "ironwire-files",
  "ironwire-test",
  "percent-encoding",
  "quinn",

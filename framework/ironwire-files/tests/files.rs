@@ -277,6 +277,36 @@ async fn endless(piece: &'static [u8], wait: Duration) -> (u16, usize) {
     (error.status().as_u16(), given.load(Ordering::SeqCst))
 }
 
+/// A form in single bytes. How long it takes does not depend on how long its lines are.
+#[tokio::test]
+async fn single_bytes() {
+    struct Single(Bytes);
+    impl http_body::Body for Single {
+        type Data = Bytes;
+        type Error = std::convert::Infallible;
+
+        fn poll_frame(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Result<http_body::Frame<Bytes>, Self::Error>>> {
+            let is_over = self.0.is_empty();
+            Poll::Ready((!is_over).then(|| Ok(http_body::Frame::data(self.0.split_to(1)))))
+        }
+    }
+    let read = async |head: &str, data: usize| {
+        let head = format!("name=a\r\n{head}X-B: 1");
+        let mut request = Request::new(Body::new(Single(form(&[(&*head, &vec![b'y'; data])]).into())));
+        request.headers_mut().insert("content-type", "multipart/form-data; boundary=b0".parse().unwrap());
+        let start = Instant::now();
+        let mut form = Upload::from_request(&mut request, &Uploads::of_any_kind().max_text(1 << 20)).await.unwrap();
+        assert_eq!(form.next().await.unwrap().unwrap().text().await.unwrap().len(), data);
+        assert!(form.next().await.unwrap().is_none());
+        start.elapsed()
+    };
+    // 150 KB each time: as 18 lines of a head, or as data. A name takes the longest to read.
+    let lines = format!("{}: 1\r\n", "x".repeat(8000)).repeat(18);
+    read("", 1000).await;
+    let (long, short) = (read(&lines, 0).await, read("", lines.len()).await);
+    assert!(long < 2 * short + Duration::from_millis(20), "{long:?}, and {short:?} as data");
+}
+
 /// The time here is not real.
 #[tokio::test(start_paused = true)]
 async fn slow_or_without_end() {
@@ -443,17 +473,69 @@ async fn folders_and_removal(files: Files) {
 async fn folders_on_a_disk() {
     let dir = Dir::new("folders");
     folders_and_removal(dir.files()).await;
-    // What a killed process was writing goes once it is old. What is not from here stays.
-    std::fs::create_dir_all(dir.0.join("one")).unwrap();
-    for name in ["one/abc#1", "NOT-OURS.txt"] {
+    assert!(dir.names().is_empty());
+}
+
+/// What a killed process was writing goes once it is old. What was not made here stays, wherever it is, and ends
+/// nothing: neither does a file that cannot be removed, nor a folder that cannot be read.
+#[cfg(unix)]
+#[tokio::test]
+async fn files_of_others() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Dir::new("others");
+    let ours = |it: u8| format!("{it:032x}");
+    let foreign = [
+        "Thumbs.db", ".DS_Store", "README.txt", "one/README.txt", "abc", "abc#1", "é#1", "a#b.txt",
+        // As long as ours, or with their beginning, or in a folder that is not ours.
+        &"F".repeat(32), &"0".repeat(33), &"g".repeat(32), &format!("{}#1.txt", ours(1)), &format!("{}.png", ours(1)),
+        &format!("Holidays/{}", ours(1)), &format!("lost+found/{}#1", ours(1)),
+    ].map(String::from);
+    let of_us = [ours(2), format!("one/{}", ours(3)), format!("one/two/{}", ours(4))];
+    let unfinished = [format!("{}#1", ours(5)), format!("one/{}#12", ours(6))];
+    for folder in ["one/two", "Holidays", "lost+found", "closed", "fixed"] {
+        std::fs::create_dir_all(dir.0.join(folder)).unwrap();
+    }
+    let fixed = format!("fixed/{}", ours(7));
+    for name in foreign.iter().chain(&of_us).chain(&unfinished).chain([&fixed]) {
         std::fs::write(dir.0.join(name), "half").unwrap();
     }
-    let all = async |keys: &[String]| Ok(keys.to_vec());
-    dir.files().sweep(LONG, all).await.unwrap();
-    assert_eq!(dir.names().len(), 2);
+    let mode = |name: &str, mode| std::fs::set_permissions(dir.0.join(name), PermissionsExt::from_mode(mode)).unwrap();
+    // For root these two are as all others.
+    mode("closed", 0);
+    mode("fixed", 0o500);
+    let is_root = std::fs::read_dir(dir.0.join("closed")).is_ok();
+    let asked = std::sync::Mutex::new(Vec::new());
+    let known = async |keys: &[String]| {
+        asked.lock().unwrap().extend_from_slice(keys);
+        Ok(vec![of_us[1].clone()])
+    };
+    let files = dir.files();
+    assert_eq!(files.sweep(LONG, known).await.unwrap(), 0);
+    assert!(asked.lock().unwrap().is_empty(), "they are young");
     tokio::time::sleep(Duration::from_millis(50)).await;
-    dir.files().sweep(Duration::ZERO, all).await.unwrap();
-    assert_eq!(dir.names(), ["NOT-OURS.txt"]);
+    assert_eq!(files.sweep(Duration::ZERO, known).await.unwrap(), 2 + u64::from(is_root));
+    mode("closed", 0o700);
+    mode("fixed", 0o700);
+    let mut asked = asked.into_inner().unwrap();
+    asked.sort();
+    let mut all = [&of_us[..], std::slice::from_ref(&fixed)].concat();
+    all.sort();
+    assert_eq!(asked, all);
+    for name in foreign.iter().chain([&of_us[1]]) {
+        assert!(dir.0.join(name).exists(), "{name}");
+    }
+    for name in unfinished.iter().chain([&of_us[0], &of_us[2]]) {
+        assert!(!dir.0.join(name).exists(), "{name}");
+    }
+    // It is there still, for the next time.
+    assert_eq!(files.sweep(Duration::ZERO, known_of(&of_us[1])).await.unwrap(), u64::from(!is_root));
+    // A folder that is not there any more, such as one that is not mounted.
+    std::fs::remove_dir_all(&dir.0).unwrap();
+    assert_eq!(files.sweep(Duration::ZERO, known_of("")).await.unwrap(), 0);
+}
+
+fn known_of(key: &str) -> impl AsyncFn(&[String]) -> Result<Vec<String>, AppError> {
+    async move |_| Ok(vec![key.to_string()])
 }
 
 #[test]
@@ -514,6 +596,47 @@ async fn a_real_s3() {
 #[ignore = "needs scripts/s3.sh start"]
 async fn folders_in_a_real_s3() {
     folders_and_removal(s3().folder("folders")).await;
+}
+
+/// What is not from here, and what a killed process has left.
+#[tokio::test]
+#[ignore = "needs scripts/s3.sh start"]
+async fn a_bucket_of_others() {
+    use object_store::{MultipartUpload, ObjectStoreExt, path::Path};
+    let FilesConfig::S3(config) = FilesConfig::from_env().expect("scripts/s3.sh start") else { panic!("scripts/s3.sh start") };
+    let store = object_store::aws::AmazonS3Builder::new()
+        .with_bucket_name(&config.bucket)
+        .with_region(&config.region)
+        .with_access_key_id(&config.access_key)
+        .with_secret_access_key(&config.secret_key)
+        .with_endpoint(config.endpoint.clone().expect("not Amazon"))
+        .with_client_options(object_store::ClientOptions::new().with_allow_http(true))
+        .build()
+        .unwrap();
+    let folder = format!("others-{}", std::process::id());
+    let files = Files::new(FilesConfig::S3(config)).unwrap().folder(&folder);
+    let place = |name: &str| Path::from(format!("{folder}/{name}"));
+    let ours = format!("{:032x}", 7);
+    let foreign = [".DS_Store", "README.txt", "Holidays/a.png", &format!("{ours}.png")].map(place);
+    for name in foreign.iter().chain([&place(&ours)]) {
+        store.put(name, Bytes::from_static(b"x").into()).await.unwrap();
+    }
+    // As `save` does it. Nobody ends it.
+    let half = place(&format!("{:032x}", 8));
+    let mut upload = store.put_multipart(&half).await.unwrap();
+    upload.put_part(png(5 << 20).into()).await.unwrap();
+    std::mem::forget(upload);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(files.sweep(Duration::ZERO, async |keys| {
+        assert_eq!(keys, [format!("{folder}/{ours}")]);
+        Ok(Vec::new())
+    }).await.unwrap(), 1);
+    assert_eq!(files.sweep(Duration::ZERO, async |keys| panic!("{keys:?}")).await.unwrap(), 0);
+    for name in &foreign {
+        store.delete(name).await.unwrap();
+    }
+    // No half of a file can be read.
+    assert!(matches!(store.head(&half).await, Err(object_store::Error::NotFound { .. })));
 }
 
 #[tokio::test]

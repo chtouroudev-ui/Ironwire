@@ -767,7 +767,7 @@ fn check(
     }
     let length = match read.body {
         Unread::Sized(length) => request.headers().contains_key(header::CONTENT_LENGTH).then_some(length),
-        Unread::Chunks(..) | Unread::Trailers(_) => return Err(invalid("The length of the body is not clear.")),
+        Unread::Chunks(..) | Unread::Trailers(..) => return Err(invalid("The length of the body is not clear.")),
     };
     *request.version_mut() = version;
     Ok((request, length, read.expects_continue))

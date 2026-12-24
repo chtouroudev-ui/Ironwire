@@ -209,6 +209,8 @@ impl Form {
     async fn head(&mut self) -> Result<Head, AppError> {
         let mut disposition = None;
         for _ in 0..=MOST_FIELDS {
+            // A client can send single bytes: a line is read once its end can be there, and not for each of them.
+            let mut seen = 0;
             let (field, length) = loop {
                 let rest = self.rest();
                 if rest.starts_with(b"\r\n") {
@@ -216,7 +218,9 @@ impl Form {
                     let head = disposition.and_then(|it: Vec<u8>| head_of(&it));
                     return head.ok_or_else(|| invalid("A part of the form has no name."));
                 }
-                if rest.len() >= 2 {
+                let has_end = memchr::memchr(b'\n', &rest[seen..]).is_some();
+                seen = rest.len();
+                if has_end || seen > MOST_HEAD {
                     match parse_field(rest) {
                         Field::Complete(field, length) if length <= MOST_HEAD => break (field, length),
                         Field::Partial if rest.len() <= MOST_HEAD => {}

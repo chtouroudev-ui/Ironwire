@@ -580,3 +580,77 @@ pub fn resident() -> usize {
     let line = status.lines().find(|it| it.starts_with("VmRSS")).unwrap();
     line.split_whitespace().nth(1).unwrap().parse::<usize>().unwrap() >> 10
 }
+
+/// Takes forms with files, of 3 MB at most, into a folder that goes with this.
+pub struct Album(std::path::PathBuf);
+
+impl Album {
+    pub fn new(name: &str) -> Album {
+        let dir = std::env::temp_dir().join(format!("ironwire-album-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        Album(dir)
+    }
+
+    pub fn app(&self) -> impl Fn(Seen) -> App + use<> {
+        use ironwire_files::{DiskConfig, Files, FilesConfig, Upload, Uploads};
+        #[derive(Clone)]
+        struct State(Files);
+        impl FromRef<State> for Files {
+            fn from_ref(state: &State) -> Files {
+                state.0.clone()
+            }
+        }
+        impl FromRef<State> for Uploads {
+            fn from_ref(_: &State) -> Uploads {
+                Uploads::of(&["image/png"]).max_file(3_000_000)
+            }
+        }
+        let files = Files::new(FilesConfig::Disk(DiskConfig::new(&self.0, "k".repeat(32)))).unwrap();
+        let save = async |ironwire_web::State(files): ironwire_web::State<Files>, mut form: Upload| {
+            let mut all = String::new();
+            while let Some(part) = form.next().await? {
+                match part.is_file() {
+                    true => all += &format!("{} ", files.save(part).await?.key),
+                    false => all += &format!("{} ", part.text().await?),
+                }
+            }
+            Ok::<_, AppError>(all)
+        };
+        move |_| {
+            let router = Router::new().route("/photos", post(save).streamed(Duration::from_secs(60)));
+            router.with_state(State(files.clone()))
+        }
+    }
+
+    /// A form with a word, and a file of so many bytes.
+    pub fn form(length: usize) -> (Vec<u8>, Vec<u8>) {
+        let start = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\r\n--b".iter().copied();
+        let file: Vec<u8> = start.chain((0..=255).cycle()).take(length).collect();
+        let part = "--b0\r\nContent-Disposition: form-data; name=\"a\"";
+        let head = format!("{part}\r\n\r\ntea\r\n{part}; filename=\"a.png\"\r\n\r\n");
+        ([head.as_bytes(), &file, b"\r\n--b0--\r\n"].concat(), file)
+    }
+
+    /// Whether the answer names a file with these bytes, and nothing else is there.
+    pub fn has_only(&self, answer: &[u8], file: &[u8]) {
+        let answer = std::str::from_utf8(answer).unwrap();
+        let key = answer.strip_prefix("tea ").expect(answer).trim();
+        assert!(std::fs::read(self.0.join(key)).unwrap() == file);
+        assert_eq!(self.count(), 1);
+    }
+
+    pub fn count(&self) -> usize {
+        std::fs::read_dir(&self.0).unwrap().count()
+    }
+
+    pub async fn until(&self, count: usize) {
+        let wait = async { while self.count() != count { sleep(Duration::from_millis(10)).await } };
+        timeout(PATIENCE, wait).await.expect("the number of files");
+    }
+}
+
+impl Drop for Album {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}

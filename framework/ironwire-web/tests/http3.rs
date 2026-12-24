@@ -1554,3 +1554,35 @@ impl Drop for Counts {
         self.0.now.fetch_sub(1, Relaxed);
     }
 }
+
+#[tokio::test]
+async fn a_form_with_a_file() {
+    let album = Album::new("http3");
+    let config = Config { max_body: 1000, ..Config::default() };
+    let server = start_with(config, |it| it.http3 = true, album.app()).await;
+    let client = server.client().await;
+    let begin = async || {
+        let request = http::Request::post("https://localhost/photos");
+        let request = request.header("content-type", "multipart/form-data; boundary=b0").body(()).unwrap();
+        client.clone().send_request(request).await.unwrap()
+    };
+    let (form, file) = Album::form(3_000_000);
+    let mut stream = begin().await;
+    timeout(PATIENCE, stream.send_data(form.into())).await.unwrap().unwrap();
+    stream.finish().await.unwrap();
+    assert_eq!(timeout(PATIENCE, stream.recv_response()).await.unwrap().unwrap().status(), 200);
+    let mut data = stream.recv_data().await.unwrap().unwrap();
+    album.has_only(&data.copy_to_bytes(data.remaining()), &file);
+    // One that is too long, and one whose client goes away: nothing of them stays.
+    let mut stream = begin().await;
+    // The server can stop the rest before it is sent.
+    let _ = timeout(PATIENCE, stream.send_data(Album::form(3_000_001).0.into())).await.unwrap();
+    let _ = stream.finish().await;
+    assert_eq!(timeout(PATIENCE, stream.recv_response()).await.unwrap().unwrap().status(), 413);
+    album.until(1).await;
+    let mut stream = begin().await;
+    timeout(PATIENCE, stream.send_data(Album::form(2_000_000).0[..1_500_000].to_vec().into())).await.unwrap().unwrap();
+    album.until(2).await;
+    stream.stop_stream(Code::H3_REQUEST_CANCELLED);
+    album.until(1).await;
+}

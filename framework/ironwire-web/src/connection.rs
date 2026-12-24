@@ -58,9 +58,32 @@ pub(crate) enum Unread {
     Sized(usize),
     /// Chunks, after those whose data is here, and how many bytes of their
     /// size lines were not needed.
-    Chunks(BytesMut, usize),
+    Chunks(BytesMut, usize, Seen),
     /// Trailers, after all the data.
-    Trailers(BytesMut),
+    Trailers(BytesMut, Seen),
+}
+
+/// How much of the input was read without a whole line, chunk or end of the trailers in it. A client can send single bytes: to
+/// read all again for each of them would take time for the square of the length.
+#[derive(Default)]
+pub(crate) struct Seen {
+    length: usize,
+    /// How long the input has to be before there is something new.
+    needs: usize,
+}
+
+impl Seen {
+    /// Whether to read the input again. What is not valid is found a little later if there is no line break in it. What
+    /// is too long is found at once.
+    fn is_new(&mut self, input: &[u8]) -> bool {
+        let new = input.get(self.length..).unwrap_or(input);
+        let is_too_long = input.len() > MOST_EXTRA.min(MOST_TRAILERS);
+        let is_new = input.len() >= self.needs && (new.contains(&b'\n') || new.len() > self.length / 8 || is_too_long);
+        if is_new {
+            self.length = input.len();
+        }
+        is_new
+    }
 }
 
 /// A complete request.
@@ -78,6 +101,8 @@ struct Rest {
     part: Upcoming,
     /// How many bytes of size lines were not needed.
     extra: usize,
+    /// Of the trailers.
+    seen: Seen,
     expects_continue: bool,
 }
 
@@ -413,9 +438,9 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
             self.due = None;
             let part = match pending.body {
                 Unread::Sized(length) => Upcoming::Sized(length),
-                Unread::Chunks(..) | Unread::Trailers(_) => Upcoming::Size,
+                Unread::Chunks(..) | Unread::Trailers(..) => Upcoming::Size,
             };
-            let rest = Rest { part, extra: 0, expects_continue: pending.expects_continue };
+            let rest = Rest { part, extra: 0, seen: Seen::default(), expects_continue: pending.expects_continue };
             let request = pending.request.map(|()| Body::default());
             return Ok(Some(Ready { request, version: pending.version, close: pending.close, rest: Some((rest, longest)) }));
         }
@@ -442,7 +467,7 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
             None => {
                 let done = match &pending.body {
                     Unread::Sized(_) => 0,
-                    Unread::Chunks(data, _) | Unread::Trailers(data) => data.len(),
+                    Unread::Chunks(data, ..) | Unread::Trailers(data, _) => data.len(),
                 };
                 if !self.held.set((done + self.input.len()).saturating_sub(FREE)) {
                     return Err(busy());
@@ -747,7 +772,7 @@ pub(crate) fn read_head(
         Framing::NoBody => Unread::Sized(0),
         Framing::Sized(length) if length > max_body => return Err(Refusal::TooLarge),
         Framing::Sized(length) => Unread::Sized(length),
-        Framing::Chunked if head.version == Version::Http11 => Unread::Chunks(BytesMut::new(), 0),
+        Framing::Chunked if head.version == Version::Http11 => Unread::Chunks(BytesMut::new(), 0, Seen::default()),
         Framing::Chunked | Framing::Invalid => return Err(invalid("The length of the body is not clear.")),
     };
     let expects = headers.get(header::EXPECT).is_some_and(|it| it.as_bytes().eq_ignore_ascii_case(b"100-continue"));
@@ -803,9 +828,10 @@ impl Rest {
                     self.part = Upcoming::Size;
                 }
                 Upcoming::Line => return Err(()),
-                Upcoming::Trailers => match read_body(input, &mut Unread::Trailers(BytesMut::new()), 0) {
-                    Ok(Some(_)) => self.part = Upcoming::Nothing,
-                    Ok(None) => return Ok(None),
+                Upcoming::Trailers if !self.seen.is_new(input) => return Ok(None),
+                Upcoming::Trailers => match read_trailers(input) {
+                    Ok(true) => self.part = Upcoming::Nothing,
+                    Ok(false) => return Ok(None),
                     Err(_) => return Err(()),
                 },
             }
@@ -817,20 +843,26 @@ impl Rest {
 fn read_body(input: &mut BytesMut, body: &mut Unread, limit: usize) -> Result<Option<Bytes>, Refusal> {
     let invalid = || Refusal::Invalid(AppError::bad_request("The chunks of the body are not valid."));
     loop {
+        if let Unread::Chunks(_, _, seen) | Unread::Trailers(_, seen) = body
+            && !seen.is_new(input)
+        {
+            return Ok(None);
+        }
         match body {
             Unread::Sized(length) => {
                 return Ok((input.len() >= *length).then(|| input.split_to(*length).freeze()));
             }
-            Unread::Chunks(data, extra) => match chunk_size(input) {
+            Unread::Chunks(data, extra, seen) => match chunk_size(input) {
                 ChunkSize::Complete { size, line } if *extra + unneeded(size, line) > MOST_EXTRA => return Err(invalid()),
                 ChunkSize::Complete { size: 0, line } => {
                     input.advance(line);
-                    *body = Unread::Trailers(std::mem::take(data));
+                    *body = Unread::Trailers(std::mem::take(data), Seen::default());
                 }
                 ChunkSize::Complete { size, .. } if size > limit - data.len() => return Err(Refusal::TooLarge),
                 ChunkSize::Complete { size, line } => {
                     let end = line + size;
                     if input.len() < end + 2 {
+                        *seen = Seen { length: 0, needs: end + 2 };
                         return Ok(None);
                     }
                     if &input[end..end + 2] != b"\r\n" {
@@ -839,30 +871,36 @@ fn read_body(input: &mut BytesMut, body: &mut Unread, limit: usize) -> Result<Op
                     *extra += unneeded(size, line);
                     data.extend_from_slice(&input[line..end]);
                     input.advance(end + 2);
+                    *seen = Seen::default();
                 }
                 ChunkSize::Partial if input.len() <= MOST_EXTRA => return Ok(None),
                 ChunkSize::Partial | ChunkSize::Invalid => return Err(invalid()),
             },
             // They are checked and left out, which RFC 9110, section 6.5.1
             // allows.
-            Unread::Trailers(data) => {
-                let (mut at, mut count) = (0, 0);
-                while !input[at..].starts_with(b"\r\n") {
-                    match parse_field(&input[at..]) {
-                        Field::Complete(_, end) if count < MOST_FIELDS && at + end <= MOST_TRAILERS => {
-                            at += end;
-                            count += 1;
-                        }
-                        Field::Partial if input.len() <= MOST_TRAILERS => return Ok(None),
-                        _ if b"\r\n".starts_with(&input[at..]) => return Ok(None),
-                        _ => return Err(invalid()),
-                    }
-                }
-                input.advance(at + 2);
-                return Ok(Some(std::mem::take(data).freeze()));
+            Unread::Trailers(data, _) => {
+                return Ok(read_trailers(input)?.then(|| std::mem::take(data).freeze()));
             }
         }
     }
+}
+
+/// Takes the trailers from the input, once all are there.
+fn read_trailers(input: &mut BytesMut) -> Result<bool, Refusal> {
+    let (mut at, mut count) = (0, 0);
+    while !input[at..].starts_with(b"\r\n") {
+        match parse_field(&input[at..]) {
+            Field::Complete(_, end) if count < MOST_FIELDS && at + end <= MOST_TRAILERS => {
+                at += end;
+                count += 1;
+            }
+            Field::Partial if input.len() <= MOST_TRAILERS => return Ok(false),
+            _ if b"\r\n".starts_with(&input[at..]) => return Ok(false),
+            _ => return Err(Refusal::Invalid(AppError::bad_request("The chunks of the body are not valid."))),
+        }
+    }
+    input.advance(at + 2);
+    Ok(true)
 }
 
 /// How many of the `line` bytes of a size line are not the digits that `size`
@@ -989,4 +1027,72 @@ async fn write_all<I: AsyncWrite + Unpin>(io: &mut I, bytes: &[u8], wait: Durati
 /// Says that nothing more comes. An encrypted stream writes that, so it can take time too.
 async fn finish<I: AsyncWrite + Unpin>(io: &mut I, wait: Duration) -> io::Result<()> {
     timeout(wait, io.shutdown()).await.map_err(|_| io::ErrorKind::TimedOut)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How long it takes to read a body that comes in single bytes.
+    fn single_bytes(bytes: &[u8], mut take: impl FnMut(&mut BytesMut) -> bool) -> Duration {
+        let mut input = BytesMut::new();
+        let start = std::time::Instant::now();
+        for (at, byte) in bytes.iter().enumerate() {
+            input.extend_from_slice(&[*byte]);
+            assert_eq!(take(&mut input), at + 1 == bytes.len(), "{at} of {}", bytes.len());
+        }
+        start.elapsed()
+    }
+
+    /// A line that is long, in front of data or without its end, is not read again for each byte after it.
+    #[test]
+    fn long_lines_in_single_bytes() {
+        let whole = |bytes: &[u8]| {
+            let mut body = Unread::Chunks(BytesMut::new(), 0, Seen::default());
+            single_bytes(bytes, |input| {
+                let read = read_body(input, &mut body, 1 << 20).unwrap_or_else(|_| panic!("it is valid"));
+                read.is_some_and(|it| it.len() == 100_000)
+            })
+        };
+        let parts = |bytes: &[u8]| {
+            let mut rest = Rest { part: Upcoming::Size, extra: 0, seen: Seen::default(), expects_continue: false };
+            let mut length = 0;
+            single_bytes(bytes, |input| {
+                while let Some(data) = rest.take(input).unwrap() {
+                    length += data.len();
+                }
+                length == 100_000 && matches!(rest.part, Upcoming::Nothing)
+            })
+        };
+        let of = |extra: usize, trailer: &str| {
+            let line = format!("186a0;a={}\r\n", "x".repeat(extra));
+            let end = format!("\r\n0\r\nX-A: {trailer}\r\n\r\n");
+            [line.as_bytes(), &[b'y'; 100_000], end.as_bytes()].concat()
+        };
+        // Trailers of 16 KB in all, as many as there can be.
+        let trailers = "1\r\n".to_string() + &"x".repeat(8000) + ": 1\r\n" + &"y".repeat(8000) + ": 1";
+        let (short, long) = (of(1, "x"), of(4000, &trailers));
+        // The first of each is only to have all in the caches.
+        for (what, read) in [("whole", &whole as &dyn Fn(&[u8]) -> Duration), ("in parts", &parts)] {
+            read(&short);
+            let (short, long) = (read(&short), read(&long));
+            assert!(long < 2 * short + Duration::from_millis(20), "{what}: {long:?}, and {short:?} without them");
+        }
+    }
+
+    #[test]
+    fn what_is_new() {
+        // As much as there can be, in single bytes, with 100 lines.
+        let line = [&[b'x'; 162][..], b"\n"].concat();
+        let head = line.repeat(100);
+        let mut seen = Seen::default();
+        let looks = (1..=head.len()).filter(|it| seen.is_new(&head[..*it])).count();
+        assert!((100..250).contains(&looks), "{looks}");
+        // So is each byte over the limit, which is the last that is taken.
+        let mut seen = Seen { length: MOST_EXTRA, needs: 0 };
+        assert!(!seen.is_new(&[b'x'; MOST_EXTRA]) && seen.is_new(&[b'x'; MOST_EXTRA + 1]));
+        // Each end of a line is one, so what is complete is found at once.
+        let mut seen = Seen::default();
+        assert!((1..=head.len()).all(|it| seen.is_new(&head[..it]) || head[it - 1] != b'\n'));
+    }
 }

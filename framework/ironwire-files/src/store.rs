@@ -3,7 +3,8 @@
 use crate::config::{DiskConfig, FilesConfig, S3Config};
 use crate::link;
 use crate::upload::Part;
-use futures_util::{Stream, StreamExt};
+use futures_util::stream::BoxStream;
+use futures_util::{Stream, StreamExt, TryStreamExt};
 use http_body::Frame;
 use ironwire_web::measure::{self, FILES_BYTES};
 use ironwire_web::{AppError, Body, BoxError, Bytes, HeaderValue, Method, Response, StatusCode, header};
@@ -12,9 +13,10 @@ use object_store::buffered::BufWriter;
 use object_store::local::LocalFileSystem;
 use object_store::path::Path;
 use object_store::signer::{SignedUrlOptions, Signer};
-use object_store::{Attribute, Attributes, ClientOptions, ObjectStore, ObjectStoreExt, RetryConfig};
+use object_store::{Attribute, Attributes, ClientOptions, ObjectMeta, ObjectStore, ObjectStoreExt, RetryConfig};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::io;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -22,6 +24,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::{Duration, SystemTime};
 use tokio::io::AsyncWriteExt;
+use tokio::sync::mpsc;
 
 /// How much of a file is sent to S3 at once, the least that it takes, and written to a disk at once.
 const S3_PART: usize = 5 << 20;
@@ -83,8 +86,7 @@ impl Files {
     ///
     /// If the name has something else than lower-case letters, digits, `-` and `_`, or is empty.
     pub fn folder(&self, name: &str) -> Files {
-        let is_name = |it: u8| it.is_ascii_lowercase() || it.is_ascii_digit() || it == b'-' || it == b'_';
-        assert!(!name.is_empty() && name.bytes().all(is_name), "{name:?} is not the name of a folder");
+        assert!(is_folder(name), "{name:?} is not the name of a folder");
         Files { folder: format!("{}{name}/", self.folder), ..self.clone() }
     }
 
@@ -191,6 +193,10 @@ impl Files {
     /// as of the database, ends this before any of these is removed. Files that are younger than `older_than` are
     /// left alone, since a handler may be about to write their row: an hour is good.
     ///
+    /// Only what [`save`](Files::save) has made is looked at: a file with any other name, such as `.DS_Store`, is
+    /// not removed, and `known` does not get it. A file that cannot be removed is left for the next time, with a
+    /// line in the log.
+    ///
     /// On a disk this also removes what is left of files that a killed process was writing. In a bucket, a rule for
     /// incomplete multipart uploads does that.
     pub async fn sweep(
@@ -198,27 +204,40 @@ impl Files {
         older_than: Duration,
         known: impl AsyncFn(&[String]) -> Result<Vec<String>, AppError>,
     ) -> Result<u64, AppError> {
-        let folder = (!self.folder.is_empty()).then(|| Path::from(&*self.folder));
         let before = SystemTime::now().checked_sub(older_than).ok_or_else(|| AppError::internal("before 1970"))?;
-        let mut all = self.store.list(folder.as_ref()).chunks(SWEEP);
-        let mut removed = 0;
-        while let Some(files) = all.next().await {
-            let files: Vec<_> = files.into_iter().collect::<Result<_, _>>().map_err(away)?;
-            let old = files.into_iter().filter(|it| SystemTime::from(it.last_modified) < before);
-            let old: Vec<String> = old.map(|it| it.location.into()).collect();
-            if old.is_empty() {
-                continue;
-            }
-            let known = known(&old).await?;
-            for key in old.iter().filter(|it| !known.contains(it)) {
-                self.remove(key).await?;
-                removed += 1;
+        let mut all = match &*self.place {
+            Place::Disk(config) => on_disk(config.dir.clone(), self.folder.clone(), before),
+            Place::S3(_) => {
+                let folder = (!self.folder.is_empty()).then(|| Path::from(&*self.folder));
+                let old = move |it: ObjectMeta| {
+                    (SystemTime::from(it.last_modified) < before).then(|| String::from(it.location))
+                };
+                let all = self.store.list(folder.as_ref()).map_err(away);
+                all.try_filter_map(move |it| std::future::ready(Ok(old(it)))).boxed()
             }
         }
-        if let Place::Disk(config) = &*self.place {
-            let dir = config.dir.join(&self.folder);
-            let work = tokio::task::spawn_blocking(move || remove_unfinished(dir, before));
-            work.await.map_err(AppError::internal)?.map_err(AppError::internal)?;
+        .try_filter(|key| std::future::ready(is_ours(key)))
+        .chunks(SWEEP);
+        let (mut removed, mut failed) = (0, 0);
+        while let Some(old) = all.next().await {
+            let old: Vec<String> = old.into_iter().collect::<Result<_, _>>()?;
+            let known: HashSet<String> = known(&old).await?.into_iter().collect();
+            for key in old.iter().filter(|it| !known.contains(*it)) {
+                match self.remove(key).await {
+                    Ok(()) => removed += 1,
+                    Err(error) => {
+                        // If the store itself is away, so are the others.
+                        self.check().await.map_err(away)?;
+                        if failed == 0 {
+                            tracing::warn!(key, ?error, "a file that nobody knows cannot be removed");
+                        }
+                        failed += 1;
+                    }
+                }
+            }
+        }
+        if failed > 0 {
+            tracing::warn!(failed, removed, "files that nobody knows are left");
         }
         Ok(removed)
     }
@@ -250,25 +269,69 @@ fn s3(config: S3Config) -> object_store::Result<AmazonS3> {
     store.build()
 }
 
-/// What the store writes to until a file is whole has a `#` in its name.
-fn remove_unfinished(dir: PathBuf, before: SystemTime) -> io::Result<()> {
-    let entries = match std::fs::read_dir(dir) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        it => it?,
-    };
-    for entry in entries {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        if kind.is_dir() {
-            remove_unfinished(entry.path(), before)?;
-        } else if kind.is_file() && entry.file_name().as_encoded_bytes().contains(&b'#') {
-            // It can have ended in the meantime.
-            if entry.metadata().and_then(|it| it.modified()).is_ok_and(|it| it < before) {
-                let _ = std::fs::remove_file(entry.path());
+/// Whether [`Files::save`] could have made this: folders, and a name of 128 bits.
+fn is_ours(key: &str) -> bool {
+    let (folders, name) = key.rsplit_once('/').map_or((None, key), |(folders, name)| (Some(folders), name));
+    folders.is_none_or(|it| it.split('/').all(is_folder))
+        && name.len() == 32
+        && name.bytes().all(|it| matches!(it, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn is_folder(name: &str) -> bool {
+    let is_name = |it: u8| it.is_ascii_lowercase() || it.is_ascii_digit() || it == b'-' || it == b'_';
+    !name.is_empty() && name.bytes().all(is_name)
+}
+
+/// The files in this folder that are old. Those that were not finished, it removes.
+fn on_disk(dir: PathBuf, folder: String, before: SystemTime) -> BoxStream<'static, Result<String, AppError>> {
+    let (send, receive) = mpsc::channel(SWEEP);
+    let walk = tokio::task::spawn_blocking(move || {
+        // Only the first has to be readable: the store may not be mounted.
+        let mut folders = vec![(std::fs::read_dir(dir.join(&folder)), folder)];
+        let mut is_first = true;
+        while let Some((entries, folder)) = folders.pop() {
+            let entries = match entries {
+                Ok(it) => it,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) if is_first => return Err(error),
+                Err(error) => {
+                    tracing::warn!(folder, %error, "a folder with files cannot be read");
+                    continue;
+                }
+            };
+            is_first = false;
+            // What fails here is gone in the meantime, or not from here.
+            for entry in entries.flatten() {
+                let (Ok(name), Ok(kind)) = (entry.file_name().into_string(), entry.file_type()) else { continue };
+                if kind.is_dir() && is_folder(&name) {
+                    folders.push((std::fs::read_dir(entry.path()), format!("{folder}{name}/")));
+                } else if kind.is_file() && entry.metadata().and_then(|it| it.modified()).is_ok_and(|it| it < before) {
+                    match name.split_once('#') {
+                        // The store writes to such a name until the file is whole. It can have ended in the meantime.
+                        Some((name, count)) if is_ours(name) && count.bytes().all(|it| it.is_ascii_digit()) => {
+                            let _ = std::fs::remove_file(entry.path());
+                        }
+                        Some(_) => {}
+                        None if send.blocking_send(Ok(format!("{folder}{name}"))).is_err() => return Ok(()),
+                        None => {}
+                    }
+                }
             }
         }
-    }
-    Ok(())
+        Ok(())
+    });
+    let end = async move {
+        match walk.await {
+            Ok(Ok(())) => None,
+            Ok(Err(error)) => Some(Err(AppError::internal(error))),
+            Err(error) => Some(Err(AppError::internal(error))),
+        }
+    };
+    let files = futures_util::stream::poll_fn({
+        let mut receive = receive;
+        move |cx| receive.poll_recv(cx)
+    });
+    files.chain(futures_util::stream::once(end).filter_map(std::future::ready)).boxed()
 }
 
 fn away(error: impl Into<BoxError>) -> AppError {

@@ -211,8 +211,12 @@ impl Part<'_> {
 /// What people can see of a name that somebody has sent.
 fn shown(name: &str) -> String {
     let name = name.rsplit(['/', '\\']).next().unwrap_or_default();
-    let turns = |it: char| matches!(it, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
-    let name: String = name.chars().filter(|it| !it.is_control() && !turns(*it)).take(200).collect();
+    // Two line breaks that are no control characters, and what can turn the text after it (Bidi_Control of Unicode).
+    let breaks = |it: char| matches!(it, '\u{2028}' | '\u{2029}');
+    let turns = |it: char| {
+        matches!(it, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    let name: String = name.chars().filter(|it| !it.is_control() && !breaks(*it) && !turns(*it)).take(200).collect();
     match name.trim() {
         "" | "." | ".." => "file".into(),
         name => name.into(),
@@ -232,6 +236,7 @@ mod tests {
             ("..", "file"),
             ("a/", "file"),
             ("gnp.\u{202e}exe\r\n\0", "gnp.exe"),
+            ("a\u{2028}b\u{2029}c\u{61c}d\u{85}e\u{200e}\u{200f}\u{2066}\u{2069}.png", "abcde.png"),
         ] {
             assert_eq!(shown(sent), expected);
         }

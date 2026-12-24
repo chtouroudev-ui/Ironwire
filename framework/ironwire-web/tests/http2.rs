@@ -1425,3 +1425,29 @@ async fn worst_cases() {
         println!("    a neighbour got {good} of 30 in {:?}", begin.elapsed());
     }
 }
+
+#[tokio::test]
+async fn a_form_with_a_file() {
+    let album = Album::new("http2");
+    let config = Config { max_body: 1000, ..Config::default() };
+    let server = start_with(config, |_| (), album.app()).await;
+    let send = async |body: Vec<u8>, is_all: bool| {
+        let request = http::Request::post("https://localhost/photos").version(Version::HTTP_2);
+        let request = request.header("content-type", "multipart/form-data; boundary=b0").body(()).unwrap();
+        let (response, mut stream) = server.client().await.send_request(request, false).unwrap();
+        stream.send_data(body.into(), is_all).unwrap();
+        (response, stream)
+    };
+    let (form, file) = Album::form(3_000_000);
+    let (answer, mut body) = timeout(PATIENCE, send(form, true).await.0).await.unwrap().unwrap().into_parts();
+    assert_eq!(answer.status, 200);
+    album.has_only(&body.data().await.unwrap().unwrap(), &file);
+    // One that is too long, and one whose client goes away: nothing of them stays.
+    let long = timeout(PATIENCE, send(Album::form(3_000_001).0, true).await.0).await.unwrap().unwrap();
+    assert_eq!(long.status(), 413);
+    album.until(1).await;
+    let (_answer, mut stream) = send(Album::form(2_000_000).0[..1_500_000].to_vec(), false).await;
+    album.until(2).await;
+    stream.send_reset(h2::Reason::CANCEL);
+    album.until(1).await;
+}

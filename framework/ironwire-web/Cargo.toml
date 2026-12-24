@@ -74,6 +74,8 @@ required-features = ["http3"]
 [dev-dependencies]
 h3-quinn = "=0.0.12"
 httparse = "1"
+# For the forms over HTTP/2 and 3: only tests, as `ironwire-test`.
+ironwire-files = { path = "../ironwire-files" }
 ironwire-test = { path = "../ironwire-test" }
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 serde = { version = "1", features = ["derive"] }
