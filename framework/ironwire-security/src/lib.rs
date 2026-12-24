@@ -43,6 +43,21 @@ mod session;
 pub mod turns;
 mod user;
 
+/// What `framework/fuzz` needs, and nobody else gets.
+#[cfg(fuzzing)]
+#[doc(hidden)]
+pub mod fuzzing {
+    pub use crate::session::cookie_of;
+
+    pub fn seal(key: &crate::SessionKey, purpose: &[u8], value: &[u8]) -> String {
+        crate::seal::Seals::new(std::slice::from_ref(key)).seal(purpose, value).expect("it seals")
+    }
+
+    pub fn open(key: &crate::SessionKey, purpose: &[u8], text: &str) -> Option<Vec<u8>> {
+        crate::seal::Seals::new(std::slice::from_ref(key)).open(purpose, text)
+    }
+}
+
 pub use cors::Cors;
 pub use credentials::{AccessToken, ClientCredentials, CredentialsConfig};
 pub use introspection::{IntrospectionConfig, Introspector};

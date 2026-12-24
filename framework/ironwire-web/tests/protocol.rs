@@ -115,6 +115,9 @@ async fn requests_that_are_refused() {
         (format!("GET /hello HTTP/1.1\r\n{host}Name: a\0b\r\n\r\n"), 400),
         ("GET  /hello HTTP/1.1\r\n\r\n".to_string(), 400),
         ("GET /hello HTTP/2.0\r\n\r\n".to_string(), 505),
+        // It is known before the end of the line.
+        ("GET /hello HTTP/2".to_string(), 505),
+        ("GET /hello HTT GET / HTTP/2.0\r\n\r\n".to_string(), 400),
         ("GET /hello HTTP/1.2\r\n\r\n".to_string(), 400),
         ("GET /hello HTTP/x.0\r\n\r\n".to_string(), 400),
         (format!("\r\n\r\nGET /hello HTTP/1.1\r\n{host}\r\n"), 400),

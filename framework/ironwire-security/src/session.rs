@@ -384,7 +384,7 @@ fn failed(error: BoxError) -> AppError {
     AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause(error)
 }
 
-fn cookie_of(headers: &HeaderMap, name: &str) -> Option<String> {
+pub fn cookie_of(headers: &HeaderMap, name: &str) -> Option<String> {
     let lines = headers.get_all(header::COOKIE).iter().filter_map(|it| it.to_str().ok());
     let mut cookies = lines.flat_map(|it| Cookie::split_parse(it.to_string())).filter_map(Result::ok);
     cookies.find(|it| it.name() == name && !it.value().is_empty()).map(|it| it.value().to_string())
