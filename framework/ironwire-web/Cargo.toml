@@ -71,3 +71,5 @@ rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["rt-multi-thread", "test-util"] }
 tower-http = { version = "0.7", features = ["cors", "compression-gzip", "decompression-gzip"] }
+# What the compiler says: tests/messages.rs.
+trybuild = "1"

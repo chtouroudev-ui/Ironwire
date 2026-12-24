@@ -82,6 +82,8 @@ pub fn ironwire_client::ClientError::failure(&self) -> &ironwire_client::Failure
 pub fn ironwire_client::ClientError::status(&self) -> core::option::Option<http::status::StatusCode>
 impl core::convert::From<ironwire_client::ClientError> for ironwire_web::error::AppError
 pub fn ironwire_web::error::AppError::from(ironwire_client::ClientError) -> ironwire_web::error::AppError
+impl core::convert::From<ironwire_client::ClientError> for ironwire_web::error::BoxError
+pub fn ironwire_web::error::BoxError::from(ironwire_client::ClientError) -> ironwire_web::error::BoxError
 impl core::fmt::Display for ironwire_client::ClientError
 pub fn ironwire_client::ClientError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl ironwire_web::response::IntoResponse for ironwire_client::ClientError

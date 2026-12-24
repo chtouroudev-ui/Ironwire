@@ -8,6 +8,13 @@ use http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 ///
 /// The server adds `Date` and `Content-Length`, and frames the body itself: it
 /// ignores the fields `Connection` and `Transfer-Encoding` of a response.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a response",
+    label = "a handler cannot return this",
+    note = "to answer with JSON, return `Json<T>` of a type with `#[derive(serde::Serialize)]`",
+    note = "for errors, return `Result<T, AppError>`: `?` turns each `std::error::Error` into an `AppError`",
+    note = "for a status, return `(StatusCode, T)`"
+)]
 pub trait IntoResponse {
     fn into_response(self) -> Response;
 }

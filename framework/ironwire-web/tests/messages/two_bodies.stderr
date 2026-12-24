@@ -1,0 +1,33 @@
+error[E0080]: evaluation panicked: a handler has two arguments that take the body, such as `Json`, `Form`, `String`, `Bytes` and `Request`, and a request has one body
+ --> $RUST/core/src/panic.rs
+  |
+  = note: evaluation of `<fn(ironwire_web::Json<std::string::String>, std::result::Result<std::string::String, ironwire_web::AppError>) -> impl std::future::Future<Output = ()> {add} as ironwire_web::Handler<(ironwire_web::Json<std::string::String>, std::result::Result<std::string::String, ironwire_web::AppError>), ()>>::call::{closure#0}::{constant#0}` failed here
+  |
+ ::: src/handler.rs
+  |
+  | handler!(A1 A2);
+  | --------------- in this macro invocation
+  |
+  = note: this error originates in the macro `$crate::panic::panic_2021` which comes from the expansion of the macro `handler` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+note: erroneous constant encountered
+ --> src/handler.rs
+  |
+  | /                 const {
+  | |                     assert!(
+  | |                         0 $(+ $argument::TAKES_BODY as usize)* <= 1,
+  | |                         "a handler has two arguments that take the body, such as `Json`, `Form`, `String`, `Bytes` \
+... |
+  | |                 };
+  | |_________________^
+...
+  |   handler!(A1 A2);
+  |   --------------- in this macro invocation
+  |
+  = note: this note originates in the macro `handler` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+note: the above error was encountered while instantiating `fn <fn(Json<String>, Result<String, AppError>) -> impl Future<Output = ()> {add} as Handler<(Json<String>, Result<String, AppError>), ()>>::call::{closure#0}`
+ --> src/handler.rs
+  |
+  |             let response = self.handler.call(request, &self.state).await;
+  |                                                                    ^^^^^

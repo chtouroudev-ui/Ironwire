@@ -17,7 +17,13 @@ pub(crate) trait Endpoint: Send + Sync {
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a handler",
     label = "not a handler",
-    note = "a handler is an `async fn` whose arguments are all `FromRequest` and whose result is `IntoResponse`"
+    note = "a handler is an `async fn` with at most eight arguments that are all `FromRequest`, and a result that is \
+            `IntoResponse`, such as `Result<Json<Item>, AppError>` where `Item` is `serde::Serialize`",
+    note = "with the state `Shop`, to ask the compiler which argument it is, write for each of them \
+            `let _ = <State<Shop> as FromRequest<Shop>>::from_request;`, and for the result \
+            `let _ = <Json<Item> as IntoResponse>::into_response;`",
+    note = "if all of them are good, something that is not `Send` is kept over an `.await`, such as the guard of a \
+            `std::sync::Mutex` or an `Rc`"
 )]
 pub trait Handler<A, S>: Send + Sync + 'static {
     fn call(&self, request: Request, state: &S) -> impl Future<Output = Response> + Send;
@@ -35,6 +41,13 @@ macro_rules! handler {
         {
             #[allow(non_snake_case, unused_mut, unused_variables)]
             async fn call(&self, mut request: Request, state: &S) -> Response {
+                const {
+                    assert!(
+                        0 $(+ $argument::TAKES_BODY as usize)* <= 1,
+                        "a handler has two arguments that take the body, such as `Json`, `Form`, `String`, `Bytes` \
+                         and `Request`, and a request has one body"
+                    )
+                };
                 $(
                     let $argument = match $argument::from_request(&mut request, state).await {
                         Ok(it) => it,

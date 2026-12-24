@@ -601,30 +601,56 @@ is around it.
    tests do not.
    - Gate: a written report of what ran, for how long, and what broke.
 
-Five modules for services that work together, planned on 2026-12-24, in this
-order. All of it will be tested and not proven:
+**What comes next**, planned on 2026-12-24, in this order, one pull request or two for each. All of it
+will be tested and not proven. From number 3 on, a module comes with its recipe and its line in
+[`llms.txt`](llms.txt), as [CONTRIBUTING.md](CONTRIBUTING.md) says.
 
-1. **Limits for each client, and protection against doubles.** A rate limit by
+1. **A kit for language models** that write applications with Ironwire (done): [`llms.txt`](llms.txt), an
+   `AGENTS.md` in each new application, [a small tested application for each
+   task](framework/examples/recipes/README.md), and compiler errors that say what to do.
+   - Gate: a model with only the published documents writes a small service, with sign-in, database, events
+     and tests, without help. [What was tried, and what that does not show](docs/llm-trial.md).
+2. **To see what an application does, and memory that grows.** Metrics of SQL, calls, events, jobs, caches,
+   connections and refusals, with labels that are bounded; traces of SQL without its values; the log over
+   OTLP too; memory, descriptors, threads and tasks of the process. A watcher that says, in one clear
+   warning, that something may be growing without end, and what; profiles of the heap, if asked for. Then a
+   kit with Grafana that starts with one command, with dashboards and alerts.
+   - Gate: programs that leak on purpose (a map, tasks, sockets, a channel that nobody reads) are each found
+     and named, and healthy ones raise no warning. CI checks that the dashboards name metrics that exist.
+3. **Limits for each client, and protection against doubles.** A rate limit by
    user, key or address, in memory or in Redis (429 with `Retry-After`); and
    `Idempotency-Key`, whose answer is kept in PostgreSQL in the transaction of
    the handler.
    - Gate: a request that is sent again counts once, with the process killed
      at every moment.
-2. **gRPC**, server and client, on the HTTP/2 of `ironwire-web`, with its limits
+4. **gRPC**, server and client, on the HTTP/2 of `ironwire-web`, with its limits
    and its sign-in.
    - Gate: the four kinds of calls, deadlines and cancelling, with a client and
      a server that are not ours.
-3. **Sagas.** Work of several steps in several services, with an undo for each,
+5. **Sagas.** Work of several steps in several services, with an undo for each,
    on the outbox and inbox of `ironwire-messaging`.
    - Gate: after a kill at any moment, each step and each undo counts once; an
      undo that goes on failing is put aside for a person, loudly.
-4. **Files.** Forms with files, read as a stream with limits, and storage on disk
+6. **Files.** Forms with files, read as a stream with limits, and storage on disk
    or in S3, with signed links that expire.
    - Gate: tested against a real server that speaks S3.
-5. **MCP**, so that an AI assistant can use chosen routes as tools, with the
+7. **MCP**, so that an AI assistant can use chosen routes as tools, with the
    rights of the user who signed in, limits, and a log of each call.
    - Gate: tested with a client that is not ours. The framework cannot take away
      the risk of prompt injection, and the documents say so.
+8. **A list of all applications**, with their health, versions and links to Grafana: a program of its own,
+   which only reads what `ironwire-manage` shows, and only from addresses on its list.
+   - Gate: it cannot be made to ask another address, and what an application says stays text.
+9. **Server-sent events**, over HTTP/1.1, 2 and 3: a client that comes back goes on where it was, one that
+   reads too slowly is dropped, and several instances share them.
+   - Gate: a browser that loses its connection misses nothing that is still kept.
+10. **An audit log.** Who changed what and when, in the transaction of the change, in a table to which the
+    application can only add, with a chain of hashes.
+    - Gate: a line that was changed or taken away by the application's own user is refused, or found.
+11. **Several customers in one application.** The customer comes from who is signed in, never from a header
+    that anyone can send. Row-level security in PostgreSQL, and the customer in the keys of all else: cache,
+    Redis, jobs, events, files, search, limits.
+    - Gate: tests that try to read the data of another customer, through each module.
 
 Also planned on 2026-12-23, and listed here so that each has one owner:
 a proven loop that accepts and serves many connections, from `oneconn` (done: [`manyconn/`](manyconn/README.md), proven never to panic, to make no system call outside a fixed list, and to read, write and close only descriptors that its `accept4` gave; next, that a slot keeps the connection it was given, and writes that do not block the loop);

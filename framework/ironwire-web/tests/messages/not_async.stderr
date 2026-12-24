@@ -1,0 +1,24 @@
+error[E0277]: `fn() -> &'static str {hello}` is not a handler
+ --> tests/messages/not_async.rs:9:34
+  |
+9 |     Router::new().route("/", get(hello)).with_state(());
+  |                              --- ^^^^^ not a handler
+  |                              |
+  |                              required by a bound introduced by this call
+  |
+  = help: the trait `Handler<_, _>` is not implemented for fn item `fn() -> &'static str {hello}`
+  = note: a handler is an `async fn` with at most eight arguments that are all `FromRequest`, and a result that is `IntoResponse`, such as `Result<Json<Item>, AppError>` where `Item` is `serde::Serialize`
+  = note: with the state `Shop`, to ask the compiler which argument it is, write for each of them `let _ = <State<Shop> as FromRequest<Shop>>::from_request;`, and for the result `let _ = <Json<Item> as IntoResponse>::into_response;`
+  = note: if all of them are good, something that is not `Send` is kept over an `.await`, such as the guard of a `std::sync::Mutex` or an `Rc`
+note: required by a bound in `ironwire_web::get`
+ --> src/router.rs
+  |
+  |             pub fn $name<A: 'static, S: Clone + Send + Sync + 'static>(handler: impl Handler<A, S>) -> Methods<S> {
+  |                                                                                      ^^^^^^^^^^^^^ required by this bound in `get`
+...
+  | methods! { get GET post POST put PUT patch PATCH delete DELETE }
+  | ----------------------------------------------------------------
+  | |          |
+  | |          required by a bound in this function
+  | in this macro invocation
+  = note: this error originates in the macro `methods` (in Nightly builds, run with -Z macro-backtrace for more info)

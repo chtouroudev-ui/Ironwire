@@ -1,7 +1,7 @@
 //! Why there is no answer, or not a good one.
 
 use http::{HeaderValue, StatusCode, header};
-use ironwire_web::{AppError, IntoResponse, Response};
+use ironwire_web::{AppError, BoxError, IntoResponse, Response};
 use std::fmt;
 use std::time::Duration;
 
@@ -117,6 +117,13 @@ impl fmt::Display for Cause {
 impl std::error::Error for Cause {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         self.0.source.as_ref().map(|it| it as _)
+    }
+}
+
+/// For `main`, which can return a `BoxError`.
+impl From<ClientError> for BoxError {
+    fn from(error: ClientError) -> BoxError {
+        Cause(error).into()
     }
 }
 

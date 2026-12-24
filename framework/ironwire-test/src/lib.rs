@@ -119,8 +119,11 @@ pub struct TestRequest<'a> {
 }
 
 impl TestRequest<'_> {
-    /// Adds a header, as it is.
+    /// Adds a header, as it is. `Host`, which is `test` otherwise, takes the place of that one.
     pub fn header(mut self, name: &str, value: &str) -> Self {
+        if name.eq_ignore_ascii_case("host") {
+            self.head = self.head.replacen("Host: test\r\n", "", 1);
+        }
         let _ = write!(self.head, "{name}: {value}\r\n");
         self
     }

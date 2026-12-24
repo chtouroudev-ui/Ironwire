@@ -25,6 +25,11 @@ use http::StatusCode;
 ///
 /// A handler that takes `Valid<Json<NewItem>>` only runs if every rule holds.
 /// If not, the client gets 422 with all the fields that break one.
+#[diagnostic::on_unimplemented(
+    message = "`Valid` does not know the rules of `{Self}`",
+    label = "has no rules",
+    note = "write them in `impl Validate for ...`, for the type inside of `Json` or `Form`"
+)]
 pub trait Validate {
     fn validate(&self, invalid: &mut Invalid);
 }
@@ -88,6 +93,8 @@ pub struct Valid<E>(pub E);
 
 impl<S: Sync, E: FromRequest<S, Rejection = AppError> + Validate> FromRequest<S> for Valid<E> {
     type Rejection = AppError;
+
+    const TAKES_BODY: bool = E::TAKES_BODY;
 
     async fn from_request(request: &mut Request, state: &S) -> Result<Self, AppError> {
         let value = E::from_request(request, state).await?;

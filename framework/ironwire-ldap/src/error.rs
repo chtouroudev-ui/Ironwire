@@ -1,6 +1,6 @@
 //! Why the directory gave no answer.
 
-use ironwire_web::{AppError, HeaderValue, IntoResponse, Response, StatusCode, header};
+use ironwire_web::{AppError, BoxError, HeaderValue, IntoResponse, Response, StatusCode, header};
 use std::fmt;
 
 /// Why the directory gave no answer. That a password is wrong is an answer, and no error.
@@ -45,6 +45,13 @@ impl fmt::Display for DirectoryError {
             DirectoryError::Ambiguous => write!(f, "directory: more than one person has this name"),
             DirectoryError::NoId => write!(f, "directory: a person has not exactly one LDAP_ID_ATTRIBUTE"),
         }
+    }
+}
+
+/// For `main`, which can return a `BoxError`.
+impl From<DirectoryError> for BoxError {
+    fn from(error: DirectoryError) -> BoxError {
+        error.to_string().into()
     }
 }
 

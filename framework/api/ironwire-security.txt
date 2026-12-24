@@ -1,4 +1,14 @@
 pub mod ironwire_security
+pub mod ironwire_security::testing
+pub struct ironwire_security::testing::TestIssuer
+impl ironwire_security::testing::TestIssuer
+pub fn ironwire_security::testing::TestIssuer::auth(&self) -> ironwire_security::Auth
+pub fn ironwire_security::testing::TestIssuer::bearer(&self, &str, &[&str]) -> alloc::string::String
+pub fn ironwire_security::testing::TestIssuer::config(&self) -> ironwire_security::JwtConfig
+pub async fn ironwire_security::testing::TestIssuer::start() -> ironwire_security::testing::TestIssuer
+pub fn ironwire_security::testing::TestIssuer::token(&self, serde_json::value::Value) -> alloc::string::String
+impl core::ops::drop::Drop for ironwire_security::testing::TestIssuer
+pub fn ironwire_security::testing::TestIssuer::drop(&mut self)
 pub mod ironwire_security::turns
 pub struct ironwire_security::turns::Turn
 pub struct ironwire_security::turns::Turns

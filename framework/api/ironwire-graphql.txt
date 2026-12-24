@@ -25,4 +25,5 @@ pub fn ironwire_graphql::GraphRequest::data<T: core::any::Any + core::marker::Se
 pub fn ironwire_graphql::GraphRequest::query(&self) -> &str
 impl<S: core::marker::Sync> ironwire_web::extract::FromRequest<S> for ironwire_graphql::GraphRequest
 pub type ironwire_graphql::GraphRequest::Rejection = ironwire_web::error::AppError
+pub const ironwire_graphql::GraphRequest::TAKES_BODY: bool
 pub async fn ironwire_graphql::GraphRequest::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<ironwire_graphql::GraphRequest, ironwire_web::error::AppError>

@@ -14,7 +14,7 @@ impl TestRedis {
     /// If there is no such server.
     pub async fn create() -> TestRedis {
         static COUNT: AtomicU32 = AtomicU32::new(0);
-        let url = std::env::var("TEST_REDIS_URL").expect("TEST_REDIS_URL is not set");
+        let url = std::env::var("TEST_REDIS_URL").expect("TEST_REDIS_URL is not set: it is a Redis server for tests, such as redis://127.0.0.1:6379");
         let prefix = format!("test_{}_{}:", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
         let test = TestRedis { config: RedisConfig::new(url, prefix) };
         // One of a test that failed can have the same prefix.

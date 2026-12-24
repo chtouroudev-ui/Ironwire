@@ -26,6 +26,8 @@ impl ironwire_mail::MailError
 pub fn ironwire_mail::MailError::is_temporary(&self) -> bool
 impl core::convert::From<ironwire_mail::MailError> for ironwire_web::error::AppError
 pub fn ironwire_web::error::AppError::from(ironwire_mail::MailError) -> ironwire_web::error::AppError
+impl core::convert::From<ironwire_mail::MailError> for ironwire_web::error::BoxError
+pub fn ironwire_web::error::BoxError::from(ironwire_mail::MailError) -> ironwire_web::error::BoxError
 impl core::fmt::Display for ironwire_mail::MailError
 pub fn ironwire_mail::MailError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl ironwire_web::response::IntoResponse for ironwire_mail::MailError

@@ -1,6 +1,6 @@
 //! Errors of the database as responses.
 
-use ironwire_web::{AppError, HeaderValue, IntoResponse, Response, StatusCode, header};
+use ironwire_web::{AppError, BoxError, HeaderValue, IntoResponse, Response, StatusCode, header};
 use mongodb::error::{Error, ErrorKind, TRANSIENT_TRANSACTION_ERROR, WriteFailure};
 use std::fmt;
 
@@ -113,6 +113,13 @@ impl From<Error> for MongoError {
 impl From<Reason> for MongoError {
     fn from(reason: Reason) -> MongoError {
         MongoError(reason)
+    }
+}
+
+/// For `main`, which can return a `BoxError`.
+impl From<MongoError> for BoxError {
+    fn from(error: MongoError) -> BoxError {
+        error.to_string().into()
     }
 }
 
