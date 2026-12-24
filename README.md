@@ -113,6 +113,22 @@ service with Go, Node, Spring Boot and Python.
 There is also `server/`, the experimental server in Rattle, whose I/O is not
 proven. [`deploy/`](deploy/README.md) runs it in a container behind HTTPS.
 
+## Use the framework from crates.io
+
+`ironwire-core`, `ironwire-web` and `ironwire-test` are on crates.io. On
+x86-64 Linux with glibc 2.34 or later, they need neither Bazel nor Rattle,
+because `ironwire-core` brings the proven core already built:
+
+    cargo add ironwire-core ironwire-web
+    cargo add --dev ironwire-test
+
+`cargo run` and `cargo test` find the core by themselves. A binary started
+without cargo needs the core's directory in its rpath or in `LD_LIBRARY_PATH`
+([framework/README.md](framework/README.md)). These crates are unproven Rust
+around the proven core, like the rest of `framework/`.
+On another system, build the core yourself and set `IRONWIRE_CORE_LIB_DIR`
+([docs/publishing.md](docs/publishing.md)).
+
 ## Build
 
 You need x86-64 Linux with AVX2, 16 GiB of RAM, Bazelisk installed as `bazel`,
