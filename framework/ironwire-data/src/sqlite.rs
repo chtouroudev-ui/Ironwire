@@ -13,6 +13,7 @@
 
 use crate::DataError;
 use ironwire_web::BoxError;
+use ironwire_web::measure::{self, Reading, Source};
 use ironwire_web::settings::{invalid, optional, required};
 use sea_orm::{
     DatabaseConnection, DatabaseTransaction, SqliteTransactionMode, SqlxSqliteConnector, TransactionOptions,
@@ -25,6 +26,7 @@ use sqlx::sqlite::{
 use std::fs::OpenOptions;
 use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// After how many steps of a statement to look at the clock: some 0.1 ms.
@@ -91,6 +93,27 @@ pub struct SqliteDatabase {
     read: DatabaseConnection,
     write: DatabaseConnection,
     config: SqliteConfig,
+    /// Only to keep it.
+    _pools: Arc<Pools>,
+}
+
+#[derive(Debug)]
+struct Pools([SqlitePool; 2]);
+
+impl Source for Pools {
+    fn read(&self, readings: &mut Vec<Reading>) {
+        for pool in &self.0 {
+            let (all, idle) = (pool.size() as usize, pool.num_idle());
+            let mut say = |metric, value: usize, state: Option<&'static str>| {
+                let labels = [("db.system.name", "sqlite".into())].into_iter();
+                let state = state.map(|it| ("db.client.connection.state", it.into()));
+                readings.push(Reading { metric, labels: labels.chain(state).collect(), value: value as f64 });
+            };
+            say(&measure::DB_CONNECTIONS, idle, Some("idle"));
+            say(&measure::DB_CONNECTIONS, all.saturating_sub(idle), Some("used"));
+            say(&measure::DB_CONNECTIONS_LIMIT, pool.options().get_max_connections() as usize, None);
+        }
+    }
 }
 
 impl SqliteDatabase {
@@ -107,7 +130,12 @@ impl SqliteDatabase {
         // First the one that writes, since it turns on WAL.
         let writer = open(config, Use::Write).await?;
         let reader = open(config, Use::Read).await?;
+        let pools = Arc::new(Pools([reader.clone(), writer.clone()]));
+        let source: Arc<dyn Source> = pools.clone();
+        measure::add_source(Arc::downgrade(&source));
+        measure::uses_database("sqlite");
         Ok(SqliteDatabase {
+            _pools: pools,
             read: SqlxSqliteConnector::from_sqlx_sqlite_pool(reader.clone()),
             write: SqlxSqliteConnector::from_sqlx_sqlite_pool(writer.clone()),
             reader,

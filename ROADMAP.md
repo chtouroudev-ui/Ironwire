@@ -357,8 +357,9 @@ the earlier plan, is dropped.
   readiness for an orchestrator, and settings from the environment (done,
   `framework/ironwire-web`), events that are neither lost nor applied twice
   (done, `framework/ironwire-messaging`), and traces across services with
-  metrics of requests (done, `framework/ironwire-telemetry`). Metrics of the
-  database, of calls and of events are still missing.
+  metrics of requests (done, `framework/ironwire-telemetry`). Metrics of
+  the database, of calls, events and jobs, and a warning about what may leak
+  (done, `ironwire-telemetry` and `ironwire-heap`).
 - **Static files:** done (`crates/paths`, `static_dir`): paths proven to
   hold no `.` or `..` segment, no hidden file, plain bytes only.
 - **CORS:** done (`cors_origin`): one allowed origin or `*`, preflight
@@ -403,7 +404,7 @@ does; `framework/README.md` says what it does not do. None of it is proven.
 | `session-jdbc` | `ironwire-security`, feature `postgres` (PR 81) | done |
 | `jdbc`, `data-jdbc`, `data-jpa`, `r2dbc`, `data-r2dbc` | `ironwire-data`: PostgreSQL with SQLx and SeaORM | done for PostgreSQL and SQLite |
 | `flyway`, `liquibase` | `ironwire-data`: `Database::migrate` | done |
-| `opentelemetry` | `ironwire-telemetry`: traces and metrics of requests | done |
+| `opentelemetry` | `ironwire-telemetry`: traces, metrics and the log | done |
 | `mongodb`, `data-mongodb`, `data-mongodb-reactive` | `ironwire-mongo` | done |
 | `restdocs` | `ironwire-openapi`: documents from the routes and types, and a page to read them | done |
 | `quartz` | `ironwire-jobs`: jobs at set times, each on one instance at a time | done, not those that are made at run time |
@@ -617,6 +618,7 @@ will be tested and not proven. From number 3 on, a module comes with its recipe 
    kit with Grafana that starts with one command, with dashboards and alerts.
    - Gate: programs that leak on purpose (a map, tasks, sockets, a channel that nobody reads) are each found
      and named, and healthy ones raise no warning. CI checks that the dashboards name metrics that exist.
+     The first half is done ([how to use it](docs/memory.md)); the kit with Grafana is next.
 3. **Limits for each client, and protection against doubles.** A rate limit by
    user, key or address, in memory or in Redis (429 with `Retry-After`); and
    `Idempotency-Key`, whose answer is kept in PostgreSQL in the transaction of

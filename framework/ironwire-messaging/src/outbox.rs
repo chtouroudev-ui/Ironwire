@@ -6,9 +6,11 @@ use crate::event::{Event, is_word};
 use crate::{Messaging, PAUSE};
 use ironwire_data::sea_orm::{ConnectionTrait, DatabaseTransaction, DbBackend, Statement};
 use ironwire_data::{DataError, Database, sqlx};
+use ironwire_web::measure::{self, Level};
 use ironwire_web::trace::inject;
 use ironwire_web::{AppError, BoxError, HeaderMap, HeaderName, HeaderValue};
 use serde::Serialize;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tracing::Instrument;
 
@@ -60,9 +62,55 @@ pub async fn publish(db: &DatabaseTransaction, subject: &str, data: &impl Serial
     Ok(id)
 }
 
+/// How often to look how much is in the outbox, and up to where to count.
+const COUNTING: Duration = Duration::from_secs(15);
+const MOST: i64 = 100_001;
+
+/// How much is in the outbox, as this instance sees it.
+struct Stock {
+    looked: Option<Instant>,
+    events: Arc<Level>,
+    age: Arc<Level>,
+    aside: Arc<Level>,
+    /// The first event at the last look, and since when it is known to be there. The table does not
+    /// say when an event came.
+    oldest: Option<(i64, Instant)>,
+}
+
+impl Stock {
+    fn new() -> Stock {
+        let new = |metric| Level::new(metric, Vec::new());
+        let (events, age, aside) = (new(&measure::OUTBOX), new(&measure::OUTBOX_AGE), new(&measure::OUTBOX_ASIDE));
+        Stock { looked: None, events, age, aside, oldest: None }
+    }
+
+    async fn look(&mut self, db: &Database) {
+        if self.looked.is_some_and(|it| it.elapsed() < COUNTING) {
+            return;
+        }
+        self.looked = Some(Instant::now());
+        let sql = "SELECT (SELECT count(*) FROM (SELECT FROM outbox WHERE position > 0 LIMIT $1) AS some),
+            (SELECT count(*) FROM (SELECT FROM outbox WHERE position < 0 LIMIT $1) AS some),
+            (SELECT min(position) FROM outbox WHERE position > 0)";
+        let query = sqlx::query_as::<_, (i64, i64, Option<i64>)>(sql).bind(MOST);
+        let Ok((events, aside, first)) = query.fetch_one(db).await else {
+            // What was known is old now.
+            for it in [&self.events, &self.age, &self.aside] {
+                it.set(None);
+            }
+            return;
+        };
+        self.oldest = first.map(|it| self.oldest.filter(|old| old.0 == it).unwrap_or((it, Instant::now())));
+        self.events.set(events as f64);
+        self.aside.set(aside as f64);
+        self.age.set(self.oldest.map_or(0.0, |it| it.1.elapsed().as_secs_f64()));
+    }
+}
+
 /// Sends the events in the outbox until it is stopped, then what is still there.
 pub(crate) async fn relay(messaging: Messaging, db: Database, mut stop: Stop) {
     let mut is_failing = false;
+    let mut stock = Stock::new();
     loop {
         let result = send_some(&messaging, &db).await;
         let pause = match &result {
@@ -82,6 +130,7 @@ pub(crate) async fn relay(messaging: Messaging, db: Database, mut stop: Stop) {
             }
             _ => {}
         }
+        stock.look(&db).await;
         if stop.wait_for(pause).await {
             break;
         }
@@ -157,6 +206,10 @@ async fn send_some(messaging: &Messaging, db: &Database) -> Result<usize, BoxErr
         sqlx::query(sql).bind(&positions).execute(&mut *transaction).await?;
     }
     transaction.commit().await?;
+    if !done.is_empty() {
+        let system = ("messaging.system", messaging.broker.name().into());
+        measure::add(&measure::EVENTS_SENT, &[system], done.len() as f64);
+    }
     for (position, id) in &too_long {
         let what = "an event is too long for the broker: it was not sent, and stays in the outbox";
         tracing::error!(id, position = -position, "{what}");

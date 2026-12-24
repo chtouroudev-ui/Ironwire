@@ -390,7 +390,7 @@ impl Broker for Rabbit {
             channel.basic_consume(queue.as_str().into(), "".into(), BasicConsumeOptions::default(), none).await
         };
         let messages = timeout(ANSWER, work).await??;
-        Ok(Box::new(Queue { rabbit: self.clone(), name: queue, messages, _channel: channel }))
+        Ok(Box::new(Queue { rabbit: self.clone(), name: queue, messages, channel }))
     }
 
     async fn flush(&self) {}
@@ -402,7 +402,7 @@ struct Queue {
     name: String,
     messages: Consumer,
     /// Closed when nobody has it any more. RabbitMQ then gives what is left to others.
-    _channel: Channel,
+    channel: Channel,
 }
 
 #[async_trait::async_trait]
@@ -410,6 +410,13 @@ impl Subscription for Queue {
     fn memory(&self) -> Option<Duration> {
         // `clean` doubles it.
         Some(self.rabbit.config.remember / 2)
+    }
+
+    async fn lag(&mut self) -> Result<u64, BoxError> {
+        // It only asks: an error if there is no such queue.
+        let options = QueueDeclareOptions { passive: true, durable: true, ..QueueDeclareOptions::default() };
+        let queue = self.channel.queue_declare(self.name.as_str().into(), options, FieldTable::default());
+        Ok(timeout(ANSWER, queue).await??.message_count().into())
     }
 
     async fn next(&mut self) -> Result<Option<Box<dyn Delivery>>, BoxError> {

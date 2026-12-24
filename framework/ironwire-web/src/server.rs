@@ -3,6 +3,7 @@
 use crate::connection;
 use crate::error::Raised;
 use crate::extract::{PeerAddr, RequestId};
+use crate::measure::{self, Apart, Reading, Source};
 use crate::router::{App, BeforeBody};
 use crate::{AppError, Config, IntoResponse, Request, Response};
 #[cfg(feature = "tls")]
@@ -19,7 +20,7 @@ use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::pin;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::task::Poll;
 use std::time::{Duration, Instant};
@@ -45,6 +46,16 @@ pub(crate) struct Shared {
     pub stage: watch::Sender<Stage>,
     /// How many bytes of bodies are held now.
     pub bodies: AtomicUsize,
+    /// How many of its connections there are now: of HTTP/1, HTTP/2 and HTTP/3.
+    connections: [AtomicUsize; 3],
+    /// Those of them that have left HTTP.
+    pub upgraded: AtomicUsize,
+    /// The requests that have no answer yet.
+    active: Apart<AtomicUsize>,
+    /// How many bytes of answers clients have not taken, besides one answer for each connection.
+    pub unsent: AtomicUsize,
+    /// Says nothing about itself: it is not the application's.
+    is_quiet: AtomicBool,
     /// The requests of HTTP/2 and HTTP/3 that are not the only one of their connection.
     #[cfg(feature = "http2")]
     pub more_requests: Arc<Semaphore>,
@@ -61,8 +72,29 @@ impl Shared {
             config,
             stage: watch::Sender::new(Stage::Running),
             bodies: AtomicUsize::new(0),
+            connections: Default::default(),
+            upgraded: AtomicUsize::new(0),
+            active: Apart::default(),
+            unsent: AtomicUsize::new(0),
+            is_quiet: AtomicBool::new(false),
             #[cfg(feature = "tls")]
             tls: None,
+        }
+    }
+
+    /// Counts a connection of HTTP/1, HTTP/2 or HTTP/3 until the result is dropped.
+    pub fn enter(self: &Arc<Shared>, version: usize) -> Counted {
+        Counted::new(self, match version {
+            1 => |it| &it.connections[0],
+            2 => |it| &it.connections[1],
+            _ => |it| &it.connections[2],
+        })
+    }
+
+    /// Counts what was refused before a handler saw it.
+    pub fn refused(&self, reason: &'static str) {
+        if !self.is_quiet.load(Ordering::Relaxed) {
+            measure::count(&measure::HTTP_REFUSED, &[("reason", reason.into())]);
         }
     }
 
@@ -79,6 +111,50 @@ impl Shared {
         if let Some(it) = self.tls.as_ref().and_then(|it| it.alt_svc.get()) {
             response.headers_mut().entry(http::header::ALT_SVC).or_insert(it.clone());
         }
+    }
+}
+
+impl Source for Shared {
+    fn read(&self, readings: &mut Vec<Reading>) {
+        let value = |it: &AtomicUsize| it.load(Ordering::Relaxed) as f64;
+        let mut say = |metric, value| readings.push(Reading { metric, labels: Vec::new(), value });
+        say(&measure::HTTP_ACTIVE, value(&self.active.0));
+        say(&measure::HTTP_BODIES, value(&self.bodies));
+        say(&measure::HTTP_UNSENT, value(&self.unsent));
+        say(&measure::UPGRADED, value(&self.upgraded));
+        say(&measure::HTTP_CONNECTIONS_LIMIT, self.config.max_connections as f64);
+        for (count, version) in self.connections.iter().zip(["1", "2", "3"]) {
+            let labels = vec![("network.protocol.version", version.into())];
+            readings.push(Reading { metric: &measure::HTTP_CONNECTIONS, labels, value: value(count) });
+        }
+    }
+}
+
+/// One request less when it is dropped, also if whoever waits for its answer has gone.
+struct Active<'a>(&'a AtomicUsize);
+
+impl Drop for Active<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// One more of something, until it is dropped.
+pub(crate) struct Counted {
+    shared: Arc<Shared>,
+    count: fn(&Shared) -> &AtomicUsize,
+}
+
+impl Counted {
+    pub fn new(shared: &Arc<Shared>, count: fn(&Shared) -> &AtomicUsize) -> Counted {
+        count(shared).fetch_add(1, Ordering::Relaxed);
+        Counted { shared: shared.clone(), count }
+    }
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        (self.count)(&self.shared).fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -300,6 +376,13 @@ impl Server {
         Ok(Server(Arc::new(shared)))
     }
 
+    /// One that says nothing about itself: it is there for those who run the application.
+    #[doc(hidden)]
+    pub fn quiet(self) -> Server {
+        self.0.is_quiet.store(true, Ordering::Relaxed);
+        self
+    }
+
     /// Listens on the address of the settings until the process gets SIGTERM
     /// or SIGINT, then stops as `serve` says.
     pub async fn run(self) -> io::Result<()> {
@@ -354,6 +437,10 @@ impl Server {
     }
 
     async fn serve_all(self, listener: TcpListener, quic: Option<Quic>, stop: impl Future<Output = ()>) {
+        if !self.0.is_quiet.load(Ordering::Relaxed) {
+            let source: Arc<dyn Source> = self.0.clone();
+            measure::add_source(Arc::downgrade(&source));
+        }
         let config = &self.0.config;
         let places = Arc::new(Semaphore::new(config.max_connections.min(Semaphore::MAX_PERMITS)));
         let addresses = Addresses::default();
@@ -382,6 +469,7 @@ impl Server {
                 match arrived {
                     Ok((stream, peer)) => {
                         let Some(of_address) = addresses.enter(peer, limit) else {
+                            self.0.refused("connections_of_address");
                             // At most once a minute, or the log would be the next to fill up.
                             if warned.is_none_or(|it| it.elapsed() > Duration::from_secs(60)) {
                                 warned = Some(Instant::now());
@@ -618,6 +706,11 @@ pub(crate) fn settle(mut response: Response, context: Option<&Context>) -> Respo
 /// panic of any of them is a 500.
 pub(crate) async fn answer(mut request: Request, peer: Option<SocketAddr>, shared: Arc<Shared>) -> Response {
     let start = Instant::now();
+    shared.active.0.fetch_add(1, Ordering::Relaxed);
+    let _active = Active(&shared.active.0);
+    if !shared.is_quiet.load(Ordering::Relaxed) {
+        measure::worked();
+    }
     let id = request_id(request.headers().get(REQUEST_ID));
     let context = Context { shared: shared.clone(), id: id.clone(), peer };
     request.extensions_mut().insert(context.clone());
@@ -682,6 +775,14 @@ pub(crate) async fn allow(request: Request<()>, rule: BeforeBody, shared: &Share
 /// The response to a request that has no handler to run: it cannot be read, or
 /// it is too long.
 pub(crate) fn refuse(error: AppError, peer: Option<SocketAddr>, shared: &Arc<Shared>) -> Response {
+    shared.refused(match error.status().as_u16() {
+        400 => "invalid",
+        408 => "too_slow",
+        413 => "body_too_large",
+        431 => "head_too_large",
+        503 => "busy",
+        _ => "other",
+    });
     let context = Context { shared: shared.clone(), id: request_id(None), peer };
     let _entered = tracing::info_span!("request", id = &*context.id.0).entered();
     if shared.config.access_log {

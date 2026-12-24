@@ -117,6 +117,7 @@ pub(crate) async fn run<I>(io: I, peer: Option<SocketAddr>, shared: Arc<Shared>,
 where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    let _open = shared.enter(1);
     let idle = Instant::now() + shared.config.first_request_timeout;
     let mut stage = shared.stage.subscribe();
     let connection = Connection {

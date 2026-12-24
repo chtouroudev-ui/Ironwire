@@ -181,6 +181,11 @@ impl Subscription for Place {
         Some(self.max_age).filter(|it| !it.is_zero())
     }
 
+    async fn lag(&mut self) -> Result<u64, BoxError> {
+        let info = self.consumer.info().await?;
+        Ok(info.num_pending + info.num_ack_pending as u64)
+    }
+
     /// Asks for one event only, since the time in which NATS wants to hear about an event
     /// begins when it is delivered, not when its turn comes.
     async fn next(&mut self) -> Result<Option<Box<dyn Delivery>>, BoxError> {

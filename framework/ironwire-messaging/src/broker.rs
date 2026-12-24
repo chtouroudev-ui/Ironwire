@@ -53,6 +53,10 @@ pub(crate) trait Subscription: Send {
     /// How long an event can come again. None if there is no end to it.
     fn memory(&self) -> Option<Duration>;
 
+    /// How many events wait for this consumer: all of them, or with Kafka those of the partitions that this
+    /// instance has. RabbitMQ does not count what an instance has at work.
+    async fn lag(&mut self) -> Result<u64, BoxError>;
+
     /// The next event. None if there is none for some time, and an error if the broker
     /// does not know this consumer any more.
     async fn next(&mut self) -> Result<Option<Box<dyn Delivery>>, BoxError>;

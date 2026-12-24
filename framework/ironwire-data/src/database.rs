@@ -7,9 +7,10 @@ use sea_orm::{ConnectionTrait, DatabaseConnection, DatabaseTransaction, SqlxPost
 use sea_orm_migration::MigratorTrait;
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 use sqlx::{Connection, Executor};
+use std::cell::Cell;
 use std::str::FromStr;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// A connection that was idle for longer is tested before it is used, since
 /// the database may have closed it. A test costs one round trip.
@@ -17,6 +18,11 @@ const TRUSTED: Duration = Duration::from_secs(1);
 
 /// The key of the lock that `migrate` takes: "ironwire" in ASCII.
 const MIGRATING: i64 = i64::from_be_bytes(*b"ironwire");
+
+tokio::task_local! {
+    /// When `Database::begin` got its connection.
+    static GOT: Cell<Option<Instant>>;
+}
 
 /// A PostgreSQL database. A clone is the same pool.
 ///
@@ -55,6 +61,7 @@ impl Database {
             .test_before_acquire(false)
             .before_acquire(move |connection, state| {
                 note.note();
+                let _ = GOT.try_with(|it| it.set(Some(Instant::now())));
                 Box::pin(async move {
                     // False makes the pool take another one, or open one.
                     Ok(state.idle_for < TRUSTED || connection.ping().await.is_ok())
@@ -89,7 +96,19 @@ impl Database {
     /// Begins a transaction. What is done with it only counts once its `commit`
     /// is done: a transaction that is dropped, by `?` or a time limit, is undone.
     pub async fn begin(&self) -> Result<DatabaseTransaction, DataError> {
-        Ok(self.orm.begin().await?)
+        let waiting = self.leases.wait();
+        // The connection is there before `BEGIN` is.
+        let begun = GOT.scope(Cell::new(None), async {
+            let result = self.orm.begin().await;
+            (result, GOT.with(Cell::get))
+        });
+        let (result, got) = begun.await;
+        if let Some(got) = got {
+            waiting.done_at(got);
+        } else if let Err(error) = &result {
+            waiting.has_timed_out(crate::error::kind(error) == "pool_timeout");
+        }
+        Ok(result?)
     }
 
     /// Runs the migrations of `M` that this database has not seen, all or none.

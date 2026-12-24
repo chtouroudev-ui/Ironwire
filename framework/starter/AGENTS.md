@@ -119,6 +119,7 @@ fn routes() -> Router<Shop> {
 | `#[derive(sqlx::FromRow)]`, `sqlx::query!` | `query_as::<_, (i64, String)>`; the macros of `sqlx` need it as a dependency of yours |
 | `.layer(...)` before `.route(...)` | routes first: a `route_layer` is around those before it |
 | `tracing_subscriber::fmt()` | `ironwire_web::init_logging()`, or `Telemetry::start` |
+| a `HashMap` in the state that only grows, `tokio::spawn` for each request, an unbounded channel | `ironwire-cache`, which has a limit; an event or a job; `mpsc::channel(100)`. `../../docs/memory.md` finds what leaks |
 | a mail or an HTTP call inside a transaction | after `commit`, or in the handler of an event |
 | a parameter of the path with a `/` in it (`%2F`) | the query, or the body: the path refuses it |
 

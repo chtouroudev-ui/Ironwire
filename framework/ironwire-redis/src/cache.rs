@@ -2,6 +2,7 @@
 
 use crate::{Redis, RedisError};
 use ironwire_web::AppError;
+use ironwire_web::measure::{self, Metric};
 use redis::Script;
 use redis::aio::ConnectionManager;
 use serde::Serialize;
@@ -104,6 +105,10 @@ impl Inner {
         Turn { inner: self, key, lock }
     }
 
+    fn count(&self, metric: &'static Metric) {
+        measure::count(metric, &[("cache.name", self.name.clone().into())]);
+    }
+
     fn is_away(&self) -> bool {
         let until = self.away_until.lock().unwrap_or_else(|it| it.into_inner());
         until.is_some_and(|it| it > Instant::now())
@@ -157,6 +162,11 @@ impl<V: Serialize + DeserializeOwned> SharedCache<V> {
         F: Future<Output = Result<V, AppError>>,
     {
         let inner = &*self.inner;
+        inner.count(&measure::CACHE_ASKED);
+        let load = || {
+            inner.count(&measure::CACHE_LOADED);
+            load()
+        };
         let key = key.to_string();
         let keys = inner.keys(&key);
         if inner.is_away() {

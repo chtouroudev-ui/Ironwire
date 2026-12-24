@@ -1,6 +1,7 @@
 //! A span and a measurement for each request.
 
-use http::{Method, StatusCode};
+use http::StatusCode;
+use ironwire_web::measure::method as method_name;
 use ironwire_web::trace::{RouteName, adopt};
 use ironwire_web::{Request, Response};
 use opentelemetry::metrics::Histogram;
@@ -48,12 +49,6 @@ impl<S> Layer<S> for HttpLayer {
 pub struct Traced<S> {
     duration: Arc<Histogram<f64>>,
     inner: S,
-}
-
-/// Any other could be made up, and each would be a metric of its own.
-fn method_name(method: &Method) -> &'static str {
-    let known = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT"];
-    known.into_iter().find(|it| method == it).unwrap_or("_OTHER")
 }
 
 /// Ends the span and counts the request, even if it is given up before there is

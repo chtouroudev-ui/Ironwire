@@ -1,5 +1,6 @@
 //! Errors of the database as responses.
 
+use ironwire_web::measure;
 use ironwire_web::{AppError, BoxError, HeaderValue, IntoResponse, Response, StatusCode, header};
 use sea_orm::{DbErr, RuntimeErr, SqlErr};
 use std::fmt;
@@ -70,15 +71,46 @@ impl fmt::Display for DataError {
     }
 }
 
+/// The kind of an error, for a metric: only words that are here.
+pub(crate) fn kind(error: &DbErr) -> &'static str {
+    use sea_orm::ConnAcquireErr;
+    let sqlx = match error {
+        DbErr::ConnectionAcquire(ConnAcquireErr::Timeout) => return "pool_timeout",
+        DbErr::ConnectionAcquire(_) => return "unavailable",
+        DbErr::RecordNotFound(_) | DbErr::RecordNotUpdated => return "no_row",
+        DbErr::Conn(RuntimeErr::SqlxError(it))
+        | DbErr::Exec(RuntimeErr::SqlxError(it))
+        | DbErr::Query(RuntimeErr::SqlxError(it)) => it,
+        _ => return "other",
+    };
+    match &**sqlx {
+        sqlx::Error::PoolTimedOut => "pool_timeout",
+        sqlx::Error::Io(_) | sqlx::Error::PoolClosed | sqlx::Error::Tls(_) => "unavailable",
+        #[cfg(feature = "sqlite")]
+        error if crate::sqlite::is_busy(error) => "busy",
+        sqlx::Error::Database(error) if error.is_unique_violation() => "unique",
+        sqlx::Error::Database(error) if error.is_foreign_key_violation() => "foreign_key",
+        sqlx::Error::Database(error) => match error.code().as_deref() {
+            Some("57014") => "statement_timeout",
+            Some("40001" | "40P01") => "conflict",
+            Some(code) if code.starts_with("23") => "constraint",
+            Some(code) if ["08", "53", "57"].iter().any(|it| code.starts_with(it)) => "unavailable",
+            _ => "other",
+        },
+        _ => "other",
+    }
+}
+
 impl From<DbErr> for DataError {
     fn from(error: DbErr) -> DataError {
+        measure::count(&measure::DB_ERRORS, &[("error.type", kind(&error).into())]);
         DataError(error)
     }
 }
 
 impl From<sqlx::Error> for DataError {
     fn from(error: sqlx::Error) -> DataError {
-        DataError(DbErr::Query(RuntimeErr::SqlxError(Arc::new(error))))
+        DbErr::Query(RuntimeErr::SqlxError(Arc::new(error))).into()
     }
 }
 

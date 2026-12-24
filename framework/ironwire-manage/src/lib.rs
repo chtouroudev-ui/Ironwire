@@ -29,6 +29,7 @@
 //! | `/info` | the name, the version, how long it runs, and what `info` adds |
 //! | `/settings` | what `setting` was told, only if it was |
 //! | `/metrics` | what `metrics` gives, only if it was called |
+//! | `/heap` | what `heap` gives, only if it was called, and always with a token |
 //!
 //! - **It listens on 127.0.0.1**, unless `MANAGEMENT_ADDRESS` says otherwise. An address
 //!   that others can reach needs a `MANAGEMENT_TOKEN`, or it does not start.

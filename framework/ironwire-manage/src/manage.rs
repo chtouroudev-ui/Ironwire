@@ -2,18 +2,22 @@
 
 use crate::guard::Guard;
 use crate::{Health, ManageConfig, Report};
+use ironwire_web::settings::invalid;
 use ironwire_web::{
-    App, AppError, BoxError, Config, HeaderName, IntoResponse, Json, Router, Server, State, StatusCode, get, header,
+    App, AppError, BoxError, Config, HeaderName, IntoResponse, Json, Query, Response, Router, Server, State, StatusCode,
+    get, header,
 };
+use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
-use tokio::sync::oneshot;
-use tokio::task::JoinHandle;
+use tokio::sync::{Semaphore, oneshot};
+use tokio::task::{JoinHandle, spawn_blocking};
 
+type Heap = Arc<dyn Fn(bool) -> Result<Vec<u8>, BoxError> + Send + Sync>;
 type Metrics = Arc<dyn Fn() -> Result<String, BoxError> + Send + Sync>;
 
 /// What there is to say about an application.
@@ -24,6 +28,9 @@ pub struct Manage {
     settings: BTreeMap<String, String>,
     health: Health,
     metrics: Option<Metrics>,
+    heap: Option<Heap>,
+    /// One profile at a time.
+    taking: Arc<Semaphore>,
 }
 
 const NEVER_KEPT: [(HeaderName, &str); 1] = [(header::CACHE_CONTROL, "no-store")];
@@ -32,7 +39,8 @@ impl Manage {
     /// Its name and version, such as `env!("CARGO_PKG_VERSION")`.
     pub fn new(name: &str, version: &str) -> Manage {
         let (settings, health) = (BTreeMap::new(), Health::new());
-        let manage = Manage { begin: Instant::now(), info: BTreeMap::new(), settings, health, metrics: None };
+        let (begin, info, taking) = (Instant::now(), BTreeMap::new(), Arc::new(Semaphore::new(1)));
+        let manage = Manage { begin, info, settings, health, metrics: None, heap: None, taking };
         manage.info("name", name).info("version", version)
     }
 
@@ -61,6 +69,16 @@ impl Manage {
         self
     }
 
+    /// `/heap`: which part of the program holds its memory, such as `ironwire_heap::profile`. With
+    /// `?format=pprof`, which is the `true`, for the tools that read that.
+    ///
+    /// It says something about the program, and work for it: so there has to be a `MANAGEMENT_TOKEN`, also on
+    /// an address of this machine, or it does not start. One at a time: a second one gets a 429.
+    pub fn heap(mut self, profile: impl Fn(bool) -> Result<Vec<u8>, BoxError> + Send + Sync + 'static) -> Manage {
+        self.heap = Some(Arc::new(profile));
+        self
+    }
+
     /// The routes, for a test. An error if the settings make no sense.
     pub fn app(self, config: &ManageConfig) -> io::Result<App> {
         config.check()?;
@@ -70,6 +88,12 @@ impl Manage {
         }
         if self.metrics.is_some() {
             router = router.route("/metrics", get(metrics));
+        }
+        if self.heap.is_some() {
+            if config.token.is_none() {
+                return Err(invalid("a profile of the memory needs a MANAGEMENT_TOKEN"));
+            }
+            router = router.route("/heap", get(heap));
         }
         let guard = Guard(config.token.as_deref().map(Into::into));
         Ok(router.layer(guard).with_state(Arc::new(self)))
@@ -103,7 +127,7 @@ impl Manage {
         let (stop, stopped) = oneshot::channel::<()>();
         // It also ends if `stop` is dropped.
         let stopped = async { drop(stopped.await) };
-        let task = tokio::spawn(Server::new(app, limits).serve(listener, stopped));
+        let task = tokio::spawn(Server::new(app, limits).quiet().serve(listener, stopped));
         Ok(Running { address, stop, task })
     }
 }
@@ -142,6 +166,31 @@ async fn info(State(manage): State<Arc<Manage>>) -> impl IntoResponse {
 
 async fn settings(State(manage): State<Arc<Manage>>) -> impl IntoResponse {
     (NEVER_KEPT, Json(manage.settings.clone()))
+}
+
+#[derive(Deserialize)]
+struct HeapQuery {
+    format: Option<String>,
+}
+
+async fn heap(State(manage): State<Arc<Manage>>, Query(query): Query<HeapQuery>) -> Result<Response, AppError> {
+    let for_pprof = match query.format.as_deref() {
+        None | Some("text") => false,
+        Some("pprof") => true,
+        Some(_) => return Err(AppError::bad_request("The format is text or pprof.")),
+    };
+    let Ok(turn) = manage.taking.clone().try_acquire_owned() else {
+        return Err(AppError::new(StatusCode::TOO_MANY_REQUESTS));
+    };
+    let work = move || {
+        // Until it has ended, also if nobody waits for it any more.
+        let _turn = turn;
+        manage.heap.as_ref().map(|it| it(for_pprof)).transpose()
+    };
+    let profile = spawn_blocking(work).await.map_err(AppError::internal)?.map_err(AppError::internal)?;
+    let kind = if for_pprof { "application/octet-stream" } else { "text/plain; charset=utf-8" };
+    let headers = [(header::CACHE_CONTROL, "no-store"), (header::CONTENT_TYPE, kind)];
+    Ok((headers, profile.unwrap_or_default()).into_response())
 }
 
 async fn metrics(State(manage): State<Arc<Manage>>) -> Result<impl IntoResponse, AppError> {

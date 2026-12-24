@@ -42,6 +42,12 @@ impl Breakers {
         Breakers { max_failures, open_for, services: Mutex::default() }
     }
 
+    /// How many are left alone now.
+    pub fn open(&self) -> Vec<String> {
+        let services = self.services();
+        services.iter().filter(|it| it.1.open.is_some()).map(|it| it.0.clone()).collect()
+    }
+
     fn services(&self) -> MutexGuard<'_, HashMap<String, Service>> {
         self.services.lock().unwrap_or_else(PoisonError::into_inner)
     }

@@ -40,6 +40,8 @@ mod http2;
 #[cfg(feature = "http3")]
 mod http3;
 mod logging;
+#[doc(hidden)]
+pub mod measure;
 mod params;
 mod response;
 mod router;

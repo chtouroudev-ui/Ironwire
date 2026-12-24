@@ -1,0 +1,19 @@
+[package]
+name = "ironwire-heap"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Which part of an ironwire-web application holds its memory, with jemalloc"
+license = "Apache-2.0"
+
+[dependencies]
+backtrace = "0.3"
+ironwire-web = { path = "../ironwire-web" }
+libc = "0.2"
+tikv-jemalloc-ctl = { version = "0.8", features = ["profiling", "stats", "use_std"] }
+tikv-jemallocator = { version = "0.8", features = ["profiling", "stats"] }
+
+[dev-dependencies]
+ironwire-manage = { path = "../ironwire-manage" }
+ironwire-test = { path = "../ironwire-test" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

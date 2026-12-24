@@ -3,6 +3,7 @@
 use crate::{Caller, Client, ClientError, Failure, origin};
 use bytes::Bytes;
 use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
+use ironwire_web::measure;
 use ironwire_web::trace::inject;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use reqwest::Url;
@@ -166,6 +167,7 @@ impl Call {
             let permit = match self.client.0.breakers.enter(&service) {
                 Ok(permit) => permit,
                 Err(time) => {
+                    measure::count(&measure::CLIENT_REFUSED, &[("server.address", self.client.0.names.of(&service))]);
                     return last.unwrap_or_else(|| Err(ClientError::new(Failure::LeftAlone(time), &service)));
                 }
             };
@@ -184,12 +186,23 @@ impl Call {
             );
             // Each try is a part of its own of the trace.
             inject(&span, request.headers_mut());
+            let method = measure::method(request.method());
+            let begin = Instant::now();
             let limit = config.try_timeout.min(end.saturating_duration_since(Instant::now()));
             let answer = exchange(&self.client, request, &service).instrument(span.clone());
             let result = match tokio::time::timeout(limit, answer).await {
                 Ok(result) => result,
                 Err(_) => Err(ClientError::new(Failure::Timeout, &service)),
             };
+            if measure::is_timed() {
+                let name = self.client.0.names.of(&service);
+                let (kind, value) = match &result {
+                    Ok(answer) => ("http.response.status_code", answer.status.as_str()),
+                    Err(error) => ("error.type", error.kind()),
+                };
+                let labels = [("http.request.method", method), ("server.address", &*name), (kind, value)];
+                measure::time(&measure::CLIENT_TIME, &labels, begin.elapsed());
+            }
             match &result {
                 Ok(answer) => {
                     span.record("http.response.status_code", answer.status.as_u16());

@@ -4,13 +4,20 @@ pub mod ironwire_telemetry::testing
 pub struct ironwire_telemetry::testing::Collector
 pub ironwire_telemetry::testing::Collector::url: alloc::string::String
 impl ironwire_telemetry::testing::Collector
+pub fn ironwire_telemetry::testing::Collector::logs(&self) -> alloc::vec::Vec<ironwire_telemetry::testing::SeenLog>
 pub fn ironwire_telemetry::testing::Collector::metrics(&self) -> alloc::vec::Vec<ironwire_telemetry::testing::SeenMetric>
 pub fn ironwire_telemetry::testing::Collector::spans(&self) -> alloc::vec::Vec<ironwire_telemetry::testing::SeenSpan>
 pub async fn ironwire_telemetry::testing::Collector::start() -> ironwire_telemetry::testing::Collector
+pub struct ironwire_telemetry::testing::SeenLog
+pub ironwire_telemetry::testing::SeenLog::attributes: std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String>
+pub ironwire_telemetry::testing::SeenLog::level: alloc::string::String
+pub ironwire_telemetry::testing::SeenLog::text: alloc::string::String
+pub ironwire_telemetry::testing::SeenLog::trace: alloc::string::String
 pub struct ironwire_telemetry::testing::SeenMetric
 pub ironwire_telemetry::testing::SeenMetric::attributes: std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String>
 pub ironwire_telemetry::testing::SeenMetric::count: u64
 pub ironwire_telemetry::testing::SeenMetric::name: alloc::string::String
+pub ironwire_telemetry::testing::SeenMetric::value: f64
 pub struct ironwire_telemetry::testing::SeenSpan
 pub ironwire_telemetry::testing::SeenSpan::attributes: std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String>
 pub ironwire_telemetry::testing::SeenSpan::id: alloc::string::String
@@ -19,6 +26,19 @@ pub ironwire_telemetry::testing::SeenSpan::name: alloc::string::String
 pub ironwire_telemetry::testing::SeenSpan::parent: alloc::string::String
 pub ironwire_telemetry::testing::SeenSpan::service: alloc::string::String
 pub ironwire_telemetry::testing::SeenSpan::trace: alloc::string::String
+pub struct ironwire_telemetry::GrowthConfig
+pub ironwire_telemetry::GrowthConfig::count: u64
+pub ironwire_telemetry::GrowthConfig::interval: core::time::Duration
+pub ironwire_telemetry::GrowthConfig::is_on: bool
+pub ironwire_telemetry::GrowthConfig::memory: u64
+pub ironwire_telemetry::GrowthConfig::repeat: core::time::Duration
+pub ironwire_telemetry::GrowthConfig::warm_up: core::time::Duration
+pub ironwire_telemetry::GrowthConfig::window: core::time::Duration
+impl ironwire_telemetry::GrowthConfig
+pub fn ironwire_telemetry::GrowthConfig::from_env() -> core::io::error::Result<ironwire_telemetry::GrowthConfig>
+pub fn ironwire_telemetry::GrowthConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_telemetry::GrowthConfig>
+impl core::default::Default for ironwire_telemetry::GrowthConfig
+pub fn ironwire_telemetry::GrowthConfig::default() -> ironwire_telemetry::GrowthConfig
 pub struct ironwire_telemetry::HttpLayer(_)
 impl ironwire_telemetry::HttpLayer
 pub fn ironwire_telemetry::HttpLayer::new() -> ironwire_telemetry::HttpLayer
@@ -29,6 +49,7 @@ pub struct ironwire_telemetry::Telemetry
 impl ironwire_telemetry::Telemetry
 pub fn ironwire_telemetry::Telemetry::prometheus(&self) -> impl core::ops::function::Fn() -> core::result::Result<alloc::string::String, ironwire_web::error::BoxError> + core::marker::Send + core::marker::Sync + 'static
 pub fn ironwire_telemetry::Telemetry::start(&str) -> core::result::Result<ironwire_telemetry::Telemetry, ironwire_web::error::BoxError>
+pub fn ironwire_telemetry::Telemetry::start_with(&str, ironwire_telemetry::GrowthConfig) -> core::result::Result<ironwire_telemetry::Telemetry, ironwire_web::error::BoxError>
 pub async fn ironwire_telemetry::Telemetry::stop(self)
 pub struct ironwire_telemetry::Traced<S>
 impl<S, B> tower_service::Service<http::request::Request<ironwire_web::body::Body>> for ironwire_telemetry::Traced<S> where S: tower_service::Service<ironwire_web::Request, Response = ironwire_web::Response<B>>, <S as tower_service::Service>::Future: core::marker::Send + 'static
@@ -37,3 +58,5 @@ pub type ironwire_telemetry::Traced<S>::Future = core::pin::Pin<alloc::boxed::Bo
 pub type ironwire_telemetry::Traced<S>::Response = http::response::Response<B>
 pub fn ironwire_telemetry::Traced<S>::call(&mut self, ironwire_web::Request) -> Self::Future
 pub fn ironwire_telemetry::Traced<S>::poll_ready(&mut self, &mut core::task::wake::Context<'_>) -> core::task::poll::Poll<core::result::Result<(), <S as tower_service::Service>::Error>>
+pub struct ironwire_telemetry::Watch
+pub fn ironwire_telemetry::watch(&str, impl core::ops::function::Fn() -> usize + core::marker::Send + core::marker::Sync + 'static) -> ironwire_telemetry::Watch

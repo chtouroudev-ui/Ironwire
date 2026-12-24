@@ -1,0 +1,4 @@
+pub mod ironwire_heap
+pub macro ironwire_heap::use_it!
+pub fn ironwire_heap::measure() -> core::result::Result<(), ironwire_web::error::BoxError>
+pub fn ironwire_heap::profile(bool) -> core::result::Result<alloc::vec::Vec<u8>, ironwire_web::error::BoxError>

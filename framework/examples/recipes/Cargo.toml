@@ -18,6 +18,7 @@ ironwire-client = { path = "../../ironwire-client" }
 ironwire-config = { path = "../../ironwire-config" }
 ironwire-data = { path = "../../ironwire-data" }
 ironwire-graphql = { path = "../../ironwire-graphql" }
+ironwire-heap = { path = "../../ironwire-heap" }
 ironwire-html = { path = "../../ironwire-html" }
 ironwire-jobs = { path = "../../ironwire-jobs" }
 ironwire-ldap = { path = "../../ironwire-ldap" }
