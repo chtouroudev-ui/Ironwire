@@ -3050,6 +3050,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ironwire-saga"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "ironwire-data",
+ "ironwire-messaging",
+ "ironwire-web",
+ "rand 0.10.5",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "ironwire-search"
 version = "0.0.0"
 dependencies = [
@@ -5258,6 +5273,7 @@ dependencies = [
  "ironwire-mongo",
  "ironwire-openapi",
  "ironwire-redis",
+ "ironwire-saga",
  "ironwire-search",
  "ironwire-security",
  "ironwire-telemetry",

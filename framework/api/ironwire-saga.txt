@@ -1,0 +1,55 @@
+pub mod ironwire_saga
+pub enum ironwire_saga::End
+pub ironwire_saga::End::Done
+pub ironwire_saga::End::Undone(alloc::string::String)
+pub enum ironwire_saga::State
+pub ironwire_saga::State::Acting
+pub ironwire_saga::State::Done
+pub ironwire_saga::State::Stuck
+pub ironwire_saga::State::Undoing
+pub ironwire_saga::State::Undone
+pub struct ironwire_saga::Call
+pub ironwire_saga::Call::saga: alloc::string::String
+pub ironwire_saga::Call::step: u32
+impl ironwire_saga::Call
+pub fn ironwire_saga::Call::key(&self) -> alloc::string::String
+pub struct ironwire_saga::Running(_)
+impl ironwire_saga::Running
+pub async fn ironwire_saga::Running::stop(self)
+pub struct ironwire_saga::Saga<S>(_)
+impl<S: serde_core::ser::Serialize + serde_core::de::DeserializeOwned + core::marker::Send + core::marker::Sync + 'static> ironwire_saga::Saga<S>
+pub async fn ironwire_saga::Saga<S>::again(&self, &sea_orm::database::transaction::DatabaseTransaction, &str) -> core::result::Result<(), ironwire_web::error::AppError>
+pub async fn ironwire_saga::Saga<S>::look(&self, &ironwire_data::database::Database, &str) -> core::result::Result<core::option::Option<(ironwire_saga::State, S)>, ironwire_web::error::AppError>
+pub fn ironwire_saga::Saga<S>::run(&self, &ironwire_messaging::Messaging, ironwire_data::database::Database) -> ironwire_saga::Running
+pub async fn ironwire_saga::Saga<S>::stuck(&self, &ironwire_data::database::Database) -> core::result::Result<alloc::vec::Vec<ironwire_saga::Stuck>, ironwire_web::error::AppError>
+pub async fn ironwire_saga::Saga<S>::undone_by_hand(&self, &sea_orm::database::transaction::DatabaseTransaction, &str) -> core::result::Result<(), ironwire_web::error::AppError>
+impl<S: serde_core::ser::Serialize + serde_core::de::DeserializeOwned + core::marker::Send + core::marker::Sync + 'static> ironwire_saga::Saga<S>
+pub fn ironwire_saga::Saga<S>::keep(self, core::time::Duration) -> ironwire_saga::Saga<S>
+pub fn ironwire_saga::Saga<S>::new(&str) -> ironwire_saga::Saga<S>
+pub fn ironwire_saga::Saga<S>::on_end(self, impl ironwire_saga::Ended<S>) -> ironwire_saga::Saga<S>
+pub async fn ironwire_saga::Saga<S>::start(&self, &sea_orm::database::transaction::DatabaseTransaction, &S) -> core::result::Result<alloc::string::String, ironwire_web::error::AppError>
+pub fn ironwire_saga::Saga<S>::step<A: serde_core::ser::Serialize, B: serde_core::de::DeserializeOwned>(self, &str, impl core::ops::function::Fn(&S) -> A + core::marker::Send + core::marker::Sync + 'static, impl core::ops::function::Fn(&mut S, B) + core::marker::Send + core::marker::Sync + 'static) -> ironwire_saga::Saga<S>
+pub fn ironwire_saga::Saga<S>::step_timeout(self, core::time::Duration) -> ironwire_saga::Saga<S>
+pub fn ironwire_saga::Saga<S>::step_without_undo<A: serde_core::ser::Serialize, B: serde_core::de::DeserializeOwned>(self, &str, impl core::ops::function::Fn(&S) -> A + core::marker::Send + core::marker::Sync + 'static, impl core::ops::function::Fn(&mut S, B) + core::marker::Send + core::marker::Sync + 'static) -> ironwire_saga::Saga<S>
+pub fn ironwire_saga::Saga<S>::undo_timeout(self, core::time::Duration, u32) -> ironwire_saga::Saga<S>
+impl<S> core::clone::Clone for ironwire_saga::Saga<S>
+pub fn ironwire_saga::Saga<S>::clone(&self) -> ironwire_saga::Saga<S>
+pub struct ironwire_saga::SagaTables
+impl sea_orm_migration::MigrationName for ironwire_saga::SagaTables
+pub fn ironwire_saga::SagaTables::name(&self) -> &str
+impl sea_orm_migration::MigrationTrait for ironwire_saga::SagaTables
+pub fn ironwire_saga::SagaTables::down<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 sea_orm_migration::manager::SchemaManager<'_>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), sea_orm::error::DbErr>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn ironwire_saga::SagaTables::up<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 sea_orm_migration::manager::SchemaManager<'_>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), sea_orm::error::DbErr>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub struct ironwire_saga::Stuck
+pub ironwire_saga::Stuck::id: alloc::string::String
+pub ironwire_saga::Stuck::part: alloc::string::String
+pub ironwire_saga::Stuck::reason: alloc::string::String
+pub ironwire_saga::Stuck::since: core::time::Duration
+pub trait ironwire_saga::Ended<S>: core::marker::Send + core::marker::Sync + 'static
+pub fn ironwire_saga::Ended::ended(&self, &str, &S, &ironwire_saga::End, &sea_orm::database::transaction::DatabaseTransaction) -> impl core::future::future::Future<Output = core::result::Result<(), ironwire_web::error::AppError>> + core::marker::Send
+pub trait ironwire_saga::Part: core::marker::Send + core::marker::Sync + 'static
+pub type ironwire_saga::Part::Answer: serde_core::ser::Serialize + serde_core::de::DeserializeOwned + core::marker::Send + core::marker::Sync
+pub type ironwire_saga::Part::Ask: serde_core::de::DeserializeOwned + core::marker::Send + core::marker::Sync
+pub fn ironwire_saga::Part::act(&self, &Self::Ask, &ironwire_saga::Call, &sea_orm::database::transaction::DatabaseTransaction) -> impl core::future::future::Future<Output = core::result::Result<Self::Answer, ironwire_web::error::AppError>> + core::marker::Send
+pub fn ironwire_saga::Part::undo(&self, &Self::Ask, &Self::Answer, &ironwire_saga::Call, &sea_orm::database::transaction::DatabaseTransaction) -> impl core::future::future::Future<Output = core::result::Result<(), ironwire_web::error::AppError>> + core::marker::Send
+pub fn ironwire_saga::start_part(&ironwire_messaging::Messaging, &str, ironwire_data::database::Database, impl ironwire_saga::Part) -> ironwire_saga::Running

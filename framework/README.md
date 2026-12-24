@@ -41,6 +41,7 @@ short, from the repository root, once the core is built (`scripts/build-core.sh`
 | `ironwire-html` | pages from templates that are checked when they are compiled, where text of a client stays text; forms |
 | `ironwire-graphql` | GraphQL, with limits on what a query can cost |
 | `ironwire-grpc` | gRPC services on the HTTP/2 of `ironwire-web`, next to its routes, and calls to others |
+| `ironwire-saga` | work of several steps in several services, with an undo for each step |
 | `ironwire-jobs` | jobs at certain times, each on one of several instances, with PostgreSQL |
 | `ironwire-batch` | long work in small parts, such as an import: each part counts once, and after a crash it goes on where it stopped |
 | `ironwire-config` | settings from files, with profiles, below the environment |
@@ -1436,6 +1437,56 @@ Perl.** An application without the feature needs none of that.
   of Kafka: the inbox does what they are for, and in the same database as the work.
 - Events with the same key are not in order: an event has no key of yours.
 
+## Work in several services
+
+A transaction ends at the border of a service. `ironwire-saga` is for work that goes over it: take something out of the
+stock, then a payment, then the parcel; and if the payment is refused, what was taken goes back.
+[`saga.rs`](examples/recipes/src/bin/saga.rs) is a whole application.
+
+```rust
+// In the service that begins it.
+let buy = Saga::<Order>::new("buy")
+    .step("stock", |it| TakeOut { item: it.item.clone() }, |it, cents: i64| it.cents = cents)
+    .step("payment", |it| Pay { who: it.who.clone(), cents: it.cents }, |_, ()| ())
+    .step_without_undo("mail", |it| it.who.clone(), |_, ()| ())
+    .on_end(Tell);
+let sagas = buy.run(&messaging, db.clone());
+let id = buy.start(&transaction, &order).await?;         // in a handler, in its transaction
+
+// In the service that has the stock.
+impl Part for Stock {
+    type Ask = TakeOut;
+    type Answer = i64;
+    async fn act(&self, ask: &TakeOut, call: &Call, db: &DatabaseTransaction) -> Result<i64, AppError> { ... }
+    async fn undo(&self, ask: &TakeOut, answer: &i64, call: &Call, db: &DatabaseTransaction) -> Result<(), AppError> { ... }
+}
+let stock = start_part(&messaging, "stock", db.clone(), Stock);
+```
+
+Both services need `EventTables` and `SagaTables` in `Migrator::migrations`, and `start_relay`: what they say to each
+other goes through [the outbox and the inbox](#events-between-services), on any of the three brokers.
+
+- **It goes on after a kill**, of any of the processes at any moment. Each `act` and each `undo` counts once, for what is
+  done with `db`. A call to somebody else can happen twice: send `call.key()` as its `Idempotency-Key`.
+- **A 4xx of `act` says no**: what it did in `db` is undone, then the steps before, the last one first. After any other
+  error, a panic or no time left, it is tried again, as often as the settings of the broker say.
+- **No answer for an hour** (`step_timeout`) undoes the saga, and this step with it, if it was done. A part that comes back later
+  does not do it any more.
+- **An undo that goes on failing makes the saga stuck**: 5 times 15 minutes (`undo_timeout`), then an error in the log,
+  `ironwire.saga.stuck` and an alert. It waits for a person: `stuck` lists such sagas, `again` asks once more, and
+  `undone_by_hand` goes on without this step. Look before that one whether the part has undone it after all.
+- **`step_without_undo` is for what nothing takes back**, such as a mail. It stays done if a later step says no, so put it
+  last.
+- **It does not isolate.** Others see each step at once, and may use what will be undone: the last piece is gone for another
+  client, though its payment is refused a second later. Say what is not sure in the data (`reserved`, `pending`), let
+  `undo` add back a number and not write an old one, and expect that somebody has changed the row since.
+- **A saga keeps the steps that it began with.** For other steps, or another form of its data, give the new one another name,
+  and let the old one run until `ironwire.saga.open` is 0 for it. One that finds other steps than its own does nothing but
+  say so in the log.
+- A part does one step at a time. Start it several times to do more at once.
+- What a saga knows is JSON in the table `sagas`, for 30 days after its end (`keep`); parts forget what they were asked as soon as
+  it is over. Do not put secrets in it.
+
 ## E-mail
 
 `ironwire-mail` sends mails over SMTP, with `lettre` (0.11.26 of 2026-12-09). An
@@ -1517,6 +1568,7 @@ What is measured, without a line of code for it. The names are those of OpenTele
 | SQL | `db.client.operation.duration` by operation; `ironwire.db.errors` by kind |
 | the pool | `db.client.connection.count` by state, `.max`, `.pending_requests`, `.wait_time`, `.timeouts` |
 | calls | `http.client.request.duration` by method, service and status; `ironwire.client.circuits.open`; `ironwire.client.refused` |
+| sagas | `ironwire.saga.open`, `ironwire.saga.stuck`, `ironwire.saga.ended` by result |
 | events | `messaging.client.sent.messages`, `messaging.process.duration`, `ironwire.events.given_up`, `ironwire.events.lag` |
 | the outbox | `ironwire.outbox.events`, `.age`, `.aside` |
 | jobs | `ironwire.job.duration` by job and result |

@@ -73,6 +73,8 @@ mod rabbitmq;
 pub mod testing;
 
 pub use background::Background;
+#[doc(hidden)]
+pub use background::Stop;
 #[cfg(feature = "nats")]
 pub use config::MessagingConfig;
 pub use consumer::Handler;
