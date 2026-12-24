@@ -177,6 +177,8 @@ write("events", "Events and jobs", "The outbox, consumers, jobs and caches.", [
           help="One that is stuck waits for a person: an undo goes on failing."),
     panel("Sagas that ended", metrics("sum by (job, saga, result) (increase(ironwire_saga_ended_total{OF}[$__rate_interval]))", "{{job}} {{saga}}: {{result}}"), 12),
     row("Files, jobs and caches"),
+    panel("Entries of the audit log wait to be chained", metrics("max by (job) (ironwire_audit_waiting_seconds{OF})", "{{job}}"), 24, unit="s",
+          help="A second or so. If it grows, nothing chains them, and a change of them would not be seen."),
     panel("Files", metrics("sum by (job, direction) (rate(ironwire_files_transferred_bytes_total{OF}[$__rate_interval]))", "{{job}} {{direction}}"), 12, unit="Bps"),
     panel("Uploads that were refused", metrics("sum by (job, reason) (increase(ironwire_files_refused_total{OF}[$__rate_interval]))", "{{job}}: {{reason}}"), 12, empty="none"),
     panel("Runs of jobs", metrics("sum by (job_name, result) (increase(ironwire_job_duration_seconds_count{OF}[$__rate_interval]))", "{{job_name}} {{result}}")),

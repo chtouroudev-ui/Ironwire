@@ -99,6 +99,7 @@ they fit its version.
 - [limit how much one client can ask](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/limits.rs)
 - [do something once, however often it is sent](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/once.rs)
 - [take files from clients, and give them back](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/files.rs)
+- [write down who changed what](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/audit.rs)
 - [call another service](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/client.rs)
 - [send events between services](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/events.rs)
 - [do steps in several services, and undo them](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/saga.rs)

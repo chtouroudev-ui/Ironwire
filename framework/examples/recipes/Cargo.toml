@@ -12,6 +12,7 @@ license = "Apache-2.0"
 # For its macros. What it can do is chosen by ironwire-graphql.
 async-graphql = { version = "7.2", default-features = false }
 async-trait = "0.1"
+ironwire-audit = { path = "../../ironwire-audit", features = ["security"] }
 ironwire-batch = { path = "../../ironwire-batch" }
 ironwire-cache = { path = "../../ironwire-cache" }
 ironwire-client = { path = "../../ironwire-client" }

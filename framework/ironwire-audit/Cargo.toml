@@ -1,0 +1,33 @@
+[package]
+name = "ironwire-audit"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Who changed what and when in an ironwire-web application, in PostgreSQL, where a change of the log can be seen"
+license = "Apache-2.0"
+
+[features]
+# `Entry::by`, with the users of `ironwire-security`.
+security = ["dep:ironwire-security"]
+
+[dependencies]
+async-trait = "0.1"
+hmac = "0.13"
+http-body = "1"
+ironwire-data = { path = "../ironwire-data" }
+ironwire-security = { path = "../ironwire-security", optional = true }
+ironwire-web = { path = "../ironwire-web" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+tracing = "0.1"
+
+[[test]]
+name = "audit"
+required-features = ["security"]
+
+[dev-dependencies]
+http-body-util = "0.1"
+ironwire-data = { path = "../ironwire-data", features = ["testing"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

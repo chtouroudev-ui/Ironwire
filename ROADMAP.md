@@ -646,7 +646,7 @@ will be tested and not proven. From number 3 on, a module comes with its recipe 
 9. **Server-sent events**, over HTTP/1.1, 2 and 3: a client that comes back goes on where it was, one that
    reads too slowly is dropped, and several instances share them.
    - Gate: a browser that loses its connection misses nothing that is still kept.
-10. **An audit log.** Who changed what and when, in the transaction of the change, in a table to which the
+10. **An audit log** (done, before number 7, which writes into it). Who changed what and when, in the transaction of the change, in a table to which the
     application can only add, with a chain of hashes.
     - Gate: a line that was changed or taken away by the application's own user is refused, or found.
 11. **Several customers in one application.** The customer comes from who is signed in, never from a header

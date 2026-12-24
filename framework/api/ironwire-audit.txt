@@ -1,0 +1,100 @@
+pub mod ironwire_audit
+pub enum ironwire_audit::Broken
+pub ironwire_audit::Broken::Changed
+pub ironwire_audit::Broken::Changed::position: i64
+pub ironwire_audit::Broken::Missing
+pub ironwire_audit::Broken::Missing::position: i64
+pub ironwire_audit::Broken::OtherHead
+pub ironwire_audit::Broken::OtherHead::position: i64
+pub ironwire_audit::Broken::Unchained
+pub ironwire_audit::Broken::Unchained::id: i64
+impl core::error::Error for ironwire_audit::Broken
+impl core::fmt::Display for ironwire_audit::Broken
+pub fn ironwire_audit::Broken::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_audit::Audit
+impl ironwire_audit::Audit
+pub async fn ironwire_audit::Audit::chain(&self, &ironwire_data::database::Database) -> core::result::Result<(), sqlx_core::error::Error>
+pub async fn ironwire_audit::Audit::head(&self, &ironwire_data::database::Database, &str) -> core::result::Result<core::option::Option<ironwire_audit::Head>, ironwire_web::error::AppError>
+pub fn ironwire_audit::Audit::hide(self, &str) -> ironwire_audit::Audit
+pub fn ironwire_audit::Audit::new(ironwire_audit::AuditConfig) -> core::io::error::Result<ironwire_audit::Audit>
+pub async fn ironwire_audit::Audit::record(&self, &sea_orm::database::transaction::DatabaseTransaction, ironwire_audit::Entry) -> core::result::Result<(), ironwire_web::error::AppError>
+pub fn ironwire_audit::Audit::show(self, &str) -> ironwire_audit::Audit
+pub fn ironwire_audit::Audit::start(&self, ironwire_data::database::Database) -> ironwire_audit::Running
+pub async fn ironwire_audit::Audit::verify(&self, &ironwire_data::database::Database, &str, core::option::Option<&ironwire_audit::Head>) -> core::result::Result<core::result::Result<ironwire_audit::Checked, ironwire_audit::Broken>, ironwire_web::error::AppError>
+impl ironwire_audit::Audit
+pub fn ironwire_audit::Audit::export(&self, ironwire_data::database::Database, &str, i64) -> ironwire_web::body::Body
+pub async fn ironwire_audit::Audit::find(&self, &ironwire_data::database::Database, &ironwire_audit::Filter) -> core::result::Result<alloc::vec::Vec<ironwire_audit::Record>, ironwire_web::error::AppError>
+pub fn ironwire_audit::Audit::verify_export(&self, impl alloc::io::buf_read::BufRead, core::option::Option<&ironwire_audit::Head>, core::option::Option<&ironwire_audit::Head>) -> core::io::error::Result<core::result::Result<ironwire_audit::Checked, ironwire_audit::Broken>>
+impl core::fmt::Debug for ironwire_audit::Audit
+pub fn ironwire_audit::Audit::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_audit::AuditConfig
+pub ironwire_audit::AuditConfig::key: alloc::string::String
+impl ironwire_audit::AuditConfig
+pub fn ironwire_audit::AuditConfig::from_env() -> core::io::error::Result<ironwire_audit::AuditConfig>
+pub fn ironwire_audit::AuditConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_audit::AuditConfig>
+pub fn ironwire_audit::AuditConfig::new(impl core::convert::Into<alloc::string::String>) -> ironwire_audit::AuditConfig
+impl core::fmt::Debug for ironwire_audit::AuditConfig
+pub fn ironwire_audit::AuditConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_audit::AuditTables
+impl ironwire_audit::AuditTables
+pub fn ironwire_audit::AuditTables::for_role(self, &str) -> ironwire_audit::AuditTables
+pub fn ironwire_audit::AuditTables::keep(self, core::time::Duration) -> ironwire_audit::AuditTables
+pub fn ironwire_audit::AuditTables::new() -> ironwire_audit::AuditTables
+impl sea_orm_migration::MigrationName for ironwire_audit::AuditTables
+pub fn ironwire_audit::AuditTables::name(&self) -> &str
+impl sea_orm_migration::MigrationTrait for ironwire_audit::AuditTables
+pub fn ironwire_audit::AuditTables::down<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 sea_orm_migration::manager::SchemaManager<'_>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), sea_orm::error::DbErr>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn ironwire_audit::AuditTables::up<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 sea_orm_migration::manager::SchemaManager<'_>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), sea_orm::error::DbErr>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub struct ironwire_audit::Checked
+pub ironwire_audit::Checked::first: i64
+pub ironwire_audit::Checked::head: core::option::Option<ironwire_audit::Head>
+pub ironwire_audit::Checked::waiting: i64
+pub struct ironwire_audit::Entry
+impl ironwire_audit::Entry
+pub fn ironwire_audit::Entry::by(&ironwire_security::user::AuthUser, &str) -> ironwire_audit::Entry
+pub fn ironwire_audit::Entry::by_id(&str, &str, &str) -> ironwire_audit::Entry
+pub fn ironwire_audit::Entry::by_itself(&str, &str) -> ironwire_audit::Entry
+pub fn ironwire_audit::Entry::changed(self, &impl serde_core::ser::Serialize, &impl serde_core::ser::Serialize) -> core::result::Result<ironwire_audit::Entry, ironwire_web::error::AppError>
+pub fn ironwire_audit::Entry::created(self, &impl serde_core::ser::Serialize) -> core::result::Result<ironwire_audit::Entry, ironwire_web::error::AppError>
+pub fn ironwire_audit::Entry::deleted(self, &impl serde_core::ser::Serialize) -> core::result::Result<ironwire_audit::Entry, ironwire_web::error::AppError>
+pub fn ironwire_audit::Entry::on(self, &str, impl core::fmt::Display) -> ironwire_audit::Entry
+pub fn ironwire_audit::Entry::request(self, &ironwire_web::extract::RequestId) -> ironwire_audit::Entry
+pub fn ironwire_audit::Entry::tenant(self, &str) -> ironwire_audit::Entry
+pub fn ironwire_audit::Entry::via(self, &str) -> ironwire_audit::Entry
+pub fn ironwire_audit::Entry::with(self, &str, impl serde_core::ser::Serialize) -> core::result::Result<ironwire_audit::Entry, ironwire_web::error::AppError>
+pub struct ironwire_audit::Filter
+pub ironwire_audit::Filter::action: core::option::Option<alloc::string::String>
+pub ironwire_audit::Filter::actor: core::option::Option<alloc::string::String>
+pub ironwire_audit::Filter::before: core::option::Option<i64>
+pub ironwire_audit::Filter::from: core::option::Option<alloc::string::String>
+pub ironwire_audit::Filter::issuer: core::option::Option<alloc::string::String>
+pub ironwire_audit::Filter::item: core::option::Option<alloc::string::String>
+pub ironwire_audit::Filter::kind: core::option::Option<alloc::string::String>
+pub ironwire_audit::Filter::most: core::option::Option<i64>
+pub ironwire_audit::Filter::tenant: alloc::string::String
+pub ironwire_audit::Filter::to: core::option::Option<alloc::string::String>
+pub struct ironwire_audit::Head
+pub ironwire_audit::Head::position: i64
+pub ironwire_audit::Head::tenant: alloc::string::String
+impl core::fmt::Display for ironwire_audit::Head
+pub fn ironwire_audit::Head::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::str::traits::FromStr for ironwire_audit::Head
+pub type ironwire_audit::Head::Err = &'static str
+pub fn ironwire_audit::Head::from_str(&str) -> core::result::Result<ironwire_audit::Head, &'static str>
+pub struct ironwire_audit::Record
+pub ironwire_audit::Record::action: alloc::string::String
+pub ironwire_audit::Record::actor: alloc::string::String
+pub ironwire_audit::Record::at: alloc::string::String
+pub ironwire_audit::Record::changes: alloc::string::String
+pub ironwire_audit::Record::id: i64
+pub ironwire_audit::Record::issuer: alloc::string::String
+pub ironwire_audit::Record::item: alloc::string::String
+pub ironwire_audit::Record::kind: alloc::string::String
+pub ironwire_audit::Record::request: alloc::string::String
+pub ironwire_audit::Record::tenant: alloc::string::String
+pub ironwire_audit::Record::via: alloc::string::String
+impl sqlx_core::from_row::FromRow<'_, sqlx_postgres::row::PgRow> for ironwire_audit::Record
+pub fn ironwire_audit::Record::from_row(&sqlx_postgres::row::PgRow) -> core::result::Result<ironwire_audit::Record, sqlx_core::error::Error>
+pub struct ironwire_audit::Running
+impl ironwire_audit::Running
+pub async fn ironwire_audit::Running::stop(self)

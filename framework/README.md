@@ -32,6 +32,7 @@ short, from the repository root, once the core is built (`scripts/build-core.sh`
 | `ironwire-client` | HTTP calls to other services: time limits, retries, a circuit breaker |
 | `ironwire-limits` | so many requests for each address, user or key, counted by one instance or by all in Redis |
 | `ironwire-idempotency` | requests that count once however often they are sent, with PostgreSQL |
+| `ironwire-audit` | who changed what and when, in the transaction of the change, in a log that shows whether somebody has changed it |
 | `ironwire-messaging` | events between services with NATS JetStream, RabbitMQ or Kafka: none lost, none applied twice, and one that is too long does not hold up the others |
 | `ironwire-files` | files that clients send: read as they arrive, with limits, checked by their content, on a disk or in S3, with links that end |
 | `ironwire-mail` | e-mail over SMTP, encrypted; text of a client makes no other header or recipient |
@@ -1580,6 +1581,43 @@ What it does not do: parts of a file (`Range`), so a film cannot be wound forwar
 uploads from the browser right into the bucket; a search for viruses; smaller pictures; encryption on a disk; the roles of
 machines at Amazon instead of keys. Static files are something else: leave them to a web server.
 
+## Who changed what
+
+`ironwire-audit` writes who changed what and when, in the transaction of the change: if the change is there, its entry is too.
+[`audit.rs`](examples/recipes/src/bin/audit.rs) is a whole application.
+
+```rust
+let entry = Entry::by(&user, "note.changed").on("note", id).request(&request_id).changed(&before, &after)?;
+audit.record(&transaction, entry).await?;            // {"title":{"from":"tea","to":"coffee"}}
+transaction.commit().await?;
+
+let chaining = audit.start(db.clone());              // in main
+audit.verify(&db, "", None).await?;                  // in a job each night: is the log what was written?
+```
+
+- `changed` keeps only the fields that are not the same, `created` and `deleted` all of them, `with` one more. A text of more
+  than 2 KiB is kept as its length and hash. An entry with more than 256 KiB is an error, and undoes the change.
+- **Secrets are left out** by the name of the field: `password`, `secret`, `token`, `cookie` and so on, and what `hide("iban")`
+  names. The entry says only that they changed. A secret in a field with another name is written.
+- **The application can add to the log, and cannot change it**, if it has a role of its own in the database:
+  `AuditTables::new().for_role("shop_app")`, with migrations by another role. Without that it can, and says so at its start.
+- **A chain shows what somebody else changed.** Each entry gets a hash (HMAC-SHA-256 with `AUDIT_KEY`) of itself and of the one
+  before, within a second or so. `verify` finds one that was changed, moved, put in or taken out.
+- `find` reads the log by person, item, action and time. `export` streams it as lines of JSON, and `verify_export` checks
+  those without the database.
+- `keep(...)` deletes entries that are older, from the beginning of the chain on, and remembers where it began again.
+- An entry can belong to a customer (`tenant`), who then has a chain of their own.
+
+What it does not say:
+
+- **Who has `AUDIT_KEY` can write a new chain**, so whoever controls the application can. It protects from who has the database.
+- Entries that are not chained yet, of the last second or so, can go without a trace.
+- A chain that ends early is still a chain. `verify` sees that only with a `Head` that was kept somewhere else: the log of the
+  application has one each hour.
+- Only what goes through `record` is in it. Nobody notices a change without one, or one that was made by hand.
+- Keep the key as long as the log: another key cannot verify what is there. It cannot be changed for a new one yet.
+- What is in the log stays for as long as `keep` says, also about a person who wants to be forgotten: write an ID, and not a name.
+
 ## E-mail
 
 `ironwire-mail` sends mails over SMTP, with `lettre` (0.11.26 of 2026-12-09). An
@@ -1662,6 +1700,7 @@ What is measured, without a line of code for it. The names are those of OpenTele
 | the pool | `db.client.connection.count` by state, `.max`, `.pending_requests`, `.wait_time`, `.timeouts` |
 | calls | `http.client.request.duration` by method, service and status; `ironwire.client.circuits.open`; `ironwire.client.refused` |
 | files | `ironwire.files.transferred` by direction, `ironwire.files.refused` by reason |
+| the audit log | `ironwire.audit.waiting`: for how long the oldest entry waits to be chained |
 | sagas | `ironwire.saga.open`, `ironwire.saga.stuck`, `ironwire.saga.ended` by result |
 | events | `messaging.client.sent.messages`, `messaging.process.duration`, `ironwire.events.given_up`, `ironwire.events.lag` |
 | the outbox | `ironwire.outbox.events`, `.age`, `.aside` |
