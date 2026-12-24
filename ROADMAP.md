@@ -574,6 +574,14 @@ is around it.
    application, and a template so that one command starts a project.
    - Gate: someone who has not seen the project follows the tutorial to
      the end with no help.
+   - Done: [docs/getting-started.md](docs/getting-started.md) goes from an
+     empty folder to a server with HTTPS, and `scripts/test-guide.sh` runs
+     its commands, but for those that need a server; the API docs have no
+     warning, and each crate but `ironwire-core` has an example. One command
+     starts a project, `scripts/new-app.sh`, from a clone. Left: that
+     somebody else follows it; and a template for `cargo generate`, which
+     needs `ironwire-data` on crates.io, since a template without a clone
+     has nothing else to take it from.
 4. **Security over time.** `SECURITY.md` (how to report a flaw, and what
    happens then), automatic updates of dependencies, and `cargo audit` in
    CI. An outside review of sign-in, the most exposed part, is for the

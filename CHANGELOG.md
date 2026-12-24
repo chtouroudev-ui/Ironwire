@@ -9,6 +9,8 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 
 ### Added
 
+- The template for an application can put HTTPS in front of it (`docker compose --profile https`), and
+  `docs/getting-started.md` goes on to a server.
 - The public items of each crate, in `framework/api/`, and the rules for versions (`docs/stability.md`).
 
 ### Changed
@@ -17,6 +19,11 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 - Not shown in the documents any more, and no promise: `log_layer`, `upgrade::is_https` and
   `trace::{Tracer, set_tracer, adopt, inject}` of `ironwire-web`, and `testing` of `ironwire-messaging`. They
   are for the other crates here, and still compile.
+
+### Fixed
+
+- The container image of an application from the template builds again. It did not since 0.13.0:
+  [what to change](docs/upgrading.md#from-012-to-013) in one that you have.
 
 ## 0.14.0, 2026-12-23
 

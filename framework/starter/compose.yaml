@@ -28,7 +28,7 @@ services:
     build:
       context: .
       args: { IRONWIRE: "../" }
-      additional_contexts: { ironwire: "../" }
+      additional_contexts: { ironwire: "../", interface: "../../ffi" }
     depends_on: { db: { condition: service_healthy } }
     environment:
       DATABASE_URL: postgres://app:${APP_PASSWORD}@db:5432/starter
