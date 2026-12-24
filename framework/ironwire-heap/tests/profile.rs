@@ -72,7 +72,17 @@ async fn it_names_the_function_that_leaks() {
         std::fs::write(path, pprof.body()).unwrap();
     }
 
-    // One at a time.
+    // One at a time, also for those who do not go through `Manage`.
+    let begin = std::sync::Barrier::new(4);
+    let refused: usize = std::thread::scope(|scope| {
+        let ask = || {
+            begin.wait();
+            ironwire_heap::profile(false).is_err() as usize
+        };
+        let all: Vec<_> = (0..4).map(|_| scope.spawn(ask)).collect();
+        all.into_iter().map(|it| it.join().unwrap()).sum()
+    });
+    assert!((1..4).contains(&refused), "{refused}");
     let (a, b) = tokio::join!(ask("/heap"), ask("/heap"));
     let mut statuses = [a.status().as_u16(), b.status().as_u16()];
     statuses.sort();

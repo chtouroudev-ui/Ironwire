@@ -287,6 +287,12 @@ mod tests {
     }
 
     #[test]
+    fn a_method_that_is_made_up_has_no_name() {
+        assert_eq!(method(&http::Method::PATCH), "PATCH");
+        assert_eq!(method(&http::Method::from_bytes(b"X1234").unwrap()), "_OTHER");
+    }
+
+    #[test]
     fn names_are_there_once() {
         let mut names: Vec<_> = ALL.iter().map(|it| it.name).collect();
         names.sort();

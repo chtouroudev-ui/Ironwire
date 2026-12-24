@@ -78,7 +78,7 @@ fn dump(text: &mut [u8]) -> Result<usize, BoxError> {
             drop(to);
             result
         });
-        let read = read(from, text, has_ended);
+        let read = read(from, text, has_ended, LONGEST);
         // It closed its end, so that a writer that is not done gets an error, and ends.
         let written = writer.join().map_err(|_| "the thread that writes the profile has panicked")?;
         let length = read?;
@@ -88,7 +88,7 @@ fn dump(text: &mut [u8]) -> Result<usize, BoxError> {
 }
 
 /// Asks for no memory: while jemalloc writes, that could wait for jemalloc.
-fn read(from: io::PipeReader, text: &mut [u8], has_ended: &AtomicBool) -> io::Result<usize> {
+fn read(from: io::PipeReader, text: &mut [u8], has_ended: &AtomicBool, longest: Duration) -> io::Result<usize> {
     let begin = Instant::now();
     let mut from = from;
     let mut length = 0;
@@ -105,7 +105,7 @@ fn read(from: io::PipeReader, text: &mut [u8], has_ended: &AtomicBool) -> io::Re
                 Err(error) => return Err(error),
             }
         }
-        if begin.elapsed() > LONGEST && !has_ended.load(Ordering::Acquire) {
+        if begin.elapsed() > longest && !has_ended.load(Ordering::Acquire) {
             return Err(io::Error::from(io::ErrorKind::TimedOut));
         }
     }
@@ -156,6 +156,23 @@ fn parse(text: &str) -> Result<Vec<Stack>, BoxError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn it_ends() {
+        let has_ended = AtomicBool::new(false);
+        let short = Duration::from_millis(100);
+        // Nothing comes, and nobody closes it.
+        let (from, _to) = io::pipe().unwrap();
+        let error = read(from, &mut [0; 8], &has_ended, short).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        for (length, is_ok) in [(7, true), (8, false), (9, false)] {
+            let (from, mut to) = io::pipe().unwrap();
+            io::Write::write_all(&mut to, &[1; 9][..length]).unwrap();
+            drop(to);
+            let result = read(from, &mut [0; 8], &has_ended, short);
+            assert_eq!(result.is_ok(), is_ok, "{length}: {result:?}");
+        }
+    }
 
     #[test]
     fn a_profile() {

@@ -56,6 +56,8 @@ async fn run(collector: Collector) {
     }
     assert_eq!(client.get("/broken").send().await.unwrap().status(), 500);
     assert_eq!(client.get("/items/hunter5").header(ironwire_web::header::HOST, "a b".parse().unwrap()).send().await.unwrap().status(), 400);
+    // This belongs to no request, so it has no span, or each look into the outbox would have one.
+    sqlx::query("SELECT 'of nobody'").execute(&shop.db).await.unwrap();
     // Both connections are taken, and somebody waits.
     let (one, two) = (shop.db.begin().await.unwrap(), shop.db.begin().await.unwrap());
     let waits = tokio::spawn({
@@ -112,6 +114,7 @@ async fn run(collector: Collector) {
     assert!(!format!("{metrics:?}").contains("hunter"));
     for span in spans.iter().filter(|it| it.attributes.contains_key("db.query.text")) {
         assert!(!format!("{span:?}").contains("hunter"), "{span:?}");
+        assert!(spans.iter().any(|it| it.id == span.parent), "{span:?}");
     }
     shop.db.close().await;
     test.remove().await;
