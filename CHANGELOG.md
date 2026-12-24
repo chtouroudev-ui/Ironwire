@@ -26,15 +26,18 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 - `ironwire-cache`: `named`, the name of a cache in the metrics.
 - `ironwire-limits`: so many requests for each address, user or key, counted by one instance or by all in Redis.
 - `ironwire-idempotency`: requests with an `Idempotency-Key` count once, and a repeat gets the same answer.
+- `ironwire-files`: forms with files, read while they arrive and checked by their content, on a disk or in S3, with links that end.
 - `ironwire-saga`: work of several steps in several services, with an undo for each step, that goes on after a kill.
 - `ironwire-grpc`: gRPC services on the HTTP/2 of `ironwire-web`, with limits, deadlines, sign-in and health; and calls to others.
 - `ironwire-security`: `AuthUser::expires`; `ironwire-websocket`: `until`, so that a conversation ends with a sign-in.
-- `ironwire-web`: `Methods::streamed`, for handlers that read a body while it arrives, and trailers in answers over HTTP/2 and HTTP/3.
-- `scripts/fuzz-framework.sh` fuzzes what reads bytes from outside, with eight targets.
+- `ironwire-web`: `Methods::streamed`, for handlers that read a body while it arrives, over all versions of HTTP, and trailers in answers over HTTP/2 and HTTP/3.
+- `scripts/fuzz-framework.sh` fuzzes what reads bytes from outside, with nine targets.
 - The public items of each crate, in `framework/api/`, and the rules for versions (`docs/stability.md`).
 
 ### Changed
 
+- `ironwire-data`: a text with U+0000, which PostgreSQL cannot store, is a 422 and not a 500, and `DataError::is_invalid_text` says so.
+- `ironwire-web`: over HTTP/3, a body for which `MAX_BODIES_BYTES` has no room ends only its request, and not the connection.
 - `/ready`, the health of `ironwire-manage` and that of `ironwire-grpc` check once a second at most, also when those who
   ask do not wait. All who ask within a second get the same answer.
 - `ironwire-test`: a `Host` that a test sends takes the place of `Host: test`, and is no second one.

@@ -4,6 +4,7 @@ use ironwire_graphql::Graph;
 use ironwire_web::*;
 use ironwire_websocket::WebSocketUpgrade;
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 use std::sync::LazyLock;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex, split};
 use tokio::runtime::{Builder, Runtime};
@@ -54,6 +55,7 @@ fn app() -> App {
     let graph = Graph::new(Root, async_graphql::EmptyMutation).finish();
     Router::new()
         .route("/", get(async || "hello").post(async |body: Bytes| body))
+        .route("/stream", post(async |body: Bytes| body).streamed(Duration::from_secs(20)))
         .route("/items/:id", get(async |Path(id): Path<u32>, Query(it): Query<Fields>| format!("{id} {it:?}")))
         .route("/names/:name/:more", get(async |Path(it): Path<(String, String)>| format!("{it:?}")))
         .route("/form", post(async |Form(it): Form<Fields>| Json(it)))

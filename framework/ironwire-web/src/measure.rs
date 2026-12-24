@@ -79,6 +79,8 @@ metrics! {
     CACHE_LIMIT "ironwire.cache.limit" Level "{unit}" "The limit of a cache";
     LIMITED "ironwire.limit.refused" Count "{request}" "Requests over a limit of a client, by the name of the limit, or that it could not count";
     ONCE "ironwire.idempotency.requests" Count "{request}" "Requests with an Idempotency-Key: first, again, too_soon or not_the_same";
+    FILES_BYTES "ironwire.files.transferred" Count "By" "Bytes of files that were saved or opened, by direction";
+    FILES_REFUSED "ironwire.files.refused" Count "{upload}" "Forms with files that were refused, by reason";
     MEMORY "process.memory.usage" Level "By" "Physical memory that the process has";
     DESCRIPTORS "process.unix.file_descriptor.count" Level "{file_descriptor}" "Open files, sockets and pipes";
     DESCRIPTORS_LIMIT "ironwire.process.descriptors.limit" Level "{file_descriptor}" "How many there may be";

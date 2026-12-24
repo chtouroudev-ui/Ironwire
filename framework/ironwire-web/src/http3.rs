@@ -8,6 +8,7 @@
 //! streams and control frames without end, handlers whose stream was reset, answers that end in
 //! the middle, and an address that the client only claims to have moved to.
 
+use crate::body::NoRoom;
 use crate::connection::{DRAIN, asked_to_leave};
 use crate::exchange::{CONNECTION_WINDOW, Cut, Exchange, Gone, Load, MOST_HEAD, MOST_REQUESTS, Part, WINDOW, Wire};
 use crate::server::{Seat, Share, Shared, Stage};
@@ -411,11 +412,15 @@ impl quic::RecvStream for In {
     fn poll_data(&mut self, cx: &mut Context<'_>) -> Poll<Result<Option<Bytes>, StreamErrorIncoming>> {
         let most = match &self.kind {
             Kind::Request(side) => {
-                let left = lock(&side.read).left;
-                if left == 0 {
+                let read = lock(&side.read);
+                if read.is_full {
+                    // A piece is missing: `h3` would take the next one for a broken frame, and end the connection.
+                    return Poll::Ready(Err(StreamErrorIncoming::Unknown(NoRoom.into())));
+                }
+                if read.left == 0 {
                     side.reject();
                 }
-                left.min(CHUNK)
+                read.left.min(CHUNK)
             }
             Kind::Other(..) => CHUNK,
         };
@@ -436,7 +441,7 @@ impl quic::RecvStream for In {
                 if !read.part.add(bytes.len()) {
                     read.is_full = true;
                     side.reject();
-                    return Poll::Ready(Err(StreamErrorIncoming::Unknown("MAX_BODIES_BYTES is reached".into())));
+                    return Poll::Ready(Err(StreamErrorIncoming::Unknown(NoRoom.into())));
                 }
             }
             Kind::Other(conn, cost) => {
@@ -704,7 +709,7 @@ async fn serve(
     side.code.store(Code::H3_INTERNAL_ERROR.value(), Ordering::Relaxed);
     let wire = Stream { stream, side, stopped, first: None };
     let wait = shared.config.write_timeout;
-    let mut exchange = Exchange { wire, peer: Some(peer), shared, load };
+    let mut exchange = Exchange { wire, peer: Some(peer), shared, load, feed: None };
     exchange.serve(request.into_parts().0).await?;
     // Until the client has all of it, so that the connection does not end before.
     match timeout(wait, &mut exchange.wire.stopped).await {

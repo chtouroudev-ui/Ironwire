@@ -7,7 +7,9 @@ use common::*;
 use h3::error::Code;
 use ironwire_web::*;
 use quinn::{ReadError, ReadToEndError, RecvStream, SendStream, TransportConfig, VarInt};
+use std::future::poll_fn;
 use std::net::{SocketAddr, UdpSocket};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
@@ -1424,8 +1426,12 @@ async fn a_client_that_vanishes() {
     });
     client.join().unwrap();
     assert_eq!(server.seen.now.load(Relaxed), 1);
-    sleep(Duration::from_secs(33)).await;
-    assert_eq!(server.seen.now.load(Relaxed), 0);
+    // After 30 s of silence, which begin with the last that was sent to it.
+    let begin = Instant::now();
+    while server.seen.now.load(Relaxed) > 0 {
+        assert!(begin.elapsed() < Duration::from_secs(45));
+        sleep(SHORT).await;
+    }
 }
 
 #[tokio::test]
@@ -1473,5 +1479,78 @@ async fn much_at_once() {
     });
     for client in clients.collect::<Vec<_>>() {
         client.await.unwrap();
+    }
+}
+
+/// Handlers that read a body while the client sends it.
+#[tokio::test]
+async fn bodies_in_parts() {
+    let app = |seen: Seen| {
+        let longest = PATIENCE;
+        let echo = async |request: Request| Response::new(request.into_body());
+        let stuck = async |State(seen): State<Seen>, body: Request| {
+            seen.now.fetch_add(1, Relaxed);
+            let _here = Counts(seen);
+            let mut body = body.into_body();
+            while let Some(Ok(_)) = poll_fn(|cx| http_body::Body::poll_frame(Pin::new(&mut body), cx)).await {}
+            std::future::pending::<()>().await;
+        };
+        let router = Router::new().route("/echo", post(echo).streamed(longest));
+        let router = router.route("/length", post(async |body: Bytes| body.len().to_string()).streamed(longest));
+        router.route("/stuck", post(stuck).streamed(longest)).with_state(seen)
+    };
+    let server = start_with(Config { max_body: 100, ..quiet() }, |it| it.http3 = true, app).await;
+    let mut client = server.client().await;
+    let request = |path: &str| http::Request::post(format!("https://localhost{path}")).body(()).unwrap();
+    let mut stream = client.send_request(request("/echo")).await.unwrap();
+    assert_eq!(timeout(PATIENCE, stream.recv_response()).await.unwrap().unwrap().status(), 200);
+    for part in ["one", "two", &"x".repeat(5000)] {
+        stream.send_data(part.to_string().into()).await.unwrap();
+        let mut back = String::new();
+        while back.len() < part.len() {
+            let mut data = timeout(PATIENCE, stream.recv_data()).await.unwrap().unwrap().unwrap();
+            back += std::str::from_utf8(&data.copy_to_bytes(data.remaining())).unwrap();
+        }
+        assert_eq!(back, part);
+    }
+    stream.finish().await.unwrap();
+    assert!(timeout(PATIENCE, stream.recv_data()).await.unwrap().unwrap().is_none());
+    // An argument that takes all of it has its limit, and a body has the length that it says.
+    for (length, says, status) in [(100, 100, 200), (101, 101, 413), (99, 100, 400), (8, 5, 400)] {
+        let mut request = request("/length");
+        request.headers_mut().insert("content-length", says.into());
+        let mut stream = client.send_request(request).await.unwrap();
+        stream.send_data(vec![0; length].into()).await.unwrap();
+        stream.finish().await.unwrap();
+        assert_eq!(timeout(PATIENCE, stream.recv_response()).await.unwrap().unwrap().status(), status);
+    }
+    // A handler never gets more than the request says.
+    let mut long = request("/echo");
+    long.headers_mut().insert("content-length", 5.into());
+    let mut stream = client.send_request(long).await.unwrap();
+    stream.send_data(vec![0; 8].into()).await.unwrap();
+    if let Ok(answer) = timeout(PATIENCE, stream.recv_response()).await.unwrap() {
+        assert_eq!(answer.status(), 200);
+        assert!(!matches!(timeout(PATIENCE, stream.recv_data()).await.unwrap(), Ok(Some(_))));
+    }
+    // Who takes it back while the handler reads.
+    let mut stream = client.send_request(request("/stuck")).await.unwrap();
+    let becomes = async |count: usize| {
+        let end = Instant::now() + PATIENCE;
+        while server.seen.now.load(Relaxed) != count {
+            assert!(Instant::now() < end);
+            sleep(Duration::from_millis(5)).await;
+        }
+    };
+    becomes(1).await;
+    stream.stop_stream(Code::H3_REQUEST_CANCELLED);
+    becomes(0).await;
+}
+
+struct Counts(Seen);
+
+impl Drop for Counts {
+    fn drop(&mut self) {
+        self.0.now.fetch_sub(1, Relaxed);
     }
 }

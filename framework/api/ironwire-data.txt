@@ -47,6 +47,7 @@ pub struct ironwire_data::DataError(_)
 impl ironwire_data::DataError
 pub fn ironwire_data::DataError::cause(&self) -> &sea_orm::error::DbErr
 pub fn ironwire_data::DataError::is_exclusion_violation(&self) -> bool
+pub fn ironwire_data::DataError::is_invalid_text(&self) -> bool
 pub fn ironwire_data::DataError::is_temporary(&self) -> bool
 pub fn ironwire_data::DataError::is_unique_violation(&self) -> bool
 impl core::convert::From<ironwire_data::DataError> for ironwire_web::error::AppError

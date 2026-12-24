@@ -16,6 +16,7 @@ lines which crates and settings it needs. CI runs all tests, on real servers. Un
 | sign users in with LDAP | [ldap.rs](src/bin/ldap.rs) |
 | limit how much one client can ask | [limits.rs](src/bin/limits.rs) |
 | do something once, however often it is sent | [once.rs](src/bin/once.rs) |
+| take files from clients, and give them back | [files.rs](src/bin/files.rs) |
 | call another service | [client.rs](src/bin/client.rs) |
 | send events between services | [events.rs](src/bin/events.rs) |
 | do steps in several services, and undo them | [saga.rs](src/bin/saga.rs) |

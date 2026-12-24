@@ -191,6 +191,11 @@ async fn a_value_is_only_a_value() {
         assert_eq!(found, [Loose { id: Some(1 + count as i32), value: value.clone() }]);
     }
     assert_eq!(LOOSE.count(&db, all()).await.unwrap(), 1 + evil.len() as u64);
+    // A text can have U+0000, other than in PostgreSQL.
+    let zero = Loose { id: Some(99), value: "a\0b".into() };
+    LOOSE.insert(&db, &zero).await.unwrap();
+    assert_eq!(LOOSE.find(&db, all().eq("value", "a\0b"), Page::of(9)).await.unwrap(), [zero]);
+    assert_eq!(LOOSE.count(&db, all().eq("value", "a")).await.unwrap(), 0);
 
     // In a handler, a type that is no text is refused before that.
     #[derive(Deserialize)]

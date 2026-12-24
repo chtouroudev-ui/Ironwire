@@ -6,10 +6,12 @@
 //! here if HTTP/1.1 would refuse it, and the limits of a head are the same. This does not prove
 //! that the client sent what was decoded.
 
+use crate::body::NoRoom;
 use crate::connection::{
     FREE, Refusal, Unread, WRITE, has_no_body, length_of, read_head, try_later, with_date, write_head,
 };
-use crate::server::{Held, Share, Shared, allow, answer, answer_in, refuse};
+use crate::pipe::{Feeder, pipe};
+use crate::server::{Held, Holds, Room, Share, Shared, allow, answer, answer_in, refuse};
 use crate::{AppError, Body, Request, Response};
 use bytes::{Bytes, BytesMut};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Version, header};
@@ -19,7 +21,7 @@ use std::net::SocketAddr;
 use std::pin::pin;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::task::{Context, Poll};
+use std::task::{Context, Poll, ready};
 use std::time::Duration;
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
@@ -90,9 +92,7 @@ impl Load {
             None => self.share.bytes.fetch_sub(before - now, Ordering::Relaxed),
         };
         let config = &self.shared.config;
-        // Short of all of them, so that one address leaves some to the others.
-        let most = (config.max_bodies / 2).max(config.max_body);
-        used.held.set(now) && (now <= before || of_address <= most)
+        used.held.set(now) && (now <= before || of_address <= config.most_of_address())
     }
 
     /// Whether the answer of the next handler may be one too many for this address. Gives the free
@@ -270,25 +270,14 @@ impl Drop for Part {
     }
 }
 
-/// Where a handler that reads a stream says how much of it it holds, so that this counts as a body. In the
-/// extensions of its request.
-#[doc(hidden)]
-#[derive(Clone)]
-pub struct Room(Arc<Mutex<Part>>);
-
-impl Room {
-    /// So many bytes more. False if there are too many, for the server or for this client. They count until the last
-    /// clone of this is gone.
-    pub fn add(&self, bytes: usize) -> bool {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).add(bytes)
+impl Holds for Part {
+    fn add(&mut self, bytes: usize) -> bool {
+        Part::add(self, bytes)
     }
 
-    /// So many bytes now, instead of those before. False if there are too many, for the server or for this
-    /// client.
-    pub fn hold(&self, bytes: usize) -> bool {
-        let mut part = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        part.clear();
-        part.add(bytes)
+    fn hold(&mut self, bytes: usize) -> bool {
+        self.clear();
+        Part::add(self, bytes)
     }
 }
 
@@ -320,7 +309,7 @@ pub(crate) trait Wire: Send {
     fn head(&mut self, head: http::Response<()>, is_last: bool) -> impl Future<Output = Result<(), Gone>> + Send;
 
     /// The body of a request as a stream, instead of all that `poll_body` would give. None if this version
-    /// cannot do that.
+    /// cannot do that: then `poll_body` gives it to a handler that wants a stream.
     fn stream(&mut self) -> Option<Body> {
         None
     }
@@ -351,9 +340,43 @@ pub(crate) struct Exchange<W> {
     pub peer: Option<SocketAddr>,
     pub shared: Arc<Shared>,
     pub load: Arc<Load>,
+    pub feed: Option<Feed>,
+}
+
+/// Who gives a body to its handler in parts.
+pub(crate) struct Feed {
+    feeder: Feeder,
+    /// How much is left, if the request says how long its body is.
+    left: Option<usize>,
 }
 
 impl<W: Wire> Exchange<W> {
+    /// Gives the handler what it waits for. Done if the client is gone.
+    fn poll_feed(&mut self, cx: &mut Context<'_>) -> Poll<Gone> {
+        let Some(Feed { feeder, left }) = &mut self.feed else { return Poll::Pending };
+        while feeder.poll_wanted(cx).is_ready() {
+            match ready!(self.wire.poll_body(cx)) {
+                Some(Ok(bytes)) if left.is_none_or(|it| bytes.len() <= it) => {
+                    *left = left.map(|it| it - bytes.len());
+                    if !self.wire.hold(bytes.len()) {
+                        feeder.fail(NoRoom);
+                        continue;
+                    }
+                    // The handler says itself how much it keeps, with its `Room`.
+                    self.wire.let_go();
+                    feeder.give(bytes);
+                }
+                None if left.is_none_or(|it| it == 0) => feeder.end(),
+                Some(Ok(_)) | None => feeder.fail("the body does not have the length that the request says"),
+                Some(Err(gone)) => {
+                    feeder.fail("the client is gone");
+                    return Poll::Ready(gone);
+                }
+            }
+        }
+        Poll::Pending
+    }
+
     /// Done when the whole answer is written.
     pub async fn serve(&mut self, request: http::request::Parts) -> Result<(), Gone> {
         let is_head = request.method == Method::HEAD;
@@ -380,7 +403,8 @@ impl<W: Wire> Exchange<W> {
                         // Who has taken it back does not want what it does.
                         poll_fn(|cx| match answer.as_mut().poll(cx) {
                             Poll::Ready(it) => Poll::Ready(Ok(it)),
-                            Poll::Pending => self.wire.poll_gone(cx).map(|()| Err(Gone)),
+                            Poll::Pending if self.wire.poll_gone(cx).is_ready() => Poll::Ready(Err(Gone)),
+                            Poll::Pending => self.poll_feed(cx).map(Err),
                         })
                         .await?
                     }
@@ -433,9 +457,11 @@ impl<W: Wire> Exchange<W> {
         if !part.add(bytes + OF_A_REQUEST) {
             return Err(Refusal::Invalid(try_later("MAX_BODIES_BYTES is reached")));
         }
-        let (request, length, mut expects_continue) = check(head, config.max_body, W::VERSION)?;
-        // A client that waits for a 100 has a body.
-        let has_body = match expects_continue {
+        let streamed = self.shared.app.streamed(&head.method, head.uri.path());
+        let max_body = if streamed.is_some() { usize::MAX } else { config.max_body };
+        let (request, length, mut expects_continue) = check(head, max_body, W::VERSION)?;
+        // A client that waits for a 100 has a body. A handler that reads it in parts finds out itself.
+        let has_body = match expects_continue || (streamed.is_some() && length != Some(0)) {
             true => true,
             false => match timeout_at(due, self.wire.has_body()).await {
                 Ok(Ok(it)) => it,
@@ -456,15 +482,18 @@ impl<W: Wire> Exchange<W> {
             let _turn = self.load.turn().await?;
             allow(request.clone(), rule.clone(), &self.shared).await.map_err(Refusal::Invalid)?;
         }
-        if let Some(time) = self.shared.app.streamed(request.method(), request.uri().path())
-            && let Some(body) = self.wire.stream()
-        {
+        if let Some(time) = streamed {
+            let body = self.wire.stream().unwrap_or_else(|| {
+                let (feeder, body) = pipe();
+                self.feed = Some(Feed { feeder, left: length });
+                body
+            });
             if expects_continue {
                 self.wire.go_on().await;
             }
             *longest = Some(time);
             let mut request = request.map(|()| body);
-            request.extensions_mut().insert(Room(Arc::new(Mutex::new(Part::new(&self.load)))));
+            request.extensions_mut().insert(Room::new(Part::new(&self.load)));
             return Ok(Some(request));
         }
         let mut data = BytesMut::with_capacity(length.unwrap_or(0).min(FREE));
@@ -570,7 +599,8 @@ impl<W: Wire> Exchange<W> {
                 let mut next = pin!(body.frame());
                 poll_fn(|cx| match next.as_mut().poll(cx) {
                     Poll::Ready(it) => Poll::Ready(Ok(it)),
-                    Poll::Pending => self.wire.poll_gone(cx).map(|()| Err(Gone)),
+                    Poll::Pending if self.wire.poll_gone(cx).is_ready() => Poll::Ready(Err(Gone)),
+                    Poll::Pending => self.poll_feed(cx).map(Err),
                 })
                 .await?
             };
@@ -719,7 +749,7 @@ fn check(
     text.extend_from_slice(b"\r\n");
 
     let mut text = BytesMut::from(Bytes::from(text));
-    let read = read_head(&mut text, max_body)?.ok_or_else(|| invalid("The head is not valid."))?;
+    let read = read_head(&mut text, |_| max_body)?.ok_or_else(|| invalid("The head is not valid."))?;
     let mut request = read.request;
     // A line break in one of the parts would have made another request of it.
     let same = text.is_empty() && *request.method() == head.method && {

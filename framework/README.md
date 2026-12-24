@@ -33,6 +33,7 @@ short, from the repository root, once the core is built (`scripts/build-core.sh`
 | `ironwire-limits` | so many requests for each address, user or key, counted by one instance or by all in Redis |
 | `ironwire-idempotency` | requests that count once however often they are sent, with PostgreSQL |
 | `ironwire-messaging` | events between services with NATS JetStream, RabbitMQ or Kafka: none lost, none applied twice, and one that is too long does not hold up the others |
+| `ironwire-files` | files that clients send: read as they arrive, with limits, checked by their content, on a disk or in S3, with links that end |
 | `ironwire-mail` | e-mail over SMTP, encrypted; text of a client makes no other header or recipient |
 | `ironwire-websocket` | WebSocket, with limits of size and time; pages of other sites are refused |
 | `ironwire-telemetry` | traces, metrics and logs with OpenTelemetry, and a warning if something may leak |
@@ -99,7 +100,8 @@ async fn main() -> std::io::Result<()> {
   `layer` around the application, `route_layer` around the routes that are there
   already. One that would see no request, such as a `route_layer` before the first
   route, is a panic at the start.
-- **Memory**: a handler runs once the whole body is there. One body can have
+- **Memory**: a handler runs once the whole body is there, unless its route is
+  [`streamed`](#files-from-clients). One body can have
   `MAX_BODY_BYTES` (413 above it) and all of them together `MAX_BODIES_BYTES`, from
   when their bytes arrive until their request is answered (503 above it, and the
   connection ends). The first 8 KiB of each do not count, so short requests go on
@@ -344,8 +346,7 @@ Server::with_tls(app, Config::from_env()?, &tls)?.run().await
   that must not stop halfway belongs in a transaction, or in a task of its own.
 - **A client that does not read** holds its call open for longer than `longest_call`: until `WRITE_TIMEOUT_SECONDS` is over, 30 s. The
   handler is gone by then.
-- **It needs TLS**, since `ironwire-web` speaks HTTP/2 only over TLS. Over HTTP/1.1 a call is a 505. HTTP/3 works too, but
-  there the handler begins once all messages have arrived, up to `MAX_BODY_BYTES`: no conversation in both directions.
+- **It needs TLS**, since `ironwire-web` speaks HTTP/2 only over TLS. Over HTTP/1.1 a call is a 505. HTTP/3 works too.
 - `signed_in` (feature `security`) wants a token or a session, and puts the `AuthUser` in the extensions of the request. The
   middleware of routes works too: `into_router().route_layer(auth.require_role("ADMIN"))`. With the session of a browser, a page
   of another site is refused, as for any route.
@@ -461,8 +462,8 @@ async fn move_stock(State(db): State<Database>, ...) -> Result<StatusCode, AppEr
 - `db.migrate::<Migrator>()` runs the migrations of `sea-orm-migration` that are
   missing, all or none; services that start at once wait for each other.
 - **Errors**: a unique or foreign key, or an `EXCLUDE` constraint, that breaks is a 409, an update of no row a
-  404, a database that is away or too slow a 503, anything else a 500. Only the
-  log has what the database said.
+  404, a text with U+0000, for which PostgreSQL has no room, a 422 (SQLite and MongoDB keep it), a database that is
+  away or too slow a 503, anything else a 500. Only the log has what the database said.
 - **Settings** (`DataConfig`): `DATABASE_URL`, `POOL_SIZE` (10, all opened at
   the start and kept), `POOL_TIMEOUT_SECONDS` (5), `STATEMENT_TIMEOUT_SECONDS`
   (30). TLS to the database needs the feature `tls`, and `?sslmode=verify-full`
@@ -688,6 +689,7 @@ batch.run(&db, "2026-12-22").await?;            // the key says which one it is
   `batch_skips`, up to `skip_limit` (0). Its changes are undone, the others stay.
 - **A part that fails is tried 3 times** (`tries`), and has a limit of 5 minutes
   (`part_limit`). A step that does not get any further is an error, and not a loop.
+- The key and the place are stored as the application gives them: a text with U+0000 is an error in PostgreSQL.
 - `status` and `skipped` say how far a batch is, and `forget` lets it begin at the start.
 - Nothing starts a batch by itself: call `run` in a job of `ironwire-jobs`, or in a program
   of its own.
@@ -1515,6 +1517,66 @@ other goes through [the outbox and the inbox](#events-between-services), on any 
   it is over, or at the latest when the saga is deleted. That they had a step stays with them for 90 days more. Do not put secrets
   in it. A text of a client in a refusal is kept too; a NUL in it, which PostgreSQL cannot store, becomes `\u{fffd}`.
 
+## Files from clients
+
+`ironwire-files` reads `multipart/form-data`, the forms with files of browsers, while the client sends it, and writes the
+files to a disk or to a store that speaks S3. [`files.rs`](examples/recipes/src/bin/files.rs) is a whole application.
+
+```rust
+async fn add(State(files): State<Files>, mut form: Upload) -> Result<Json<Vec<Saved>>, AppError> {
+    let mut photos = Vec::new();
+    while let Some(part) = form.next().await? {
+        if part.is_file() {
+            photos.push(files.save(part).await?);
+        }
+    }
+    Ok(Json(photos))
+}
+
+let files = Files::new(FilesConfig::from_env()?)?;
+let uploads = Uploads::of(&["image/png", "image/jpeg"]).max_file(5 << 20);
+Router::new()
+    .route("/photos", post(add).streamed(Duration::from_secs(600)))   // for how long the upload can take
+    .route("/files", get(download))                                    // only for the links of a disk
+    .with_state(...)                                                   // has both, with `FromRef`
+```
+
+- **A file is never whole in memory**: at most 0.75 MiB of it for a disk, and 15 MiB for S3, which takes parts of 5 MiB.
+  They count for `MAX_BODIES_BYTES`, of which the clients of one address can have half. This needs `streamed`: a handler then begins when the head of the request is there, and
+  `MAX_BODY_BYTES` and `READ_TIMEOUT_SECONDS` do not hold for its body. It works over HTTP/1.1, 2 and 3.
+- **Limits**, all with a default: 10 MiB for a file, 10 files, 50 MiB and 100 parts for a form, 64 KiB for a field that is
+  no file (413), and 1 KiB/s on average after the first 30 seconds of waiting (408).
+- **What a file is, its first bytes say**, and not its name or what the client says. `Uploads::of` lists what is taken (415
+  for others); `Uploads::of_any_kind` takes all. This does not say that a file is harmless: something can begin like a
+  picture and be something else too, and a picture can be made to use a fault of the program that opens it.
+- **The client chooses no path.** A file gets a name of 128 random bits. `Saved::name` is what the client called it, without
+  folders and control characters, to show it.
+- **Keep `Saved` in a table**, since the store has only the bytes. The file is written first. If the row is not, nobody knows the
+  file: `sweep` removes such files, for a job each night.
+- **A link** (`files.link(&photo, Duration::from_secs(300))`) gives the file to whoever has it until it ends, at most 7 days.
+  For S3 it leads to the store. For a disk it is signed with `FILES_KEY` and leads to `download`, at `FILES_LINKS`
+  (`/files`). It cannot be taken back, except by removing the file, or for all by another key.
+- **A browser does not run what it gets**: `nosniff`, `Content-Disposition: attachment`, and a `Content-Security-Policy` that allows
+  nothing. An `<img>` shows it all the same. S3 sends only the first two of these that are in the link: the kind and the
+  disposition.
+- `files.folder("shop-7")` is a place for one customer, which finds only its own files.
+
+| Setting | |
+|---|---|
+| `FILES_DIR` | a folder, the same for all instances. Files and folders are only for the user of the application to write |
+| `FILES_KEY` | signs links, at least 32 characters: `openssl rand -hex 32` |
+| `FILES_LINKS` | `/files`, or an address with a host in front of it |
+| `FILES_S3_BUCKET`, `FILES_S3_ACCESS_KEY`, `FILES_S3_SECRET_KEY` | instead of a folder |
+| `FILES_S3_ENDPOINT`, `FILES_S3_REGION` | for a store that is not Amazon's; `us-east-1` |
+| `FILES_S3_TIMEOUT_SECONDS` | for one request to the store: 30 |
+
+Give the bucket a rule that ends multipart uploads that are not complete after a day: a killed process leaves its own there,
+and they cost money. On a disk, `sweep` removes them.
+
+What it does not do: parts of a file (`Range`), so a film cannot be wound forward from a disk; uploads that go on after a break;
+uploads from the browser right into the bucket; a search for viruses; smaller pictures; encryption on a disk; the roles of
+machines at Amazon instead of keys. Static files are something else: leave them to a web server.
+
 ## E-mail
 
 `ironwire-mail` sends mails over SMTP, with `lettre` (0.11.26 of 2026-12-09). An
@@ -1596,6 +1658,7 @@ What is measured, without a line of code for it. The names are those of OpenTele
 | SQL | `db.client.operation.duration` by operation; `ironwire.db.errors` by kind |
 | the pool | `db.client.connection.count` by state, `.max`, `.pending_requests`, `.wait_time`, `.timeouts` |
 | calls | `http.client.request.duration` by method, service and status; `ironwire.client.circuits.open`; `ironwire.client.refused` |
+| files | `ironwire.files.transferred` by direction, `ironwire.files.refused` by reason |
 | sagas | `ironwire.saga.open`, `ironwire.saga.stuck`, `ironwire.saga.ended` by result |
 | events | `messaging.client.sent.messages`, `messaging.process.duration`, `ironwire.events.given_up`, `ironwire.events.lag` |
 | the outbox | `ironwire.outbox.events`, `.age`, `.aside` |
@@ -1772,6 +1835,7 @@ A target does more than wait for a panic:
 | `http3` | streams over real QUIC, from a client that may leave at any step | other clients still get their answers |
 | `websocket` | frames after the handshake, whole and in pieces | the same whole frames come back, and none after the goodbye |
 | `params` | queries, forms and paths | what is taken is what `form_urlencoded` reads; no NUL, no `/` in a part of a path |
+| `forms` | a form with files, whole and cut in pieces | the same parts both times, whose bytes are in it, and no boundary in one |
 | `cookies` | `Cookie` fields, and sealed values | a cookie is one that was sent; nothing opens that was not sealed with this key for this purpose, whichever character is changed |
 | `graphql` | queries, on the stack that a thread of Tokio has | an answer within 5 seconds |
 | `settings` | files of settings | a secret never comes from one |

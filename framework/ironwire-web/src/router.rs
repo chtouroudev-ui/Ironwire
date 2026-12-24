@@ -70,14 +70,15 @@ impl<S: Clone + Send + Sync + 'static> Methods<S> {
 
     /// Runs these handlers as soon as the head of a request has arrived, and gives them its body as a
     /// stream that they read while the client sends it. They get `longest` instead of
-    /// `Config::request_timeout` until they answer, and can go on to read while their answer is sent.
+    /// `Config::request_timeout` until they answer.
     ///
     /// The handler has to limit what it takes: `Config::max_body` and `Config::read_timeout` are for bodies
     /// that arrive whole, and so are the arguments that take one, such as `Bytes`, which hold it to
     /// `max_body` and not to a time.
     ///
-    /// **This is for HTTP/2.** Over HTTP/1.1 and HTTP/3 the whole body arrives first, as for any handler, with
-    /// the limits for that. If the client takes its request back, the handler is dropped where it waits.
+    /// Over HTTP/2 and HTTP/3 they can go on to read while their answer is sent. Over HTTP/1.1 the body ends with
+    /// an error once they answer, and a connection with a body that was not read to its end is closed. If the
+    /// client takes its request back, the handler is dropped where it waits.
     pub fn streamed(mut self, longest: Duration) -> Methods<S> {
         self.0.iter_mut().for_each(|it| it.2 = Some(longest));
         self
@@ -385,7 +386,6 @@ pub struct App {
 
 impl App {
     /// How long the handler of this request has, if it takes the body as a stream.
-    #[cfg_attr(not(feature = "http2"), allow(dead_code))]
     pub(crate) fn streamed(&self, method: &Method, path: &str) -> Option<Duration> {
         let routes = self.streams.as_ref()?;
         match routes.find(method, path) {
