@@ -23,6 +23,8 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 - `scripts/observability.sh start`: Grafana with dashboards and alerts for all that, on one machine.
 - `ironwire-heap`: which function holds the memory of a program, at `/heap` of `ironwire-manage`.
 - `ironwire-cache`: `named`, the name of a cache in the metrics.
+- `ironwire-limits`: so many requests for each address, user or key, counted by one instance or by all in Redis.
+- `ironwire-idempotency`: requests with an `Idempotency-Key` count once, and a repeat gets the same answer.
 - `scripts/fuzz-framework.sh` fuzzes what reads bytes from outside, with eight targets.
 - The public items of each crate, in `framework/api/`, and the rules for versions (`docs/stability.md`).
 

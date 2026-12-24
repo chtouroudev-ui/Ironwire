@@ -30,6 +30,8 @@ short, from the repository root, once the core is built (`scripts/build-core.sh`
 | `ironwire-security` | access tokens (JWT, or checked by their issuer), roles and scopes, sign-in and sign-out with OpenID Connect at one or several providers, tested with Keycloak, where a sign-in keeps nothing until it is finished and one client cannot hold it up for the others, access tokens of users that renew themselves, once for all requests that need them, sessions in memory, in PostgreSQL or in Redis, CORS; **no outside security review** |
 | `ironwire-ldap` | sign-in with the users and groups of an LDAP directory; **no outside security review** |
 | `ironwire-client` | HTTP calls to other services: time limits, retries, a circuit breaker |
+| `ironwire-limits` | so many requests for each address, user or key, counted by one instance or by all in Redis |
+| `ironwire-idempotency` | requests that count once however often they are sent, with PostgreSQL |
 | `ironwire-messaging` | events between services with NATS JetStream, RabbitMQ or Kafka: none lost, none applied twice, and one that is too long does not hold up the others |
 | `ironwire-mail` | e-mail over SMTP, encrypted; text of a client makes no other header or recipient |
 | `ironwire-websocket` | WebSocket, with limits of size and time; pages of other sites are refused |
@@ -1138,6 +1140,50 @@ What it does not do: compression, WebSocket over HTTP/2, STOMP, and calls to oth
 servers. The proven connection machine ends with the answer to the request; what comes
 after is Rust only.
 
+## How much one client can ask
+
+```rust
+let limit = RateLimit::new("api", Rate::per_minute(100));                       // for each address
+let limit = limit.by_user(&auth);                                              // for each user (feature `security`)
+let limit = limit.in_redis(&redis, WhenAway::CountHere);                       // by all instances together (`redis`)
+let routes = Router::new().route("/items", get(list)).route_layer(limit);      // 429 with Retry-After to the others
+
+sign_ins.check(&email).await?;                                                 // in a handler, for anything
+```
+
+- `Rate::per_minute(60)` lets 60 come at once, and then one each second; `at_once(5)` lets only 5 come at once.
+- **A client is an address** unless you say otherwise: one of IPv4, or a /64 network of IPv6. It is the one of the connection.
+  Behind a proxy all clients have the same: count by user there, or by a key that you have checked (`by`). `X-Forwarded-For` is
+  not read, since anybody can send it.
+- In memory it counts 100,000 clients, some 50 bytes for each. If more come, those that have sent the least are forgotten.
+- With Redis each request asks it once, in one step. You choose what happens while it is away: `CountHere` counts in each
+  instance, so that a client can send as many to each, and `Refuse` answers 503.
+- The body of a request has arrived before it is counted.
+
+## Requests that count once
+
+Somebody clicks "Pay" twice, or the answer is lost on its way and the client asks again. With the same `Idempotency-Key`, the
+payment is made once, and both get the same answer:
+
+```rust
+async fn pay(once: Once, Json(payment): Json<Payment>) -> Result<Response, AppError> {
+    let work = match once.begin().await? {
+        Turn::First(work) => work,
+        Turn::Again(answer) => return Ok(answer),
+    };
+    store(work.db(), &payment).await?;                    // each change in this transaction
+    work.commit((StatusCode::CREATED, "paid")).await      // with the answer, or not at all
+}
+```
+
+- The key belongs to one user, one method and one path. It is kept with the answer for a day (`keep_for`), as a hash. The answer is
+  in the table as it is, with its headers, and has 64 KiB at most.
+- 409 with `Retry-After` while the first one is at work, 422 if the key was for another body, query or type of body, 400 without a key.
+- An error, or an answer of 400 or more, undoes the work and is not kept: the next try begins anew.
+- **Only what goes through `work.db()` counts once.** For another service there is `work.key()`, the same with each try, or an event
+  in the same transaction (`ironwire-messaging`). After its time, the same request counts again.
+- Tested with a server that is killed before and after each message that it exchanges with PostgreSQL.
+
 ## Calls to other services
 
 `ironwire-client` sends HTTP requests, through `reqwest`:
@@ -1406,6 +1452,7 @@ What is measured, without a line of code for it. The names are those of OpenTele
 | connections | `ironwire.http.connections` by version of HTTP, and `.limit`; `ironwire.http.upgraded` (WebSocket) |
 | memory of requests | `ironwire.http.bodies`, `ironwire.http.unsent` |
 | what the server refused | `ironwire.http.refused` by reason |
+| limits, and requests that count once | `ironwire.limit.refused` by limit and reason; `ironwire.idempotency.requests` by result |
 | SQL | `db.client.operation.duration` by operation; `ironwire.db.errors` by kind |
 | the pool | `db.client.connection.count` by state, `.max`, `.pending_requests`, `.wait_time`, `.timeouts` |
 | calls | `http.client.request.duration` by method, service and status; `ironwire.client.circuits.open`; `ironwire.client.refused` |

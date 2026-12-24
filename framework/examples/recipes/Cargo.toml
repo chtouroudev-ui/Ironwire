@@ -20,8 +20,10 @@ ironwire-data = { path = "../../ironwire-data" }
 ironwire-graphql = { path = "../../ironwire-graphql" }
 ironwire-heap = { path = "../../ironwire-heap" }
 ironwire-html = { path = "../../ironwire-html" }
+ironwire-idempotency = { path = "../../ironwire-idempotency", features = ["security"] }
 ironwire-jobs = { path = "../../ironwire-jobs" }
 ironwire-ldap = { path = "../../ironwire-ldap" }
+ironwire-limits = { path = "../../ironwire-limits" }
 ironwire-mail = { path = "../../ironwire-mail" }
 ironwire-manage = { path = "../../ironwire-manage" }
 ironwire-messaging = { path = "../../ironwire-messaging" }

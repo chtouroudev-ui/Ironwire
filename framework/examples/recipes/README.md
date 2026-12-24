@@ -14,6 +14,8 @@ lines which crates and settings it needs. CI runs all tests, on real servers. Un
 | let only signed-in users in, by access token and role; test with a user | [tokens.rs](src/bin/tokens.rs) |
 | sign users in with OpenID Connect | [sign_in.rs](src/bin/sign_in.rs) |
 | sign users in with LDAP | [ldap.rs](src/bin/ldap.rs) |
+| limit how much one client can ask | [limits.rs](src/bin/limits.rs) |
+| do something once, however often it is sent | [once.rs](src/bin/once.rs) |
 | call another service | [client.rs](src/bin/client.rs) |
 | send events between services | [events.rs](src/bin/events.rs) |
 | send e-mail | [mail.rs](src/bin/mail.rs) |

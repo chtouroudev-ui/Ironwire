@@ -96,6 +96,8 @@ they fit its version.
 - [let only signed-in users in: access tokens, roles, and a test with a user](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/tokens.rs)
 - [sign users in with OpenID Connect, in the browser](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/sign_in.rs)
 - [sign users in with LDAP](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/ldap.rs)
+- [limit how much one client can ask](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/limits.rs)
+- [do something once, however often it is sent](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/once.rs)
 - [call another service](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/client.rs)
 - [send events between services](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/events.rs)
 - [send e-mail](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/mail.rs)

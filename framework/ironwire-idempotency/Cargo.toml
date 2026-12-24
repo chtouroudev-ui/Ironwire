@@ -1,0 +1,32 @@
+[package]
+name = "ironwire-idempotency"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Requests to an ironwire-web application that count once however often they are sent, with PostgreSQL"
+license = "Apache-2.0"
+
+[features]
+# `Idempotency::for_users`, with the users of `ironwire-security`.
+security = ["dep:ironwire-security"]
+
+[dependencies]
+async-trait = "0.1"
+http-body-util = "0.1"
+ironwire-data = { path = "../ironwire-data" }
+ironwire-security = { path = "../ironwire-security", optional = true }
+ironwire-web = { path = "../ironwire-web" }
+sha2 = "0.11"
+tokio = { version = "1", features = ["rt"] }
+tracing = "0.1"
+
+[[test]]
+name = "once"
+required-features = ["security"]
+
+[dev-dependencies]
+ironwire-data = { path = "../ironwire-data", features = ["testing"] }
+ironwire-security = { path = "../ironwire-security", features = ["testing"] }
+ironwire-test = { path = "../ironwire-test" }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
