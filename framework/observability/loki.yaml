@@ -1,8 +1,15 @@
 auth_enabled: false
 
-server: { http_listen_port: 3100, log_level: warn }
+server:
+  http_listen_port: 3100
+  log_level: warn
+  # Only who has the certificate gets an answer.
+  http_tls_config: { cert_file: /run/secrets/certificate, key_file: /run/secrets/key, client_ca_file: /run/secrets/ca, client_auth_type: RequireAndVerifyClientCert }
+  # What it says to itself.
+  grpc_listen_address: 127.0.0.1
 
 common:
+  instance_addr: 127.0.0.1
   path_prefix: /loki
   replication_factor: 1
   ring: { kvstore: { store: inmemory } }

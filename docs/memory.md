@@ -93,6 +93,8 @@ always there: a value can be made in one place and kept in another.
   call another one can still be missing.
 - It is a sample, about one allocation for each 512 KiB. Below some MiB, it is chance.
 - What is large and does not grow is no leak.
+- **The first profile keeps memory itself**: the names of the functions, some MiB, or some tens in a program with debug information
+  (48 MiB were seen). It does so once. Compare numbers from after the first one.
 - Ask at the same load, or it shows the requests of the moment.
 - With `?format=pprof` it is a file for `go tool pprof`, which also draws it.
 

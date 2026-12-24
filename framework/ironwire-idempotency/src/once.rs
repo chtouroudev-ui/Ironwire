@@ -126,7 +126,10 @@ impl Idempotency {
 /// Without one, the answer is 400.
 ///
 /// The key belongs to one user, one method and one path. **`Once` has to come before the argument
-/// that reads the body**, since a repeat must have the same body.
+/// that takes the body**, since a repeat must have the same body. After it, the answer is 500.
+///
+/// What a repeat gets is the answer of the first time, and nothing after `begin` is done again. A check
+/// that has to hold each time, such as for a role, belongs before `begin` or in an argument.
 #[must_use = "`begin` says whether to do the work"]
 pub struct Once {
     settings: Idempotency,
@@ -176,12 +179,16 @@ where
     type Rejection = AppError;
 
     async fn from_request(request: &mut Request, state: &S) -> Result<Once, AppError> {
+        // The body is what a repeat is compared by.
+        if request.body().is_taken() {
+            return Err(AppError::internal("`Once` comes after an argument that has taken the body"));
+        }
         let settings = Idempotency::from_ref(state);
         let [issuer, owner] = settings.owner(request).await?;
         let body = Bytes::from_request(request, state).await?;
         let length = request.headers().get(header::CONTENT_LENGTH);
         if body.is_empty() && length.is_some_and(|it| it != "0") {
-            return Err(AppError::internal("`Once` comes after an argument that has read the body"));
+            return Err(AppError::internal("the body of a request with a length is empty: something has read it before `Once`"));
         }
         let method = request.method().as_str().as_bytes();
         let path = request.uri().path().as_bytes();

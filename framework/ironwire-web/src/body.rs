@@ -21,6 +21,8 @@ pub struct Body(Kind);
 enum Kind {
     Full(Bytes),
     Stream(Stream),
+    /// Nothing: an argument of the handler has taken it.
+    Taken,
 }
 
 impl Default for Kind {
@@ -50,10 +52,27 @@ impl Body {
         Body(Kind::Stream(Box::pin(MapError(Box::pin(body.unwrap())))))
     }
 
+    /// The body, which is none for who comes next.
+    pub(crate) fn take(&mut self) -> Body {
+        std::mem::replace(self, Body::taken())
+    }
+
+    pub(crate) fn taken() -> Body {
+        Body(Kind::Taken)
+    }
+
+    /// Whether an argument of the handler has taken it. Then it says nothing about what was sent.
+    #[doc(hidden)]
+    pub fn is_taken(&self) -> bool {
+        matches!(self.0, Kind::Taken)
+    }
+
     /// The bytes, if they are all in memory.
     pub(crate) fn full(&self) -> Option<&Bytes> {
+        static NONE: Bytes = Bytes::new();
         match &self.0 {
             Kind::Full(bytes) => Some(bytes),
+            Kind::Taken => Some(&NONE),
             Kind::Stream(_) => None,
         }
     }
@@ -96,7 +115,7 @@ impl http_body::Body for Body {
     fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, BoxError>>> {
         match &mut self.0 {
             Kind::Full(bytes) if bytes.has_remaining() => Poll::Ready(Some(Ok(Frame::data(std::mem::take(bytes))))),
-            Kind::Full(_) => Poll::Ready(None),
+            Kind::Full(_) | Kind::Taken => Poll::Ready(None),
             Kind::Stream(stream) => stream.as_mut().poll_frame(cx),
         }
     }
@@ -104,6 +123,7 @@ impl http_body::Body for Body {
     fn is_end_stream(&self) -> bool {
         match &self.0 {
             Kind::Full(bytes) => bytes.is_empty(),
+            Kind::Taken => true,
             Kind::Stream(stream) => stream.is_end_stream(),
         }
     }
@@ -111,6 +131,7 @@ impl http_body::Body for Body {
     fn size_hint(&self) -> SizeHint {
         match &self.0 {
             Kind::Full(bytes) => SizeHint::with_exact(bytes.len() as u64),
+            Kind::Taken => SizeHint::with_exact(0),
             Kind::Stream(stream) => stream.size_hint(),
         }
     }
@@ -168,6 +189,7 @@ impl std::fmt::Debug for Body {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self.0 {
             Kind::Full(bytes) => write!(f, "Body({} bytes)", bytes.len()),
+            Kind::Taken => f.write_str("Body(taken)"),
             Kind::Stream(_) => f.write_str("Body(stream)"),
         }
     }

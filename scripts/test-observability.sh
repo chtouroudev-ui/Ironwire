@@ -26,5 +26,10 @@ end() {
 trap end EXIT
 scripts/observability.sh start
 scripts/soak.sh start "$folder"
+# Also from this machine, nobody gets to the stores without the certificate.
+for name in prometheus tempo loki; do
+  address=$(docker inspect "ironwire-obs-$name" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}')
+  python3 scripts/test-observability-doors.py "$name" "$address"
+done
 python3 scripts/test-observability.py "http://127.0.0.1:${GRAFANA_PORT:-3000}" "$kit/.secrets/password" "$SOAK_NAME"
 scripts/soak.sh heap "$folder" | head -5

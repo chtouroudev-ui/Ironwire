@@ -58,7 +58,7 @@
 - `observability.sh start|stop|remove`: Grafana with metrics, traces, logs and alerts of applications, on 127.0.0.1
   only: [framework/README.md](../framework/README.md#to-look-at-it). `check-dashboards.py` compares its dashboards
   with the metrics that the code has, and CI runs it. `test-observability.sh` starts both it and `soak.sh`, and checks that each
-  query, the alerts and the links have an answer.
+  query, the alerts and the links have an answer, and that the stores give none to somebody without the certificate.
 - `bench-data.py BEFORE AFTER OUT`: compares two builds of
   `framework/examples/bench-crud` in turn, with the requests and the database
   of `bench/crud/run.py`.

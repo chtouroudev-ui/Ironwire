@@ -44,11 +44,12 @@ async fn it_names_the_function_that_leaks() {
     let ask = async |path: &str| client.get(path).header("authorization", &bearer).send().await;
 
     let much = another_one_that_holds_much();
-    let before = allocated();
     let first = ask("/heap").await;
     assert_eq!(first.status(), 200, "{}", first.text());
     assert!(first.text().contains("another_one_that_holds_much"), "{}", first.text());
     assert!(!first.text().contains("ironwire_heap::dump"), "it is no part of it: {}", first.text());
+    // Not before the first profile, which keeps the names of the functions: some MiB, or some tens.
+    let before = allocated();
     the_function_that_leaks(100);
     let grown = (allocated() - before) / 1048576.0;
     assert!((99.0..130.0).contains(&grown), "{grown}");
