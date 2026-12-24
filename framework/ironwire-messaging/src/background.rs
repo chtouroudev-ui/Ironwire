@@ -12,7 +12,9 @@ pub struct Background {
 }
 
 impl Background {
-    pub(crate) fn start<F: Future<Output = ()> + Send + 'static>(work: impl FnOnce(Stop) -> F) -> Background {
+    /// For the other crates here.
+    #[doc(hidden)]
+    pub fn start<F: Future<Output = ()> + Send + 'static>(work: impl FnOnce(Stop) -> F) -> Background {
         let (stop, stopped) = watch::channel(false);
         Background { stop, task: tokio::spawn(work(Stop(stopped))) }
     }
@@ -27,8 +29,9 @@ impl Background {
 }
 
 /// Tells the work when to stop.
+#[doc(hidden)]
 #[derive(Clone)]
-pub(crate) struct Stop(watch::Receiver<bool>);
+pub struct Stop(watch::Receiver<bool>);
 
 impl Stop {
     /// Done once the work should stop, then always.

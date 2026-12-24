@@ -100,6 +100,7 @@ they fit its version.
 - [do something once, however often it is sent](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/once.rs)
 - [call another service](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/client.rs)
 - [send events between services](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/events.rs)
+- [do steps in several services, and undo them](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/saga.rs)
 - [send e-mail](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/mail.rs)
 - [use WebSocket](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/websocket.rs)
 - [answer with HTML pages and forms](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/html.rs)

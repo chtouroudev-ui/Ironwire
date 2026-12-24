@@ -18,6 +18,7 @@ lines which crates and settings it needs. CI runs all tests, on real servers. Un
 | do something once, however often it is sent | [once.rs](src/bin/once.rs) |
 | call another service | [client.rs](src/bin/client.rs) |
 | send events between services | [events.rs](src/bin/events.rs) |
+| do steps in several services, and undo them | [saga.rs](src/bin/saga.rs) |
 | send e-mail | [mail.rs](src/bin/mail.rs) |
 | use WebSocket | [websocket.rs](src/bin/websocket.rs) |
 | answer with HTML pages and forms | [html.rs](src/bin/html.rs) |

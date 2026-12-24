@@ -30,6 +30,7 @@ ironwire-messaging = { path = "../../ironwire-messaging" }
 ironwire-mongo = { path = "../../ironwire-mongo" }
 ironwire-openapi = { path = "../../ironwire-openapi" }
 ironwire-redis = { path = "../../ironwire-redis" }
+ironwire-saga = { path = "../../ironwire-saga" }
 ironwire-search = { path = "../../ironwire-search" }
 ironwire-security = { path = "../../ironwire-security" }
 ironwire-telemetry = { path = "../../ironwire-telemetry" }

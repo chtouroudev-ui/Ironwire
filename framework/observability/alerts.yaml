@@ -52,6 +52,11 @@ groups:
         labels: { severity: critical }
         annotations: { summary: "{{ $labels.job }}: {{ $labels.messaging_consumer_group_name }} has put events aside. Somebody has to look at them" }
 
+      - alert: SagaIsStuck
+        expr: max by (job, saga) (ironwire_saga_stuck) > 0
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.job }}: {{ $value }} sagas {{ $labels.saga }} are half undone, and wait for a person" }
+
       - alert: ServiceIsLeftAlone
         # A service is tried again now and then, and is not left alone in that moment.
         expr: max by (job, server_address) (max_over_time(ironwire_client_circuits_open[2m])) > 0

@@ -629,7 +629,7 @@ will be tested and not proven. From number 3 on, a module comes with its recipe 
    and its sign-in.
    - Gate: the four kinds of calls, deadlines and cancelling, with a client and
      a server that are not ours.
-5. **Sagas.** Work of several steps in several services, with an undo for each,
+5. **Sagas** (done). Work of several steps in several services, with an undo for each,
    on the outbox and inbox of `ironwire-messaging`.
    - Gate: after a kill at any moment, each step and each undo counts once; an
      undo that goes on failing is put aside for a person, loudly.

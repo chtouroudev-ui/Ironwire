@@ -69,6 +69,9 @@ metrics! {
     OUTBOX "ironwire.outbox.events" Level "{event}" "Events that wait to be sent (100,001 is that or more)";
     OUTBOX_AGE "ironwire.outbox.age" Level "s" "For how long the oldest of them has been seen waiting";
     OUTBOX_ASIDE "ironwire.outbox.aside" Level "{event}" "Events that are too long for the broker, and stay";
+    SAGA_OPEN "ironwire.saga.open" Level "{saga}" "Sagas that are not over (100,001 is that or more)";
+    SAGA_STUCK "ironwire.saga.stuck" Level "{saga}" "Those that wait for a person";
+    SAGA_ENDED "ironwire.saga.ended" Count "{saga}" "Sagas that are over, by name and result";
     JOB_TIME "ironwire.job.duration" Time "s" "How long jobs took, by job and result";
     CACHE_ASKED "ironwire.cache.asked" Count "{request}" "How often somebody asked a cache for a value";
     CACHE_LOADED "ironwire.cache.loaded" Count "{request}" "How often it did not have the value";
