@@ -277,6 +277,12 @@ impl Drop for Part {
 pub struct Room(Arc<Mutex<Part>>);
 
 impl Room {
+    /// So many bytes more. False if there are too many, for the server or for this client. They count until the last
+    /// clone of this is gone.
+    pub fn add(&self, bytes: usize) -> bool {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).add(bytes)
+    }
+
     /// So many bytes now, instead of those before. False if there are too many, for the server or for this
     /// client.
     pub fn hold(&self, bytes: usize) -> bool {

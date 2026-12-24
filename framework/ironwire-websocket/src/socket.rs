@@ -25,11 +25,12 @@ const ROOM: usize = 4 << 10;
 pub(crate) struct Limits {
     pub message: usize,
     pub idle: Duration,
+    pub until: Option<Instant>,
 }
 
 impl Default for Limits {
     fn default() -> Limits {
-        Limits { message: 64 << 10, idle: Duration::from_secs(30) }
+        Limits { message: 64 << 10, idle: Duration::from_secs(30), until: None }
     }
 }
 
@@ -93,6 +94,7 @@ struct Inner {
     stopping: Pin<Box<dyn Future<Output = ()> + Send>>,
     write_timeout: Duration,
     idle: Duration,
+    until: Option<Instant>,
     /// When the client said something last, or was asked whether it is there.
     heard: Instant,
     asked: bool,
@@ -130,7 +132,16 @@ impl Inner {
         self.goodbye = goodbye.map(|it| (it, String::new()));
     }
 
+    /// Ends it if whoever talks is no longer signed in.
+    fn look_at_the_clock(&mut self) {
+        if self.over.is_none() && self.until.is_some_and(|it| it <= Instant::now()) {
+            self.over = Some(Ok(()));
+            self.goodbye = Some((CloseCode::Policy, "the sign-in has ended".to_string()));
+        }
+    }
+
     async fn write(&mut self, frame: Frame) -> Result<(), WebSocketError> {
+        self.look_at_the_clock();
         if self.over.is_some() {
             return Err(WebSocketError::Gone);
         }
@@ -146,7 +157,12 @@ impl Inner {
     /// The next message. Between two waits, everything is in `self`, so that this can be
     /// dropped at any of them.
     async fn receive(&mut self) -> Result<Option<Message>, WebSocketError> {
-        while self.over.is_none() {
+        loop {
+            self.look_at_the_clock();
+            if self.over.is_some() {
+                break;
+            }
+            let silent = self.heard + self.idle;
             let frame = tokio::select! {
                 biased;
                 () = &mut self.stopping => {
@@ -154,7 +170,10 @@ impl Inner {
                     break;
                 }
                 frame = self.stream.next() => frame,
-                () = sleep_until(self.heard + self.idle) => {
+                () = sleep_until(self.until.map_or(silent, |it| it.min(silent))) => {
+                    if Instant::now() < silent {
+                        continue;
+                    }
                     if self.asked {
                         self.end(Err(WebSocketError::Gone), None);
                         break;
@@ -240,6 +259,7 @@ impl WebSocket {
             stopping,
             write_timeout,
             idle: limits.idle,
+            until: limits.until,
             heard: Instant::now(),
             asked: false,
             over: None,

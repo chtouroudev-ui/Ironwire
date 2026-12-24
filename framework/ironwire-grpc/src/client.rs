@@ -1,7 +1,7 @@
 //! Calls to the services of others.
 
 use crate::deadline::{self, Deadline, TIMEOUT};
-use crate::ending::{Ending, follow, late};
+use crate::ending::{Ending, Held, follow, late};
 use http::{HeaderMap, Request, Response, header};
 use ironwire_client::Caller;
 use ironwire_web::measure::GRPC_CALLED;
@@ -135,7 +135,7 @@ impl Service<Request<Body>> for Channel {
             server.address = self.address,
         );
         let address = Some(self.address.clone());
-        let mut ending = Ending { metric: &GRPC_CALLED, span: span.clone(), method, address, begin, code: None };
+        let mut ending = Ending { metric: &GRPC_CALLED, span: span.clone(), method, known: None, address, begin, code: None };
         // The code of the caller can set a shorter time with `tonic::Request::set_timeout`.
         let asked = deadline::read(request.headers()).ok().flatten().unwrap_or(self.timeout);
         let left = Deadline::current().map_or(self.timeout, |it| it.left());
@@ -168,7 +168,7 @@ impl Service<Request<Body>> for Channel {
                     Err(_) => late().into_http(),
                 }
             };
-            Ok(follow(answer, deadline, ending))
+            Ok(follow(answer, deadline, Held::default(), ending))
         })
     }
 }

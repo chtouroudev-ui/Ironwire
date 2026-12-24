@@ -328,25 +328,42 @@ Server::with_tls(app, Config::from_env()?, &tls)?.run().await
 | one message, `max_message` | 256 KiB | `RESOURCE_EXHAUSTED`, before there is memory for it |
 | the time for one message to arrive, `message_timeout` | 10 s | `DEADLINE_EXCEEDED` |
 | a whole call, `longest_call`, or what the client says in `grpc-timeout` if that is less | 30 s | `DEADLINE_EXCEEDED` |
-| messages that have begun to arrive, all together: `MAX_BODIES_BYTES` of `ironwire-web` | 64 MiB | `UNAVAILABLE` |
+| messages in memory, all calls together, and half of it for one address: `MAX_BODIES_BYTES` of `ironwire-web` | 64 MiB | `UNAVAILABLE` |
 | calls of one connection at once: `HTTP2_MAX_STREAMS` | 100 | they wait |
 
+- **A call counts its longest message until it is over**, by the bytes that have arrived and not by the length that a head
+  says. `tonic` keeps the buffer of a stream as large as its longest message was: 300 quiet streams that had sent
+  one of 250 kB each still held 75 MB. So with the defaults about 256 calls can be open that have sent the longest
+  message. For more streams, set `max_message` lower or `MAX_BODIES_BYTES` higher. What a handler keeps of a stream, or gives to a
+  task of its own, does not count.
 - **All four kinds of calls**: one message or a stream, in either direction, and both at once. What a handler does not read, the
   client cannot send. What the client does not read, the handler cannot send.
 - **A client that takes its call back, or is gone, ends the handler** where it waits. This is not so for other routes. Work
   that must not stop halfway belongs in a transaction, or in a task of its own.
-- **It needs TLS**, since `ironwire-web` speaks HTTP/2 only over TLS. Over HTTP/1.1 a call is a 505.
+- **A client that does not read** holds its call open for longer than `longest_call`: until `WRITE_TIMEOUT_SECONDS` is over, 30 s. The
+  handler is gone by then.
+- **It needs TLS**, since `ironwire-web` speaks HTTP/2 only over TLS. Over HTTP/1.1 a call is a 505. HTTP/3 works too, but
+  there the handler begins once all messages have arrived, up to `MAX_BODY_BYTES`: no conversation in both directions.
 - `signed_in` (feature `security`) wants a token or a session, and puts the `AuthUser` in the extensions of the request. The
-  middleware of routes works too: `into_router().route_layer(auth.require_role("ADMIN"))`.
+  middleware of routes works too: `into_router().route_layer(auth.require_role("ADMIN"))`. With the session of a browser, a page
+  of another site is refused, as for any route.
+- **A stream ends with the sign-in**, `UNAUTHENTICATED`, when the token is over (and `JWT_LEEWAY_SECONDS` too) or the session
+  reaches `SESSION_SECONDS`. A single answer that the handler was at work on is still sent. A token that is revoked and a sign-out
+  are not seen before that; `longest_call` is the limit for them.
 - An `AppError` becomes a status with `map_err(to_status)`. The cause of a 5xx stays in the log.
-- `health` is `grpc.health.v1`, for Kubernetes and load balancers. It says `NOT_SERVING` while the server stops.
+- `health` is `grpc.health.v1`, for Kubernetes and load balancers. It says `NOT_SERVING` while the server stops. It answers without
+  a sign-in, so all who ask share one result for a second.
 
 A `Channel` (feature `client`) is for the clients that `tonic` makes:
 
 ```rust
 let channel = Channel::new(ChannelConfig::new("https://stock.internal:8443"))?;
-let level = StockClient::new(channel.on_behalf_of(&caller)).count(item).await?;
+let level = StockClient::new(channel.on_behalf_of(&caller)).count(item).await.map_err(opaque)?;
 ```
+
+- **`map_err(opaque)`, and not `?` alone**: that would give the client the message and the metadata of the other service.
+  `opaque` keeps `UNAVAILABLE` and `DEADLINE_EXCEEDED`, makes `INTERNAL` of all else, and writes the rest into the log. For what
+  the client may know, look at the code first: [the example](examples/grpc/src/main.rs) does so for `NOT_FOUND`.
 
 - **A deadline goes on.** A handler that calls another service waits no longer than its own client does, and tells the other
   service so. That does not reach a task that the handler has spawned.
@@ -356,10 +373,11 @@ let level = StockClient::new(channel.on_behalf_of(&caller)).count(item).await?;
 
 It does not do: gRPC-Web, reflection, and several servers behind one name (a proxy or a service mesh does that). Compression
 is off; whoever turns it on for a service has to set `max_decoding_message_size` too, since `max_message` is
-the length on the wire. For a `401`, `429` or `503` of a middleware there is no gRPC status in the answer: clients make one of the
+the length on the wire and what counts for `MAX_BODIES_BYTES` too: `tonic` allows 4 MiB otherwise. For a `401`, `429` or `503` of a middleware there is no gRPC status in the answer: clients make one of the
 code, as gRPC says.
 
-How calls end is measured: `rpc.server.call.duration` and `rpc.client.call.duration`, by method and status.
+How calls end is measured: `rpc.server.call.duration` and `rpc.client.call.duration`, by method and status. Methods that do
+not exist are `_OTHER`, and so is one that does until the first call of it gets past the sign-in.
 
 ## HTML pages and forms
 
@@ -1162,8 +1180,8 @@ the program what the system does for TCP.
 none of it.
 
 ```rust
-async fn chat(user: User, upgrade: WebSocketUpgrade) -> Result<Response, AppError> {
-    upgrade.start(async move |mut socket| {
+async fn chat(user: AuthUser, upgrade: WebSocketUpgrade) -> Result<Response, AppError> {
+    upgrade.until(user.expires()).start(async move |mut socket| {
         while let Some(message) = socket.receive().await? {
             socket.send(message).await?;
         }
@@ -1186,8 +1204,9 @@ async fn chat(user: User, upgrade: WebSocketUpgrade) -> Result<Response, AppErro
   The server waits a second for the goodbye of the client before it hangs up.
 - Chromium, Firefox and WebKit talk with it over HTTP and HTTPS: `scripts/browser-websocket.sh`.
 - `receive` can wait next to something else in `tokio::select!`, and loses nothing.
-- Who the client is, is asked once, at the start: **a session that ends does not end the
-  conversation**. If that matters, look again from time to time.
+- Who the client is, is asked once, at the start. **A session or a token that ends does not end the
+  conversation by itself**: say `upgrade.until(user.expires())`, and it ends then, with 1008. A sign-out before that is not
+  seen: if it matters, look again from time to time.
 - A message for all clients of several instances has to go through something they share,
   such as Redis or events.
 

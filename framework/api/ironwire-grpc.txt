@@ -36,4 +36,5 @@ pub fn ironwire_grpc::Grpc::service<T>(self, T) -> ironwire_grpc::Grpc where T: 
 pub fn ironwire_grpc::Grpc::signed_in(self, &ironwire_security::user::Auth) -> ironwire_grpc::Grpc
 impl core::default::Default for ironwire_grpc::Grpc
 pub fn ironwire_grpc::Grpc::default() -> ironwire_grpc::Grpc
+pub fn ironwire_grpc::opaque(tonic::status::Status) -> tonic::status::Status
 pub fn ironwire_grpc::to_status(ironwire_web::error::AppError) -> tonic::status::Status

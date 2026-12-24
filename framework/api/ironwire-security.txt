@@ -48,6 +48,7 @@ pub fn ironwire_security::Auth::with_sessions(self, ironwire_security::Sessions)
 pub struct ironwire_security::AuthUser
 impl ironwire_security::AuthUser
 pub fn ironwire_security::AuthUser::claim<T: serde_core::de::DeserializeOwned>(&self, &str) -> core::option::Option<T>
+pub fn ironwire_security::AuthUser::expires(&self) -> core::option::Option<std::time::SystemTime>
 pub fn ironwire_security::AuthUser::has_role(&self, &str) -> bool
 pub fn ironwire_security::AuthUser::has_scope(&self, &str) -> bool
 pub fn ironwire_security::AuthUser::issuer(&self) -> &str
@@ -57,6 +58,7 @@ pub fn ironwire_security::AuthUser::require_scope(&self, &str) -> core::result::
 pub fn ironwire_security::AuthUser::roles(&self) -> &[alloc::string::String]
 pub fn ironwire_security::AuthUser::scopes(&self) -> &[alloc::string::String]
 pub fn ironwire_security::AuthUser::subject(&self) -> &str
+pub fn ironwire_security::AuthUser::with_expires(self, core::option::Option<std::time::SystemTime>) -> ironwire_security::AuthUser
 pub fn ironwire_security::AuthUser::with_scopes(self, alloc::vec::Vec<alloc::string::String>) -> ironwire_security::AuthUser
 impl core::fmt::Debug for ironwire_security::AuthUser
 pub fn ironwire_security::AuthUser::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result

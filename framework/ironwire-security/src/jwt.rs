@@ -12,7 +12,7 @@ use std::fmt;
 use std::io;
 use std::str::FromStr;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 /// How a token may be signed. There is no `none` and no HMAC: with a public
 /// key, a token that uses it as an HMAC secret would look right.
@@ -225,7 +225,9 @@ impl JwtVerifier {
         let subject = subject.ok_or(JwtError::Claim("sub"))?.to_string();
         let roles = roles_in(&claims, &config.roles_claim);
         let user = AuthUser::new(config.issuer.clone(), subject, roles).with_scopes(scopes_in(&claims));
-        Ok(user.with_claims(claims))
+        let expires = claims.get("exp").and_then(Value::as_f64).and_then(|it| Duration::try_from_secs_f64(it).ok());
+        let expires = expires.and_then(|it| UNIX_EPOCH.checked_add(it.saturating_add(config.leeway)));
+        Ok(user.with_claims(claims).with_expires(expires))
     }
 }
 

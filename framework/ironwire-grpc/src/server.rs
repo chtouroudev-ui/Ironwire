@@ -1,7 +1,7 @@
 //! Services, as routes of a `Router`.
 
 use crate::deadline::{self, Deadline};
-use crate::ending::{Ending, follow, late};
+use crate::ending::{Ending, Held, Known, Methods, follow, late};
 use crate::health::{Check, Watched};
 use crate::messages::Messages;
 use http::{StatusCode, Version};
@@ -11,7 +11,7 @@ use std::convert::Infallible;
 use std::error::Error;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tokio::time::timeout_at;
 use tonic::server::NamedService;
 use tonic::{Code, Status};
@@ -21,12 +21,19 @@ use tracing::Instrument;
 use tracing::field::Empty;
 
 type Answer = http::Response<tonic::body::Body>;
-type Call = Arc<dyn Fn(http::Request<tonic::body::Body>) -> Pin<Box<dyn Future<Output = Answer> + Send>> + Send + Sync>;
+type Run = Arc<dyn Fn(http::Request<tonic::body::Body>) -> Pin<Box<dyn Future<Output = Answer> + Send>> + Send + Sync>;
+
+/// One service.
+#[derive(Clone)]
+struct Call {
+    run: Run,
+    methods: Methods,
+}
 
 /// gRPC services, and the limits that hold for each of their calls.
 ///
 /// What it does not have, the server has: `Config` limits the connections, the calls of one connection
-/// (`max_streams`), and the memory for messages that arrive (`max_bodies`). Middleware is that of a `Router`:
+/// (`max_streams`), and the memory for messages (`max_bodies`): each call counts its longest message until it is over. Middleware is that of a `Router`:
 /// `into_router().route_layer(...)`. An answer of a middleware, such as a 401, has no gRPC status. gRPC says what a
 /// client makes of it: `UNAUTHENTICATED` of 401, `PERMISSION_DENIED` of 403, `UNAVAILABLE` of 429 and 503.
 pub struct Grpc {
@@ -62,7 +69,7 @@ impl Grpc {
     /// `RESOURCE_EXHAUSTED`, before there is memory for it.
     ///
     /// It is the length on the wire. A service that accepts compressed messages needs its own
-    /// `max_decoding_message_size` too.
+    /// `max_decoding_message_size` too: 4 MiB otherwise.
     pub fn max_message(mut self, bytes: usize) -> Grpc {
         self.max_message = bytes;
         self
@@ -88,6 +95,9 @@ impl Grpc {
     /// Only answers those who are signed in, by a token in `authorization` or a session. The others get
     /// `UNAUTHENTICATED`. The `AuthUser` is in the extensions of the `tonic::Request`. The service of `health`
     /// answers everybody.
+    ///
+    /// A stream ends with `UNAUTHENTICATED` when `AuthUser::expires` is over, in either direction. So it does behind
+    /// the middleware of `Auth`. A single answer that the handler was still at work on is sent.
     #[cfg(feature = "security")]
     pub fn signed_in(mut self, auth: &ironwire_security::Auth) -> Grpc {
         self.auth = Some(auth.clone());
@@ -114,13 +124,13 @@ impl Grpc {
                 answer
             })
         };
-        self.services.push((T::NAME, Arc::new(call)));
+        self.services.push((T::NAME, Call { run: Arc::new(call), methods: Methods::default() }));
         self
     }
 
     /// Adds `grpc.health.v1.Health`, which Kubernetes and load balancers ask. A service that is here is
     /// `SERVING` as long as `check` is `Ok`, which gets 2 seconds, and the server is not stopping. Why it is not, only
-    /// the log says.
+    /// the log says. Anybody can ask, so `check` runs once at a time and once a second at most, whoever asks.
     pub fn health<F, E>(mut self, check: impl Fn() -> F + Send + Sync + 'static) -> Grpc
     where
         F: Future<Output = Result<(), E>> + Send + 'static,
@@ -144,7 +154,7 @@ impl Grpc {
         if let Some(check) = self.health.take() {
             let names = self.services.iter().map(|it| it.0).collect();
             let health = std::mem::take(&mut self.services);
-            self = self.service(HealthServer::new(Watched { names, check }));
+            self = self.service(HealthServer::new(Watched::new(names, check)));
             open = self.services.pop();
             self.services = health;
         }
@@ -167,10 +177,10 @@ impl Grpc {
 }
 
 #[derive(Clone, Copy)]
-struct Limits {
-    max_message: usize,
-    message_timeout: Duration,
-    longest_call: Duration,
+pub(crate) struct Limits {
+    pub max_message: usize,
+    pub message_timeout: Duration,
+    pub longest_call: Duration,
 }
 
 /// Who may call.
@@ -182,14 +192,19 @@ struct Guard {
 
 impl Guard {
     #[cfg_attr(not(feature = "security"), expect(clippy::unused_async, reason = "with the feature, it waits"))]
-    async fn check(&self, _request: &mut Request) -> Result<(), Status> {
+    async fn check(&self, _request: &mut Request) -> Result<Option<SystemTime>, Status> {
         #[cfg(feature = "security")]
         if let Some(auth) = &self.auth {
             let (method, headers) = (_request.method(), _request.headers());
             let user = auth.authenticate(method, headers, _request.extensions()).await.map_err(to_status)?;
+            let expires = user.expires();
             _request.extensions_mut().insert(user);
+            return Ok(expires);
         }
-        Ok(())
+        #[cfg(feature = "security")]
+        return Ok(ironwire_security::AuthUser::of(_request.extensions()).and_then(|it| it.expires()));
+        #[cfg(not(feature = "security"))]
+        Ok(None)
     }
 }
 
@@ -221,6 +236,22 @@ pub fn to_status(error: AppError) -> Status {
     Status::new(code, detail)
 }
 
+/// The status for a handler that has asked another service in vain. Without this, `?` sends the client the
+/// message and the metadata of that service, which can say more of the inside than it may see. This keeps no more
+/// than that it was not there (`UNAVAILABLE`) or too slow (`DEADLINE_EXCEEDED`); all else is `INTERNAL`. The log has the
+/// code and the message.
+///
+/// What the client may know, such as `NOT_FOUND`, the handler has to say itself, before.
+#[expect(clippy::needless_pass_by_value, reason = "for `map_err`")]
+pub fn opaque(status: Status) -> Status {
+    tracing::error!(code = ?status.code(), message = status.message(), "a call to another service has failed");
+    match status.code() {
+        Code::Unavailable => Status::unavailable("Service Unavailable"),
+        Code::DeadlineExceeded => Status::deadline_exceeded("Gateway Timeout"),
+        _ => Status::internal("Internal Server Error"),
+    }
+}
+
 /// Answers one call.
 async fn answer(name: &str, call: &Call, guard: &Guard, limits: Limits, mut request: Request) -> Result<Response, AppError> {
     // Its end is in the trailers, which our HTTP/1.1 does not send.
@@ -240,25 +271,32 @@ async fn answer(name: &str, call: &Call, guard: &Guard, limits: Limits, mut requ
         rpc.method = method,
         rpc.response.status_code = Empty,
     );
-    let ending = Ending { metric: &GRPC_SERVED, span: span.clone(), method, address: None, begin, code: None };
+    let known = Known::new(&call.methods);
+    let begun = known.asked.clone();
+    let ending =
+        Ending { metric: &GRPC_SERVED, span: span.clone(), method, known: Some(known), address: None, begin, code: None };
     let asked = deadline::read(request.headers());
     let time = asked.unwrap_or_default().unwrap_or(limits.longest_call).min(limits.longest_call);
     let deadline = Deadline(begin + time);
+    let room = request.extensions_mut().remove::<Room>();
+    let mut held = Held::new(None, room.clone());
     let work = async {
         if asked.is_err() {
             return Status::invalid_argument("grpc-timeout is not a time").into_http();
         }
-        if let Err(status) = guard.check(&mut request).await {
-            return status.into_http();
-        }
+        let ends = match guard.check(&mut request).await {
+            Ok(expires) => expires.map(|it| it.duration_since(SystemTime::now()).unwrap_or_default()),
+            Err(status) => return status.into_http(),
+        };
+        // It only counts if it is before the end of the call.
+        let ends = ends.filter(|it| *it < deadline.left()).map(|it| tokio::time::Instant::now() + it);
+        held = Held::new(ends, room.clone());
         request.extensions_mut().insert(deadline);
-        let room = request.extensions_mut().remove::<Room>();
-        let request =
-            request.map(|body| tonic::body::Body::new(Messages::new(body, room, limits.max_message, limits.message_timeout)));
-        call(request).await
+        let request = request.map(|body| tonic::body::Body::new(Messages::new(body, limits, room, ends, begun)));
+        (call.run)(request).await
     };
     let answer = timeout_at(deadline.0.into(), deadline.scope(work)).instrument(span).await;
     let answer = answer.unwrap_or_else(|_| late().into_http());
     tracing::trace!(service = name, "answered");
-    Ok(follow(answer, deadline, ending).map(Body::new))
+    Ok(follow(answer, deadline, held, ending).map(Body::new))
 }

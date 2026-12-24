@@ -301,3 +301,22 @@ fn settings() {
     assert!(Introspector::new(plain).is_err());
     assert!(Introspector::new(IntrospectionConfig { audiences: vec![], ..given(&[]).unwrap() }).is_err());
 }
+
+#[tokio::test]
+async fn a_user_knows_the_end() {
+    let provider = Provider::start().await;
+    let end = now() + 300;
+    let mut ends = good(&provider);
+    ends["exp"] = json!(end);
+    know(&provider, "ends", ends.clone());
+    ends.as_object_mut().unwrap().remove("exp");
+    know(&provider, "stays", ends);
+    let auth = Auth::new().with_introspection(Introspector::new(config(&provider)).unwrap());
+    let of = async |token: &str| {
+        let headers = [(http::header::AUTHORIZATION, format!("Bearer {token}").parse().unwrap())];
+        let headers = http::HeaderMap::from_iter(headers);
+        let user = auth.authenticate(&http::Method::GET, &headers, &http::Extensions::new()).await.unwrap();
+        user.expires().map(|it| it.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs())
+    };
+    assert_eq!((of("ends").await, of("stays").await), (Some(u64::try_from(end).unwrap()), None));
+}

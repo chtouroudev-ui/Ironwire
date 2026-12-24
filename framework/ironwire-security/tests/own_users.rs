@@ -122,3 +122,27 @@ fn settings() {
     let never = SessionConfig { lifetime: Duration::ZERO, ..SessionConfig::new("https://app.example") };
     assert!(Sessions::new(MemoryStore::default(), &never).is_err());
 }
+
+#[tokio::test]
+async fn a_user_knows_the_end() {
+    use ironwire_security::testing::TestIssuer;
+    use http::Extensions;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    // That of the session, and not one that the user came with.
+    let config = SessionConfig { lifetime: Duration::from_secs(1000), ..SessionConfig::new("https://app.example/") };
+    let sessions = Sessions::new(MemoryStore::default(), &config).unwrap();
+    let ada = AuthUser::new("here", "ada", vec![]).with_expires(Some(UNIX_EPOCH));
+    let cookie = sessions.begin(&Method::POST, &HeaderMap::new(), ada).await.unwrap();
+    let cookie = cookie.to_str().unwrap().split(';').next().unwrap().to_string();
+    let headers = HeaderMap::from_iter([(header::COOKIE, cookie.parse().unwrap())]);
+    let issuer = TestIssuer::start().await;
+    let auth = issuer.auth().with_sessions(sessions);
+    let user = auth.authenticate(&Method::GET, &headers, &Extensions::new()).await.unwrap();
+    let left = user.expires().unwrap().duration_since(SystemTime::now()).unwrap();
+    assert!((990..=1000).contains(&left.as_secs()), "{left:?}");
+    // That of a token, with the leeway.
+    let headers = HeaderMap::from_iter([(header::AUTHORIZATION, issuer.bearer("ada", &[]).parse().unwrap())]);
+    let user = auth.authenticate(&Method::GET, &headers, &Extensions::new()).await.unwrap();
+    let left = user.expires().unwrap().duration_since(SystemTime::now()).unwrap() - issuer.config().leeway;
+    assert!((3590..=3600).contains(&left.as_secs()), "{left:?}");
+}

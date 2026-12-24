@@ -299,7 +299,7 @@ impl Introspector {
         }
         let subject = answer.sub().filter(|it| !it.is_empty()).ok_or(JwtError::Claim("sub"))?;
         let user = AuthUser::new(config.issuer.clone(), subject, roles_in(&claims, &config.roles_claim));
-        Ok(user.with_scopes(scopes_in(&claims)).with_claims(claims))
+        Ok(user.with_scopes(scopes_in(&claims)).with_claims(claims).with_expires(answer.exp().map(SystemTime::from)))
     }
 }
 
