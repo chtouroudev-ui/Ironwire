@@ -41,3 +41,6 @@ perf.data*
 /framework/.ldap.env*
 /framework/.search.env*
 /dist/
+
+# The password of scripts/observability.sh
+/framework/observability/.secrets/

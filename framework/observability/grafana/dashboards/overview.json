@@ -1,0 +1,614 @@
+{
+ "uid": "ironwire-overview",
+ "title": "Overview",
+ "description": "Is all well? One line for each application.",
+ "tags": [
+  "ironwire"
+ ],
+ "schemaVersion": 41,
+ "version": 1,
+ "editable": false,
+ "graphTooltip": 1,
+ "refresh": "30s",
+ "timezone": "browser",
+ "time": {
+  "from": "now-3h",
+  "to": "now"
+ },
+ "links": [
+  {
+   "type": "dashboards",
+   "tags": [
+    "ironwire"
+   ],
+   "asDropdown": false,
+   "title": "Ironwire",
+   "includeVars": true,
+   "keepTime": true
+  }
+ ],
+ "templating": {
+  "list": [
+   {
+    "name": "job",
+    "label": "Application",
+    "type": "query",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "metrics"
+    },
+    "query": {
+     "query": "label_values(process_uptime_seconds, job)",
+     "refId": "job"
+    },
+    "refresh": 2,
+    "includeAll": true,
+    "multi": true,
+    "allValue": ".+",
+    "current": {
+     "text": [
+      "All"
+     ],
+     "value": [
+      "$__all"
+     ]
+    },
+    "sort": 1
+   },
+   {
+    "name": "instance",
+    "label": "Instance",
+    "type": "query",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "metrics"
+    },
+    "query": {
+     "query": "label_values(process_uptime_seconds{job=~\"$job\"}, instance)",
+     "refId": "instance"
+    },
+    "refresh": 2,
+    "includeAll": true,
+    "multi": true,
+    "allValue": ".+",
+    "current": {
+     "text": [
+      "All"
+     ],
+     "value": [
+      "$__all"
+     ]
+    },
+    "sort": 1
+   }
+  ]
+ },
+ "annotations": {
+  "list": [
+   {
+    "name": "Starts",
+    "enable": true,
+    "iconColor": "blue",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "metrics"
+    },
+    "step": "60s",
+    "titleFormat": "{{job}} started",
+    "expr": "process_uptime_seconds{job=~\"$job\", instance=~\"$instance\"} < 60"
+   }
+  ]
+ },
+ "panels": [
+  {
+   "title": "What needs you",
+   "type": "alertlist",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "metrics"
+   },
+   "targets": [],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "options": {
+    "viewMode": "list",
+    "groupMode": "default",
+    "maxItems": 20,
+    "sortOrder": 1,
+    "alertInstanceLabelFilter": "",
+    "datasource": "Metrics",
+    "stateFilter": {
+     "firing": true,
+     "pending": true,
+     "noData": false,
+     "normal": false,
+     "error": true
+    }
+   },
+   "id": 1,
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 6
+   }
+  },
+  {
+   "title": "Running",
+   "type": "stat",
+   "description": "Instances that send.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "metrics"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "metrics"
+     },
+     "expr": "count by (job) (process_uptime_seconds{job=~\"$job\", instance=~\"$instance\"})",
+     "legendFormat": "{{job}}",
+     "refId": "A",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "green",
+        "value": 1
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "value_and_name"
+   },
+   "id": 2,
+   "gridPos": {
+    "x": 0,
+    "y": 6,
+    "w": 6,
+    "h": 6
+   }
+  },
+  {
+   "title": "Errors",
+   "type": "stat",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "metrics"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "metrics"
+     },
+     "expr": "100 * (sum by (job) (rate(http_server_request_duration_seconds_count{job=~\"$job\", instance=~\"$instance\", http_response_status_code=~\"5..\"}[5m])) or 0 * sum by (job) (rate(http_server_request_duration_seconds_count{job=~\"$job\", instance=~\"$instance\"}[5m]))) / sum by (job) (rate(http_server_request_duration_seconds_count{job=~\"$job\", instance=~\"$instance\"}[5m]))",
+     "legendFormat": "{{job}}",
+     "refId": "A",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 1
+       },
+       {
+        "color": "red",
+        "value": 5
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "value_and_name"
+   },
+   "id": 3,
+   "gridPos": {
+    "x": 6,
+    "y": 6,
+    "w": 6,
+    "h": 6
+   }
+  },
+  {
+   "title": "95 of 100 answers within",
+   "type": "stat",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "metrics"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "metrics"
+     },
+     "expr": "histogram_quantile(0.95, sum by (job, le) (rate(http_server_request_duration_seconds_bucket{job=~\"$job\", instance=~\"$instance\"}[5m])))",
+     "legendFormat": "{{job}}",
+     "refId": "A",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 0.5
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "value_and_name"
+   },
+   "id": 4,
+   "gridPos": {
+    "x": 12,
+    "y": 6,
+    "w": 6,
+    "h": 6
+   }
+  },
+  {
+   "title": "Runs for",
+   "type": "stat",
+   "description": "The youngest instance.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "metrics"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "metrics"
+     },
+     "expr": "min by (job) (process_uptime_seconds{job=~\"$job\", instance=~\"$instance\"})",
+     "legendFormat": "{{job}}",
+     "refId": "A",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "orange",
+        "value": null
+       },
+       {
+        "color": "green",
+        "value": 600
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "value_and_name"
+   },
+   "id": 5,
+   "gridPos": {
+    "x": 18,
+    "y": 6,
+    "w": 6,
+    "h": 6
+   }
+  },
+  {
+   "title": "Requests per second",
+   "type": "timeseries",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "metrics"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "metrics"
+     },
+     "expr": "sum by (job) (rate(http_server_request_duration_seconds_count{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval]))",
+     "legendFormat": "{{job}}",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "reqps",
+     "min": 0,
+     "custom": {
+      "fillOpacity": 8,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 6,
+   "gridPos": {
+    "x": 0,
+    "y": 12,
+    "w": 8,
+    "h": 8
+   }
+  },
+  {
+   "title": "Processors",
+   "type": "timeseries",
+   "description": "1 is one of them, all the time.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "metrics"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "metrics"
+     },
+     "expr": "sum by (job, instance) (rate(process_cpu_time_seconds_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval]))",
+     "legendFormat": "{{job}} {{instance}}",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0,
+     "custom": {
+      "fillOpacity": 8,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 7,
+   "gridPos": {
+    "x": 8,
+    "y": 12,
+    "w": 8,
+    "h": 8
+   }
+  },
+  {
+   "title": "Memory",
+   "type": "timeseries",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "metrics"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "metrics"
+     },
+     "expr": "process_memory_usage_bytes{job=~\"$job\", instance=~\"$instance\"}",
+     "legendFormat": "{{job}} {{instance}}",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes",
+     "min": 0,
+     "custom": {
+      "fillOpacity": 8,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 8,
+   "gridPos": {
+    "x": 16,
+    "y": 12,
+    "w": 8,
+    "h": 8
+   }
+  },
+  {
+   "title": "Errors in the log",
+   "type": "logs",
+   "description": "Open a line, and click on `See the trace`.",
+   "datasource": {
+    "type": "loki",
+    "uid": "logs"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "loki",
+      "uid": "logs"
+     },
+     "expr": "{service_name=~\"$job\"} | severity_text=~\"ERROR|WARN\"",
+     "queryType": "range",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "options": {
+    "showTime": true,
+    "wrapLogMessage": true,
+    "enableLogDetails": true,
+    "sortOrder": "Descending",
+    "dedupStrategy": "none"
+   },
+   "id": 9,
+   "gridPos": {
+    "x": 0,
+    "y": 20,
+    "w": 24,
+    "h": 10
+   }
+  },
+  {
+   "title": "Requests with an error",
+   "type": "table",
+   "description": "Click on one to see it, and from there on its log.",
+   "datasource": {
+    "type": "tempo",
+    "uid": "traces"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "tempo",
+      "uid": "traces"
+     },
+     "query": "{ status = error && kind = server }",
+     "queryType": "traceql",
+     "limit": 30,
+     "tableType": "traces",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "options": {},
+   "id": 10,
+   "gridPos": {
+    "x": 0,
+    "y": 30,
+    "w": 24,
+    "h": 9
+   }
+  }
+ ]
+}

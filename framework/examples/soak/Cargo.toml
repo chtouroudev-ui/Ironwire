@@ -14,7 +14,10 @@ http = "1"
 ironwire-cache = { path = "../../ironwire-cache" }
 ironwire-client = { path = "../../ironwire-client" }
 ironwire-data = { path = "../../ironwire-data" }
+ironwire-heap = { path = "../../ironwire-heap" }
 ironwire-jobs = { path = "../../ironwire-jobs" }
+ironwire-manage = { path = "../../ironwire-manage" }
+ironwire-telemetry = { path = "../../ironwire-telemetry" }
 ironwire-web = { path = "../../ironwire-web", features = ["http2"] }
 ironwire-websocket = { path = "../../ironwire-websocket" }
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }

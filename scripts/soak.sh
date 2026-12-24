@@ -6,20 +6,25 @@
 # Usage, from the repository root:
 #   scripts/soak.sh start FOLDER    begins, or goes on; what was seen is in FOLDER/results
 #   scripts/soak.sh status FOLDER   the containers, and the last lines of what was seen
+#   scripts/soak.sh heap FOLDER     which functions of the application hold its memory
 #   scripts/soak.sh stop            stops them, and keeps everything
 #   scripts/soak.sh remove          deletes the containers, the network and the database, but not
 #                                   FOLDER
 # The first `start` copies the program into FOLDER, and needs it: after scripts/build-core.sh,
 #   (cd framework && cargo build --release --locked -p soak)
+# SOAK_NAME (ironwire-soak) is how the containers begin, to have two beside each other. With
+# SOAK_NETWORK=ironwire-observability the application also sends its metrics, its log and one trace in 100 to
+# what scripts/observability.sh started. `heap FOLDER` prints which functions hold its memory.
 # SOAK_RESTART_SECONDS (21600) is how often the database stops, in turn in order and by a crash.
 
 set -euo pipefail
-name=ironwire-soak
+name=${SOAK_NAME:-ironwire-soak}
+network=${SOAK_NETWORK:-}
 every=${SOAK_RESTART_SECONDS:-21600}
 postgres=postgres:17.12-alpine
 base=gcr.io/distroless/cc-debian13:nonroot
 folder=${2:-}
-if [ "${1:-}" = start ] || [ "${1:-}" = status ]; then
+if [ "${1:-}" = start ] || [ "${1:-}" = status ] || [ "${1:-}" = heap ]; then
   [ -n "$folder" ] || { echo "usage: $0 $1 FOLDER" >&2; exit 2; }
   folder=$(realpath -m "$folder")
 fi
@@ -61,6 +66,8 @@ case ${1:-} in
       # Read by a user of the containers that is not the one here. It is worth nothing elsewhere.
       chmod 644 "$folder/app/key"
       chmod 777 "$folder/results"
+      # For `heap`. The file is only for whoever starts it.
+      (umask 077 && echo "MANAGEMENT_TOKEN=$(openssl rand -hex 32)" > "$folder/token")
     fi
     docker network inspect "$name" > /dev/null 2>&1 || docker network create --internal "$name" > /dev/null
     if ! exists "$name-db"; then
@@ -70,11 +77,20 @@ case ${1:-} in
         --env POSTGRES_PASSWORD=soak "$postgres" bash -c "$keeper" > /dev/null
     fi
     if ! exists "$name-app"; then
+      sends=()
+      if [ -n "$network" ]; then
+        sends=(--env OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 --env OTEL_LOGS_EXPORTER=otlp
+          --env OTEL_SERVICE_NAME="$name" --env OTEL_TRACES_SAMPLER=parentbased_traceidratio
+          --env OTEL_TRACES_SAMPLER_ARG="${SOAK_TRACES:-0.01}"
+          --env OTEL_METRIC_EXPORT_INTERVAL="${SOAK_METRICS_MS:-60000}")
+      fi
       docker create --name "$name-app" "${limits[@]}" --network-alias app --memory 256m --memory-swap 256m \
         --read-only --cap-drop ALL --volume "$folder/app:/app:ro" --env HOST=0.0.0.0 --env PORT=8080 \
         --env HTTPS_PORT=8443 --env TLS_CERT_FILE=/app/cert --env TLS_KEY_FILE=/app/key \
-        --env DATABASE_URL=postgres://soak:soak@db/soak --env POOL_SIZE=8 --env ACCESS_LOG=false \
-        --env RUST_LOG=warn "$base" /app/soak app > /dev/null
+        --env DATABASE_URL=postgres://soak:soak@db/soak --env POOL_SIZE=8 \
+        --env RUST_LOG="${SOAK_LOG:-warn}" --env MANAGEMENT_ADDRESS=0.0.0.0:8090 --env-file "$folder/token" "${sends[@]}" \
+        "$base" /app/soak app > /dev/null
+      [ -z "$network" ] || docker network connect "$network" "$name-app"
     fi
     if ! exists "$name-load"; then
       docker create --name "$name-load" "${limits[@]}" --memory 128m --memory-swap 128m --read-only \
@@ -91,6 +107,11 @@ case ${1:-} in
     (head -n 1 "$folder/results/minutes.csv"; tail -n +2 "$folder/results/minutes.csv" | tail -n 5)
     tail -n 10 "$folder/results/events.log"
     ;;
+  heap)
+    # From the network of the containers, since they publish no port.
+    where=$(docker inspect --format "{{(index .NetworkSettings.Networks \"$name\").IPAddress}}" "$name-app")
+    curl -sS --fail-with-body --config - "http://$where:8090/heap" <<< "header = \"Authorization: Bearer $(cut -d= -f2 "$folder/token")\""
+    ;;
   stop) docker stop "$name-load" "$name-app" "$name-db" > /dev/null ;;
   remove)
     for one in load app db; do
@@ -100,7 +121,7 @@ case ${1:-} in
     docker network rm "$name" > /dev/null 2>&1 || true
     ;;
   *)
-    echo "usage: $0 start FOLDER | status FOLDER | stop | remove" >&2
+    echo "usage: $0 start FOLDER | status FOLDER | heap FOLDER | stop | remove" >&2
     exit 2
     ;;
 esac

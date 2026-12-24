@@ -1430,6 +1430,24 @@ the version before it measured all this (two threads, 32 connections, three runs
 itself, which makes a span of each request, takes more than a third of what so small a handler can do, as before. No trace was
 sent, and the log had only errors.
 
+### To look at it
+
+```sh
+scripts/observability.sh start      # Grafana on http://127.0.0.1:3000; it says where the password is
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 OTEL_LOGS_EXPORTER=otlp ./shop
+```
+
+This starts Grafana, Prometheus, Tempo, Loki and the collector of OpenTelemetry in containers
+([`observability/`](observability/compose.yaml)), with dashboards (overview, HTTP, SQL, events, memory and leaks) and alerts for errors,
+slow answers, a full pool, events that do not go on, growth, few descriptors left and many restarts. From a point in a
+curve to its trace, and from there to its log and back, it is one click.
+
+- It is for one machine: on 127.0.0.1 only, with a password that is made at the start, 2.3 GB of memory at most, and 30 days
+  or 2 GB of metrics, 7 days of logs and 3 of traces. **Whoever can use this machine can send to it**: the collector asks nobody who
+  they are. `stop` keeps what it has, `remove` deletes it.
+- The alerts are shown in Grafana and go to nobody, until you say where in `alerting` of its settings.
+- The dashboards are written by [`observability/dashboards.py`](observability/dashboards.py). What you change in Grafana is gone with its container.
+
 ### What keeps growing
 
 It also looks for leaks. It keeps the numbers of the last three days in little room, and writes one warning if memory, tasks,

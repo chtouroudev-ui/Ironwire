@@ -12,7 +12,7 @@ way out. They publish no port.
 
 | Container | What it is | May use |
 |---|---|---|
-| `ironwire-soak-app` | [`framework/examples/soak`](../framework/examples/soak): `ironwire-web` with HTTP/1.1 on one port and HTTP/2 over HTTPS on another, `ironwire-data`, `ironwire-cache`, `ironwire-jobs`, `ironwire-websocket` | half a core, 256 MiB |
+| `ironwire-soak-app` | [`framework/examples/soak`](../framework/examples/soak): `ironwire-web` with HTTP/1.1 on one port and HTTP/2 over HTTPS on another, `ironwire-data`, `ironwire-cache`, `ironwire-jobs`, `ironwire-websocket`, `ironwire-telemetry`, `ironwire-heap` | half a core, 256 MiB |
 | `ironwire-soak-db` | PostgreSQL 17, which stops every 6 hours for 15 seconds, in turn in order and by a crash | half a core, 384 MiB |
 | `ironwire-soak-load` | the clients, which also write down what they see | half a core, 128 MiB |
 
@@ -42,6 +42,11 @@ A 503 while the database is away is right, and so is a slow answer then: `outage
 those minutes from others. An answer that is wrong never is.
 
 With less than 6 GiB on the disk, the clients pause.
+
+`scripts/soak.sh heap FOLDER` says which functions of the application hold its memory. With
+`SOAK_NETWORK=ironwire-observability`, the application sends its metrics, its log and one trace in 100 to what
+`scripts/observability.sh start` has started, and [`ironwire-telemetry`](../framework/README.md#what-keeps-growing) warns of what
+keeps growing. `SOAK_NAME` is for a second one beside the first.
 
 ## What it does not show
 
