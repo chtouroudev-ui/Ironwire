@@ -1,0 +1,45 @@
+error[E0308]: mismatched types
+  --> tests/messages/state.rs:13:52
+   |
+13 |     Router::new().route("/", get(show)).with_state(Shop);
+   |                                         ---------- ^^^^ expected `Prices`, found `Shop`
+   |                                         |
+   |                                         arguments to this method are incorrect
+   |
+note: method defined here
+  --> src/router.rs
+   |
+   |     pub fn with_state(mut self, state: S) -> App {
+   |            ^^^^^^^^^^
+
+error[E0277]: the state `Shop` has no `Prices` in it
+  --> tests/messages/state.rs:15:14
+   |
+15 |     let _ = <State<Prices> as FromRequest<Shop>>::from_request;
+   |              ^^^^^^^^^^^^^ not the state, nor a part of it
+   |
+   = note: give `with_state` a `Prices`, or write `impl FromRef<Shop> for Prices`
+help: the trait `FromRequest<Shop>` is not implemented for `State<Prices>`
+      but trait `FromRequest<Prices>` is implemented for it
+  --> src/extract.rs
+   |
+   | impl<S: Sync, T: FromRef<S>> FromRequest<S> for State<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `Prices`, found `Shop`
+   = note: required for `State<Prices>` to implement `FromRequest<Shop>`
+
+error[E0277]: the state `Shop` has no `Prices` in it
+  --> tests/messages/state.rs:15:13
+   |
+15 |     let _ = <State<Prices> as FromRequest<Shop>>::from_request;
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not the state, nor a part of it
+   |
+   = note: give `with_state` a `Prices`, or write `impl FromRef<Shop> for Prices`
+help: the trait `FromRequest<Shop>` is not implemented for `State<Prices>`
+      but trait `FromRequest<Prices>` is implemented for it
+  --> src/extract.rs
+   |
+   | impl<S: Sync, T: FromRef<S>> FromRequest<S> for State<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `Prices`, found `Shop`
+   = note: required for `State<Prices>` to implement `FromRequest<Shop>`

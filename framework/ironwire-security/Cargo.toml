@@ -11,6 +11,8 @@ license = "Apache-2.0"
 postgres = ["dep:async-trait", "dep:ironwire-data"]
 # `RedisStore`, which keeps sessions in Redis.
 redis = ["dep:ironwire-redis"]
+# `testing::TestIssuer`, users for the tests of an application.
+testing = ["tokio/net"]
 
 [lints.rust]
 # `cargo fuzz` sets it.
@@ -51,6 +53,7 @@ required-features = ["redis"]
 [dev-dependencies]
 ironwire-data = { path = "../ironwire-data", features = ["testing"] }
 ironwire-redis = { path = "../ironwire-redis", features = ["testing"] }
+ironwire-security = { path = ".", features = ["testing"] }
 ironwire-test = { path = "../ironwire-test" }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

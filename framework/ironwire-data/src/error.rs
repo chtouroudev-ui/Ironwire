@@ -9,7 +9,7 @@ use std::sync::Arc;
 ///
 /// With `?`, a handler that returns `AppError` answers:
 ///
-/// - 409 if the change breaks a unique or foreign key,
+/// - 409 if the change breaks a unique or foreign key, or an `EXCLUDE` constraint,
 /// - 404 if there is no row to update,
 /// - 503 with `Retry-After` if the database cannot be reached, is too slow, or
 ///   gave up on a transaction because of another,
@@ -26,16 +26,26 @@ impl DataError {
         matches!(self.0.sql_err(), Some(SqlErr::UniqueConstraintViolation(_)))
     }
 
+    /// Whether an `EXCLUDE` constraint of PostgreSQL forbids it, such as one against times that overlap.
+    pub fn is_exclusion_violation(&self) -> bool {
+        matches!(self.sqlx(), Some(sqlx::Error::Database(error)) if error.code().is_some_and(|it| it == "23P01"))
+    }
+
+    fn sqlx(&self) -> Option<&sqlx::Error> {
+        match &self.0 {
+            DbErr::Exec(RuntimeErr::SqlxError(error)) | DbErr::Query(RuntimeErr::SqlxError(error)) => Some(error),
+            _ => None,
+        }
+    }
+
     /// Whether to try again later can help.
     pub fn is_temporary(&self) -> bool {
-        let error = match &self.0 {
-            // There was no connection to use.
-            DbErr::ConnectionAcquire(_) | DbErr::Conn(_) => return true,
-            DbErr::Exec(RuntimeErr::SqlxError(error))
-            | DbErr::Query(RuntimeErr::SqlxError(error)) => error,
-            _ => return false,
-        };
-        match &**error {
+        // There was no connection to use.
+        if matches!(self.0, DbErr::ConnectionAcquire(_) | DbErr::Conn(_)) {
+            return true;
+        }
+        let Some(error) = self.sqlx() else { return false };
+        match error {
             sqlx::Error::Io(_) | sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed => true,
             // Appendix A of the manual: a lost connection, too many of them, a
             // deadlock or a conflict of transactions, a statement or a session
@@ -86,6 +96,7 @@ impl From<DataError> for AppError {
             Some(SqlErr::ForeignKeyConstraintViolation(_)) => {
                 AppError::conflict("It is linked to one that does not exist, or that still needs it.")
             }
+            _ if error.is_exclusion_violation() => AppError::conflict("It overlaps with another one."),
             _ if error.is_temporary() => AppError::new(StatusCode::SERVICE_UNAVAILABLE)
                 .with_header(header::RETRY_AFTER, HeaderValue::from_static("1")),
             _ if matches!(error.0, DbErr::RecordNotFound(_) | DbErr::RecordNotUpdated) => AppError::not_found(),

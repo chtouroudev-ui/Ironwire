@@ -1,0 +1,224 @@
+error[E0277]: `fn(u64) -> impl Future<Output = ()> {number}` is not a handler
+  --> tests/messages/argument.rs:15:34
+   |
+15 |     Router::new().route("/", get(number).post(json)).route("/new", post(valid)).with_state(());
+   |                              --- ^^^^^^ not a handler
+   |                              |
+   |                              required by a bound introduced by this call
+   |
+   = help: the trait `Handler<_, _>` is not implemented for fn item `fn(u64) -> impl Future<Output = ()> {number}`
+   = note: a handler is an `async fn` with at most eight arguments that are all `FromRequest`, and a result that is `IntoResponse`, such as `Result<Json<Item>, AppError>` where `Item` is `serde::Serialize`
+   = note: with the state `Shop`, to ask the compiler which argument it is, write for each of them `let _ = <State<Shop> as FromRequest<Shop>>::from_request;`, and for the result `let _ = <Json<Item> as IntoResponse>::into_response;`
+   = note: if all of them are good, something that is not `Send` is kept over an `.await`, such as the guard of a `std::sync::Mutex` or an `Rc`
+note: required by a bound in `ironwire_web::get`
+  --> src/router.rs
+   |
+   |             pub fn $name<A: 'static, S: Clone + Send + Sync + 'static>(handler: impl Handler<A, S>) -> Methods<S> {
+   |                                                                                      ^^^^^^^^^^^^^ required by this bound in `get`
+...
+   | methods! { get GET post POST put PUT patch PATCH delete DELETE }
+   | ----------------------------------------------------------------
+   | |          |
+   | |          required by a bound in this function
+   | in this macro invocation
+   = note: this error originates in the macro `methods` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `fn(Json<Item>) -> impl Future<Output = ()> {json}` is not a handler
+  --> tests/messages/argument.rs:15:47
+   |
+15 |     Router::new().route("/", get(number).post(json)).route("/new", post(valid)).with_state(());
+   |                                          ---- ^^^^ not a handler
+   |                                          |
+   |                                          required by a bound introduced by this call
+   |
+   = help: the trait `Handler<_, _>` is not implemented for fn item `fn(Json<Item>) -> impl Future<Output = ()> {json}`
+   = note: a handler is an `async fn` with at most eight arguments that are all `FromRequest`, and a result that is `IntoResponse`, such as `Result<Json<Item>, AppError>` where `Item` is `serde::Serialize`
+   = note: with the state `Shop`, to ask the compiler which argument it is, write for each of them `let _ = <State<Shop> as FromRequest<Shop>>::from_request;`, and for the result `let _ = <Json<Item> as IntoResponse>::into_response;`
+   = note: if all of them are good, something that is not `Send` is kept over an `.await`, such as the guard of a `std::sync::Mutex` or an `Rc`
+note: required by a bound in `Methods::<S>::post`
+  --> src/router.rs
+   |
+   |                 pub fn $name<A: 'static>(self, handler: impl Handler<A, S>) -> Methods<S> {
+   |                                                              ^^^^^^^^^^^^^ required by this bound in `Methods::<S>::post`
+...
+   | methods! { get GET post POST put PUT patch PATCH delete DELETE }
+   | ----------------------------------------------------------------
+   | |                  |
+   | |                  required by a bound in this associated function
+   | in this macro invocation
+   = note: this error originates in the macro `methods` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `fn(Valid<Json<New>>) -> impl Future<Output = ()> {valid}` is not a handler
+  --> tests/messages/argument.rs:15:73
+   |
+15 |     Router::new().route("/", get(number).post(json)).route("/new", post(valid)).with_state(());
+   |                                                                    ---- ^^^^^ not a handler
+   |                                                                    |
+   |                                                                    required by a bound introduced by this call
+   |
+   = help: the trait `Handler<_, _>` is not implemented for fn item `fn(Valid<Json<New>>) -> impl Future<Output = ()> {valid}`
+   = note: a handler is an `async fn` with at most eight arguments that are all `FromRequest`, and a result that is `IntoResponse`, such as `Result<Json<Item>, AppError>` where `Item` is `serde::Serialize`
+   = note: with the state `Shop`, to ask the compiler which argument it is, write for each of them `let _ = <State<Shop> as FromRequest<Shop>>::from_request;`, and for the result `let _ = <Json<Item> as IntoResponse>::into_response;`
+   = note: if all of them are good, something that is not `Send` is kept over an `.await`, such as the guard of a `std::sync::Mutex` or an `Rc`
+note: required by a bound in `post`
+  --> src/router.rs
+   |
+   |             pub fn $name<A: 'static, S: Clone + Send + Sync + 'static>(handler: impl Handler<A, S>) -> Methods<S> {
+   |                                                                                      ^^^^^^^^^^^^^ required by this bound in `post`
+...
+   | methods! { get GET post POST put PUT patch PATCH delete DELETE }
+   | ----------------------------------------------------------------
+   | |                  |
+   | |                  required by a bound in this function
+   | in this macro invocation
+   = note: this error originates in the macro `methods` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `u64` cannot be an argument of a handler here
+  --> tests/messages/argument.rs:16:14
+   |
+16 |     let _ = <u64 as FromRequest<()>>::from_request;
+   |              ^^^ a request does not give this
+   |
+   = help: the trait `FromRequest<()>` is not implemented for `u64`
+   = note: `T` in `Json<T>`, `Form<T>`, `Path<T>` and `Query<T>` needs `#[derive(serde::Deserialize)]`
+   = note: `T` in `State<T>` is the state that `with_state` gets, or a part of it with `impl FromRef<TheState> for T`
+   = note: `T` in `Valid<Json<T>>` and `Valid<Form<T>>` needs `impl Validate for T` too
+   = help: the following other types implement trait `FromRequest<S>`:
+             Form<T>
+             HeaderMap
+             Json<T>
+             Method
+             PeerAddr
+             Query<T>
+             RequestId
+             Result<T, <T as FromRequest<S>>::Rejection>
+           and $N others
+
+error[E0277]: the trait bound `Item: serde::Deserialize<'de>` is not satisfied
+  --> tests/messages/argument.rs:17:14
+   |
+17 |     let _ = <Json<Item> as FromRequest<()>>::from_request;
+   |              ^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `for<'de> Deserialize<'de>` is not implemented for `Item`
+  --> tests/messages/argument.rs:4:1
+   |
+ 4 | struct Item;
+   | ^^^^^^^^^^^
+   = note: for local types consider adding `#[derive(serde::Deserialize)]` to your `Item` type
+   = note: for types from other crates check whether the crate offers a `serde` feature flag
+   = help: the following other types implement trait `Deserialize<'de>`:
+             &'a [u8]
+             &'a std::path::Path
+             &'a str
+             ()
+             (T,)
+             (T0, T1)
+             (T0, T1, T2)
+             (T0, T1, T2, T3)
+           and $N others
+   = note: required for `Item` to implement `DeserializeOwned`
+   = note: required for `Json<Item>` to implement `FromRequest<()>`
+
+error[E0277]: `Valid` does not know the rules of `New`
+  --> tests/messages/argument.rs:18:14
+   |
+18 |     let _ = <Valid<Json<New>> as FromRequest<()>>::from_request;
+   |              ^^^^^^^^^^^^^^^^ has no rules
+   |
+help: the trait `Validate` is not implemented for `New`
+  --> tests/messages/argument.rs:10:1
+   |
+10 | struct New;
+   | ^^^^^^^^^^
+   = note: write them in `impl Validate for ...`, for the type inside of `Json` or `Form`
+help: the following other types implement trait `Validate`
+  --> src/validate.rs
+   |
+   | impl<T: Validate> Validate for Json<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Json<T>`
+...
+   | impl<T: Validate> Validate for Form<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Form<T>`
+...
+   | impl<T: Validate> Validate for Query<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Query<T>`
+...
+   | impl<T: Validate> Validate for Path<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ironwire_web::Path<T>`
+   = note: required for `Json<New>` to implement `Validate`
+   = note: required for `Valid<Json<New>>` to implement `FromRequest<()>`
+
+error[E0277]: `u64` cannot be an argument of a handler here
+  --> tests/messages/argument.rs:16:13
+   |
+16 |     let _ = <u64 as FromRequest<()>>::from_request;
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a request does not give this
+   |
+   = help: the trait `FromRequest<()>` is not implemented for `u64`
+   = note: `T` in `Json<T>`, `Form<T>`, `Path<T>` and `Query<T>` needs `#[derive(serde::Deserialize)]`
+   = note: `T` in `State<T>` is the state that `with_state` gets, or a part of it with `impl FromRef<TheState> for T`
+   = note: `T` in `Valid<Json<T>>` and `Valid<Form<T>>` needs `impl Validate for T` too
+   = help: the following other types implement trait `FromRequest<S>`:
+             Form<T>
+             HeaderMap
+             Json<T>
+             Method
+             PeerAddr
+             Query<T>
+             RequestId
+             Result<T, <T as FromRequest<S>>::Rejection>
+           and $N others
+
+error[E0277]: the trait bound `Item: serde::de::DeserializeOwned` is not satisfied
+  --> tests/messages/argument.rs:17:13
+   |
+17 |     let _ = <Json<Item> as FromRequest<()>>::from_request;
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `for<'de> Deserialize<'de>` is not implemented for `Item`
+  --> tests/messages/argument.rs:4:1
+   |
+ 4 | struct Item;
+   | ^^^^^^^^^^^
+   = help: the following other types implement trait `Deserialize<'de>`:
+             &'a [u8]
+             &'a std::path::Path
+             &'a str
+             ()
+             (T,)
+             (T0, T1)
+             (T0, T1, T2)
+             (T0, T1, T2, T3)
+           and $N others
+   = note: required for `Item` to implement `DeserializeOwned`
+   = note: required for `Json<Item>` to implement `FromRequest<()>`
+
+error[E0277]: `Valid` does not know the rules of `New`
+  --> tests/messages/argument.rs:18:13
+   |
+18 |     let _ = <Valid<Json<New>> as FromRequest<()>>::from_request;
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ has no rules
+   |
+help: the trait `Validate` is not implemented for `New`
+  --> tests/messages/argument.rs:10:1
+   |
+10 | struct New;
+   | ^^^^^^^^^^
+   = note: write them in `impl Validate for ...`, for the type inside of `Json` or `Form`
+help: the following other types implement trait `Validate`
+  --> src/validate.rs
+   |
+   | impl<T: Validate> Validate for Json<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Json<T>`
+...
+   | impl<T: Validate> Validate for Form<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Form<T>`
+...
+   | impl<T: Validate> Validate for Query<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Query<T>`
+...
+   | impl<T: Validate> Validate for Path<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ironwire_web::Path<T>`
+   = note: required for `Json<New>` to implement `Validate`
+   = note: required for `Valid<Json<New>>` to implement `FromRequest<()>`

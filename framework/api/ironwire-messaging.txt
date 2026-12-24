@@ -1,4 +1,18 @@
 pub mod ironwire_messaging
+pub mod ironwire_messaging::testing
+pub struct ironwire_messaging::testing::TestNats
+pub ironwire_messaging::testing::TestNats::max_payload: core::option::Option<usize>
+pub ironwire_messaging::testing::TestNats::url: alloc::string::String
+impl ironwire_messaging::testing::TestNats
+pub fn ironwire_messaging::testing::TestNats::forget(&self)
+pub async fn ironwire_messaging::testing::TestNats::kill(&mut self)
+pub fn ironwire_messaging::testing::TestNats::new() -> ironwire_messaging::testing::TestNats
+pub async fn ironwire_messaging::testing::TestNats::start(&mut self)
+impl core::default::Default for ironwire_messaging::testing::TestNats
+pub fn ironwire_messaging::testing::TestNats::default() -> Self
+impl core::ops::drop::Drop for ironwire_messaging::testing::TestNats
+pub fn ironwire_messaging::testing::TestNats::drop(&mut self)
+pub fn ironwire_messaging::testing::free_port() -> u16
 pub struct ironwire_messaging::Background
 impl ironwire_messaging::Background
 pub async fn ironwire_messaging::Background::stop(self)

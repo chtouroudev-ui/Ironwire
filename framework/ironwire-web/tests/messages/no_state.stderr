@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+ --> tests/messages/no_state.rs:6:17
+  |
+6 |     Server::new(app, Config::default());
+  |     ----------- ^^^ expected `App`, found `Router<_>`
+  |     |
+  |     arguments to this function are incorrect
+  |
+  = note: expected struct `App`
+             found struct `Router<_>`
+note: associated function defined here
+ --> src/server.rs
+  |
+  |     pub fn new(app: App, config: Config) -> Server {
+  |            ^^^

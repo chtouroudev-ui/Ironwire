@@ -70,7 +70,6 @@ mod outbox;
 #[cfg(feature = "rabbitmq")]
 mod rabbitmq;
 #[cfg(feature = "testing")]
-#[doc(hidden)]
 pub mod testing;
 
 pub use background::Background;
@@ -124,10 +123,10 @@ impl Messaging {
     /// If the name is not made of letters, digits, `_` and `-`, or the subject
     /// not of such words with dots between them.
     pub fn start_consumer(&self, name: &str, subject: &str, db: Database, handler: impl Handler) -> Background {
-        assert!(event::is_word(name), "{name:?} is no name for a consumer");
+        assert!(event::is_word(name), "{name:?} is no name for a consumer: use letters, digits, `_` and `-`");
         let plain = subject.strip_suffix(".>").unwrap_or(subject);
         let is_pattern = subject == ">" || plain.split('.').all(|it| it == "*" || event::is_word(it));
-        assert!(is_pattern, "{subject:?} is no subject");
+        assert!(is_pattern, "{subject:?} is no subject: use words with dots between them, `*` for any word, `>` at the end for all others");
         let consumer = consumer::Consumer {
             messaging: self.clone(),
             name: name.to_string(),

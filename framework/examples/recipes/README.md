@@ -8,6 +8,7 @@ lines which crates and settings it needs. CI runs all tests, on real servers. Un
 |---|---|
 | answer with JSON, validate, test | [web.rs](src/bin/web.rs) |
 | use PostgreSQL: migrations, SQL, transactions | [data.rs](src/bin/data.rs), and with entities [note.rs](../../starter/src/note.rs) |
+| use dates and times, lock a row, forbid what overlaps | [bookings.rs](src/bin/bookings.rs) |
 | use MongoDB | [mongo.rs](src/bin/mongo.rs) |
 | search in texts | [search.rs](src/bin/search.rs) |
 | let only signed-in users in, by access token and role; test with a user | [tokens.rs](src/bin/tokens.rs) |

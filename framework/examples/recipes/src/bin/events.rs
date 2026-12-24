@@ -5,6 +5,10 @@
 //! tokio; for the tests ironwire-test, serde_json, and the feature `testing` of ironwire-data and
 //! ironwire-messaging.
 //! Settings: DATABASE_URL, NATS_URL.
+//! In `compose.yaml`, `NATS_URL: nats://nats:4222` for the application, and next to it:
+//!   nats: { image: "nats:2.14-alpine", command: ["-js", "-sd", "/data"], volumes: ["nats:/data"] }
+//! with `nats: {}` under `volumes`, and `ports: ["127.0.0.1:4222:4222"]` to reach it from this machine.
+//! The tests start one of their own: the program at NATS_SERVER, or what scripts/nats-server.sh gets.
 
 use ironwire_data::sea_orm::{ConnectionTrait, DatabaseTransaction, DbBackend, Statement};
 use ironwire_data::{DataConfig, DataError, Database, sqlx};

@@ -46,6 +46,7 @@ pub fn ironwire_data::DataConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> c
 pub struct ironwire_data::DataError(_)
 impl ironwire_data::DataError
 pub fn ironwire_data::DataError::cause(&self) -> &sea_orm::error::DbErr
+pub fn ironwire_data::DataError::is_exclusion_violation(&self) -> bool
 pub fn ironwire_data::DataError::is_temporary(&self) -> bool
 pub fn ironwire_data::DataError::is_unique_violation(&self) -> bool
 impl core::convert::From<ironwire_data::DataError> for ironwire_web::error::AppError

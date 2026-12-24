@@ -11,7 +11,9 @@ every public item of every crate. The code below is compiled by the tests of thi
 ## Begin
 
 - With a database: clone the repository, then `scripts/fetch-core.sh` and `scripts/new-app.sh ../notes`. The new
-  folder has routes, a table, tests, a container image, and an `AGENTS.md` with the rules. This is the usual way.
+  folder has routes, a table, tests, a container image, and an `AGENTS.md` with the rules. This is the usual way,
+  and better than a copy by hand: it also writes the paths to the clone, the version of Rust
+  (`rust-toolchain.toml`), and where the proven core is (`.cargo/config.toml`), without which nothing links.
 - Without: `cargo add ironwire-web && cargo add --dev ironwire-test`, and `tokio` with `macros` and
   `rt-multi-thread`. Only `ironwire-core`, `ironwire-web` and `ironwire-test` are on crates.io. All others are
   used by their path in a clone; then take `ironwire-web` and `ironwire-test` from that clone too, since two
@@ -82,11 +84,13 @@ async fn a_book() {
 ## I want to ...
 
 Each of these is one file with a whole application and its tests, run on real servers. Copy it, and add the
-dependencies that its first lines name.
+dependencies that its first lines name. In a clone, take them from there (`framework/examples/recipes/src/bin/`), so that
+they fit its version.
 
 - [answer with JSON, validate, test](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/web.rs)
 - [use PostgreSQL: migrations, SQL, transactions](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/data.rs)
 - [use PostgreSQL through entities of SeaORM](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/starter/src/note.rs)
+- [use dates and times, lock a row, forbid what overlaps](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/bookings.rs)
 - [use MongoDB](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/mongo.rs)
 - [search in texts](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/search.rs)
 - [let only signed-in users in: access tokens, roles, and a test with a user](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/tokens.rs)

@@ -40,6 +40,8 @@ mod postgres;
 mod redis;
 mod seal;
 mod session;
+#[cfg(feature = "testing")]
+pub mod testing;
 pub mod turns;
 mod user;
 

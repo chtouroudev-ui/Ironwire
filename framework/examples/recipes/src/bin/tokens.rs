@@ -1,11 +1,12 @@
 //! An API for signed-in users: access tokens (JWT) of an identity provider such as Keycloak, roles.
 //! (For a sign-in in the browser: `sign_in.rs`.)
 //!
-//! Needs: ironwire-web, ironwire-security, tokio; for the tests ironwire-test.
+//! Needs: ironwire-web, ironwire-security, tokio; for the tests ironwire-test,
+//! serde_json, and the feature `testing` of ironwire-security.
 //! Settings: JWT_ISSUER, JWT_AUDIENCE, JWT_JWKS_URL; for Keycloak JWT_ROLES_CLAIM=realm_access.roles.
 
 use ironwire_security::{Auth, AuthUser, JwtConfig, JwtVerifier};
-use ironwire_web::{App, AppError, Config, FromRef, Path, Router, Server, State, delete, get};
+use ironwire_web::{App, AppError, Config, FromRef, Path, Router, Server, State, delete, get, post};
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -46,6 +47,8 @@ fn app(shop: Shop) -> App {
     Router::new()
         .route("/orders", get(my_orders))
         .route("/orders/:number", get(order))
+        // The same path for others: each `route_layer` is only around the methods of its own router.
+        .merge(Router::new().route("/orders", post(async || "sent out")).route_layer(shop.auth.require_role("CLERK")))
         .nest("/admin", admin)
         .with_state(shop)
 }
@@ -60,11 +63,25 @@ async fn main() -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ironwire_security::testing::TestIssuer;
     use ironwire_security::{MemoryStore, SessionConfig, Sessions};
     use ironwire_test::TestClient;
     use ironwire_web::{HeaderMap, Method};
 
-    /// A test needs no identity provider: it gives a user a session, and sends its cookie.
+    /// With real tokens, of an issuer that only this test has.
+    #[tokio::test]
+    async fn tokens() {
+        let issuer = TestIssuer::start().await;
+        let client = TestClient::new(app(Shop { auth: issuer.auth(), orders: Arc::default() }));
+        let post = async |token: &str| client.post("/orders").header("Authorization", token).send().await.status();
+        assert_eq!(post(&issuer.bearer("eve", &["CLERK"])).await, 200);
+        assert_eq!(post(&issuer.bearer("ada", &[])).await, 403);
+        let over = issuer.token(serde_json::json!({ "sub": "eve", "roles": ["CLERK"], "exp": 1 }));
+        assert_eq!(post(&format!("Bearer {over}")).await, 401);
+        assert_eq!(client.get("/orders").header("Authorization", &issuer.bearer("ada", &[])).send().await.status(), 200);
+    }
+
+    /// Or without any issuer: it gives a user a session, and sends its cookie.
     async fn cookie(sessions: &Sessions, name: &str, roles: &[&str]) -> String {
         let user = AuthUser::new("test", name, roles.iter().map(|it| it.to_string()).collect());
         let cookie = sessions.begin(&Method::POST, &HeaderMap::new(), user).await.unwrap();

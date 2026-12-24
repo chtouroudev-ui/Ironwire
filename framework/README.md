@@ -384,7 +384,7 @@ async fn move_stock(State(db): State<Database>, ...) -> Result<StatusCode, AppEr
     or several statements in a row.
 - `db.migrate::<Migrator>()` runs the migrations of `sea-orm-migration` that are
   missing, all or none; services that start at once wait for each other.
-- **Errors**: a unique or foreign key that breaks is a 409, an update of no row a
+- **Errors**: a unique or foreign key, or an `EXCLUDE` constraint, that breaks is a 409, an update of no row a
   404, a database that is away or too slow a 503, anything else a 500. Only the
   log has what the database said.
 - **Settings** (`DataConfig`): `DATABASE_URL`, `POOL_SIZE` (10, all opened at
@@ -548,7 +548,7 @@ let report = Job::new("report", Schedule::cron("0 3 * * MON-FRI", "Europe/Paris"
         let transaction = db.begin().await?;
         write_report(&transaction, run.due()).await?;
         run.finish_in(&transaction).await?;     // so that its changes count once
-        transaction.commit().await?;
+        transaction.commit().await.map_err(DataError::from)?;
         Ok(())
     }
 });
@@ -697,6 +697,8 @@ let app = Router::new()
   `auth.require_user()` and `auth.require_role("ADMIN")` are middleware for
   routes: 401, and 403 without the role. `user.require_role(...)?` is for a rule
   inside of a handler.
+- **In tests**, `testing::TestIssuer` (feature `testing`) gives out real, signed tokens for the
+  users that a test names, with no identity provider.
 - **`auth.require_scope("items:write")`** and `user.require_scope(...)?` look at the
   scopes of the access token (`scope`, or `scp`): what its holder may do, which can
   be less than what the user may. The 403 names the scope that is missing. The
@@ -1190,7 +1192,7 @@ yours to check: one that comes from outside can name any machine of your network
 let transaction = db.begin().await?;
 let order = ORDERS.save(&transaction, order).await?;
 publish(&transaction, "orders.placed", &OrderPlaced { order: order.id }).await?;
-transaction.commit().await?;
+transaction.commit().await.map_err(DataError::from)?;
 
 // In another service: `db` is a transaction, committed if this succeeds.
 impl Handler for TakeOut {
@@ -1200,6 +1202,9 @@ impl Handler for TakeOut {
     }
 }
 ```
+
+`publish` takes the transaction of `db.begin()`, and not that of `db.pool().begin()`. For SQL in it, there is
+`Statement::from_sql_and_values` with `execute_raw` (`examples/recipes/src/bin/events.rs`).
 
 `Migrator::migrations` of both needs `Box::new(EventTables)`, and `main` starts
 the work next to the server, and stops it after the server:
