@@ -66,6 +66,8 @@ mod tests {
         let heap = heap().await;
         let grown = heap.split_once("What has grown since").unwrap().1;
         // It is the body as it has arrived: `write` keeps that, and no copy.
-        assert!(grown.contains("ironwire_web::connection"), "{heap}");
+        // `debug = "line-tables-only"` has the file instead of the whole name.
+        let is_there = ["ironwire_web::connection", "ironwire-web/src/connection.rs"].iter().any(|it| grown.contains(it));
+        assert!(is_there, "{heap}");
     }
 }

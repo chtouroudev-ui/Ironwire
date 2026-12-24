@@ -3,6 +3,7 @@
 use crate::dump::Stack;
 use std::collections::HashMap;
 use std::fmt::Write;
+use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
@@ -110,12 +111,32 @@ fn resolve(call: usize) -> Vec<String> {
     backtrace::resolve((call - 1) as *mut _, |symbol| {
         let Some(name) = symbol.name() else { return };
         // Without the hash at its end.
-        names.push(format!("{name:#}"));
+        names.push(place(format!("{name:#}"), symbol.filename()));
     });
     if names.is_empty() {
         names.push(format!("{call:#x}"));
     }
     names
+}
+
+/// With `debug = "line-tables-only"`, a function that was merged into another has its last name only: `reserve`.
+/// Then this adds the file where it is.
+fn place(name: String, file: Option<&Path>) -> String {
+    let Some(file) = file.map(|it| it.to_string_lossy().replace('\\', "/")) else { return name };
+    if file.contains("/jemalloc/") {
+        return format!("_rjem_{name}");
+    }
+    // Generic arguments and the numbers of closures have their whole names.
+    let own = name.split(['<', '{']).next().unwrap_or_default();
+    if own.contains("::") || name.starts_with('<') || name.contains("::{") {
+        return name;
+    }
+    if file.starts_with("/rustc/") || file.contains("/rustlib/src/") {
+        return format!("std::{name}");
+    }
+    let parts: Vec<&str> = file.split('/').collect();
+    let begin = parts.iter().rposition(|it| *it == "src").unwrap_or(parts.len().saturating_sub(2));
+    format!("{name} in {}", parts[begin.saturating_sub(1)..].join("/"))
 }
 
 fn is_noise(name: &str) -> bool {
@@ -128,4 +149,29 @@ fn is_noise(name: &str) -> bool {
 /// For `go tool pprof`, Pyroscope and others.
 pub(crate) fn pprof(stacks: Vec<Stack>) -> Vec<u8> {
     crate::pprof::encode(stacks.iter().map(|it| (&*it.calls, it.count, it.bytes)), resolve)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn places() {
+        for (name, file, expected) in [
+            ("shop::buy", "/home/me/shop/src/main.rs", "shop::buy"),
+            ("<shop::Cart as shop::Buy>::buy", "/home/me/shop/src/main.rs", "<shop::Cart as shop::Buy>::buy"),
+            ("buy::{closure#0}", "/home/me/shop/src/main.rs", "buy::{closure#0}"),
+            ("buy", "/home/me/shop/src/main.rs", "buy in shop/src/main.rs"),
+            ("reserve", "C:\\r\\bytes-1.11.0\\src\\bytes_mut.rs", "reserve in bytes-1.11.0/src/bytes_mut.rs"),
+            ("{async_fn#0}<a::B>", "/x/web/src/a/b.rs", "{async_fn#0}<a::B> in web/src/a/b.rs"),
+            ("leaks", "ironwire-heap/tests/profile.rs", "leaks in ironwire-heap/tests/profile.rs"),
+            ("main", "main.rs", "main in main.rs"),
+            ("grow", "/rustc/0123/library/alloc/src/raw_vec/mod.rs", "std::grow"),
+            ("do_rallocx", "/x/out/build/jemalloc/src/jemalloc.c", "_rjem_do_rallocx"),
+        ] {
+            assert_eq!(place(name.into(), Some(Path::new(file))), expected);
+        }
+        assert_eq!(place("main".into(), None), "main");
+        assert!(is_noise("std::grow") && is_noise("_rjem_do_rallocx") && !is_noise("grow in shop/src/std::.rs"));
+    }
 }

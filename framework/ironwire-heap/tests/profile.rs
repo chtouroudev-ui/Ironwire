@@ -67,7 +67,7 @@ async fn it_names_the_function_that_leaks() {
     let pprof = ask("/heap?format=pprof").await;
     assert_eq!(pprof.header("content-type"), "application/octet-stream");
     let has = |it: &str| pprof.body().windows(it.len()).any(|part| part == it.as_bytes());
-    assert!(has("inuse_space") && has("profile::the_function_that_leaks"));
+    assert!(has("inuse_space") && has("the_function_that_leaks"));
     if let Ok(path) = std::env::var("KEEP_PROFILE") {
         std::fs::write(path, pprof.body()).unwrap();
     }

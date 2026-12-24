@@ -86,7 +86,7 @@ always there: a value can be made in one place and kept in another.
 - **`ironwire_web::connection` is a body as it arrived.** A handler that takes `Bytes` or `String` gets that, and no copy: look for
   who keeps it.
 - **A release build merges functions into their callers**, and then the name is that of a caller. With
-  `debug = "line-tables-only"` under `[profile.release]` most are there again, and the program is larger. A function whose last act is to
+  `debug = "line-tables-only"` under `[profile.release]` most are there again, some as `write in mails/src/main.rs`, and the program is larger. A function whose last act is to
   call another one can still be missing.
 - It is a sample, about one allocation for each 512 KiB. Below some MiB, it is chance.
 - What is large and does not grow is no leak.
