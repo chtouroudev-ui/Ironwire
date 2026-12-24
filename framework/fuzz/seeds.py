@@ -43,7 +43,7 @@ one = [
     http("GET /ws", Upgrade="websocket", Connection="Upgrade", Sec_WebSocket_Version=13,
          Sec_WebSocket_Key="dGhlIHNhbXBsZSBub25jZQ==") + b"\x81\x82\0\0\0\0ab",
     http("GET /", Connection="close"), b"GET / HTTP/1.0\r\n\r\n", b"GET / HTTP/2.0\r\n\r\n", chunked,
-    http("GET /missing"), http("DELETE /form"), http("POST /", b"x" * 5000), http("GET /", Cookie="a=b; c=d"),
+    chunked.replace(b"/ ", b"/stream ", 1), http("POST /stream", b"hello"), http("GET /missing"), http("DELETE /form"), http("POST /", b"x" * 5000), http("GET /", Cookie="a=b; c=d"),
 ]
 for number, data in enumerate(one):
     save("http1", f"{number}", cut(data))
@@ -165,3 +165,14 @@ for number, text in enumerate([
     b"[[x]]\ny = 1", b"port = 99999\nhttp2_max_streams = -1\ntls_cert_file = 'a'\ntls_key_file = 'b'\n", b"\xef\xbb\xbfa = 1",
 ]):
     save("settings", f"{number}", text)
+
+part = b"--b\r\nContent-Disposition: form-data; "
+forms = [
+    part + b"name=a\r\n\r\n1\r\n--b--\r\n",
+    part + b'name="a"; filename="../a%22.png"\r\nContent-Type: image/png\r\n\r\n\x89PNG\r\n\x1a\n\r\n--\r\n' + part
+    + b"name=skip; filename=a\r\n\r\nx\r\n" + part + b'name=c; filename=""\r\n\r\n\r\n--b--',
+    b"before\r\n" + part + b"name=a\r\n\r\n" + b"x" * 900 + b"\r\n--b--after",
+]
+for number, data in enumerate(forms):
+    save("forms", f"{number}", cut(data))
+    save("forms", f"cut-{number}", cut(data, 3, 30, 1))

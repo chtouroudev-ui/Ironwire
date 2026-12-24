@@ -12,6 +12,7 @@ use std::sync::Arc;
 ///
 /// - 409 if the change breaks a unique or foreign key, or an `EXCLUDE` constraint,
 /// - 404 if there is no row to update,
+/// - 422 if a text has a character that PostgreSQL cannot store, which is U+0000,
 /// - 503 with `Retry-After` if the database cannot be reached, is too slow, or
 ///   gave up on a transaction because of another,
 /// - 500 otherwise.
@@ -29,7 +30,18 @@ impl DataError {
 
     /// Whether an `EXCLUDE` constraint of PostgreSQL forbids it, such as one against times that overlap.
     pub fn is_exclusion_violation(&self) -> bool {
-        matches!(self.sqlx(), Some(sqlx::Error::Database(error)) if error.code().is_some_and(|it| it == "23P01"))
+        self.has_code(&["23P01"])
+    }
+
+    /// Whether PostgreSQL cannot store a character of a text: it has no room for U+0000, which JSON and forms can have.
+    pub fn is_invalid_text(&self) -> bool {
+        // In `text`, and in `jsonb`.
+        self.has_code(&["22021", "22P05"])
+    }
+
+    fn has_code(&self, codes: &[&str]) -> bool {
+        let Some(sqlx::Error::Database(error)) = self.sqlx() else { return false };
+        error.code().is_some_and(|it| codes.contains(&&*it))
     }
 
     fn sqlx(&self) -> Option<&sqlx::Error> {
@@ -93,6 +105,7 @@ pub(crate) fn kind(error: &DbErr) -> &'static str {
         sqlx::Error::Database(error) => match error.code().as_deref() {
             Some("57014") => "statement_timeout",
             Some("40001" | "40P01") => "conflict",
+            Some("22021" | "22P05") => "invalid_text",
             Some(code) if code.starts_with("23") => "constraint",
             Some(code) if ["08", "53", "57"].iter().any(|it| code.starts_with(it)) => "unavailable",
             _ => "other",
@@ -129,6 +142,8 @@ impl From<DataError> for AppError {
                 AppError::conflict("It is linked to one that does not exist, or that still needs it.")
             }
             _ if error.is_exclusion_violation() => AppError::conflict("It overlaps with another one."),
+            _ if error.is_invalid_text() => AppError::new(StatusCode::UNPROCESSABLE_ENTITY)
+                .with_detail("A text has a character that cannot be stored."),
             _ if error.is_temporary() => AppError::new(StatusCode::SERVICE_UNAVAILABLE)
                 .with_header(header::RETRY_AFTER, HeaderValue::from_static("1")),
             _ if matches!(error.0, DbErr::RecordNotFound(_) | DbErr::RecordNotUpdated) => AppError::not_found(),

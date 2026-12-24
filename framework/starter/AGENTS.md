@@ -127,10 +127,10 @@ If the compiler says that a function "is not a handler", its notes say how to as
 
 ## What does not exist
 
-Do not write code for these, and say so if they are asked for: files in a form (`multipart`), server-sent events,
+Do not write code for these, and say so if they are asked for: server-sent events,
 static files, a cookie argument (read `HeaderMap`), macros on
 handlers, `#[debug_handler]`, dependency injection, MySQL. The body of a request is read whole, up to
-`MAX_BODY_BYTES` (256 KiB).
+`MAX_BODY_BYTES` (256 KiB), unless its route is `streamed`, as for files (`files.rs`).
 
 ## Tests
 

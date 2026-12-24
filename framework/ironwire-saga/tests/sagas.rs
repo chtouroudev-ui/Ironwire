@@ -83,6 +83,10 @@ impl Part for Booking {
             // With what came from the client.
             return Err(AppError::conflict(ask.refused_by.replace(self.name, "full")));
         }
+        if ask.refused_by.strip_prefix("asks ").is_some_and(|it| it.trim_end_matches('\0') == self.name) {
+            // PostgreSQL does not take this character, and never will.
+            note(db, &call.saga, ask.refused_by.clone()).await?;
+        }
         if self.is_away.load(Ordering::SeqCst) {
             self.failures.fetch_add(1, Ordering::SeqCst);
             return Err(AppError::internal("away"));
@@ -211,6 +215,7 @@ async fn done_or_undone() {
         ("train", "undone: full"),
         ("hotel", "+train | -train | undone: full"),
         ("hotel\0", "+train | -train | undone: full\u{fffd}"),
+        ("asks hotel\0", "+train | -train | undone: A text has a character that cannot be stored."),
         ("mail", "+train | +hotel | -hotel | -train | undone: full"),
     ] {
         let id = world.start(&saga, refused_by).await;
@@ -232,7 +237,7 @@ async fn done_or_undone() {
     // The parts keep no data of sagas that are over.
     let left = "SELECT count(*) FROM saga_parts WHERE ended_at IS NULL OR ask IS NOT NULL OR answer IS NOT NULL";
     // Also of steps that nobody has asked for.
-    until("the parts forget", async || world.count("SELECT count(*) FROM saga_parts").await == 18 && world.count(left).await == 0).await;
+    until("the parts forget", async || world.count("SELECT count(*) FROM saga_parts").await == 21 && world.count(left).await == 0).await;
     for id in ["x", "a\0", ""] {
         assert!(saga.look(&world.db, id).await.unwrap().is_none());
     }

@@ -633,7 +633,7 @@ will be tested and not proven. From number 3 on, a module comes with its recipe 
    on the outbox and inbox of `ironwire-messaging`.
    - Gate: after a kill at any moment, each step and each undo counts once; an
      undo that goes on failing is put aside for a person, loudly.
-6. **Files.** Forms with files, read as a stream with limits, and storage on disk
+6. **Files** (done). Forms with files, read as a stream with limits, and storage on disk
    or in S3, with signed links that expire.
    - Gate: tested against a real server that speaks S3.
 7. **MCP**, so that an AI assistant can use chosen routes as tools, with the

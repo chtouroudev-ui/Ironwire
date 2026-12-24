@@ -4,13 +4,17 @@ use crate::ending::signed_out;
 use crate::server::Limits;
 use bytes::Bytes;
 use http_body::Frame;
-use ironwire_web::{Body, Room};
+use ironwire_web::{Body, NoRoom, Room};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll, ready};
 use tokio::time::{Instant, Sleep, sleep_until};
 use tonic::Status;
+
+fn no_room() -> Status {
+    Status::unavailable("there is no room for this message now")
+}
 
 /// The compression flag and the length of a message, before each.
 const HEAD: usize = 5;
@@ -85,7 +89,7 @@ impl Messages {
         if let Some(more) = held.checked_sub(self.counted).filter(|it| *it > 0) {
             self.counted = held;
             if self.room.as_ref().is_some_and(|it| !it.add(more)) {
-                return Err(Status::unavailable("there is no room for this message now"));
+                return Err(no_room());
             }
         }
         if self.begun() > 0 && self.due.is_none() {
@@ -106,6 +110,7 @@ impl http_body::Body for Messages {
         }
         let result = match Pin::new(&mut self.body).poll_frame(cx) {
             Poll::Ready(Some(Ok(frame))) => frame.data_ref().map_or(Ok(()), |it| self.see(it)).map(|()| frame),
+            Poll::Ready(Some(Err(error))) if error.is::<NoRoom>() => Err(no_room()),
             // The client has taken the call back, or is gone. Not `cancelled`: `tonic` would tell the handler that
             // the messages are complete.
             Poll::Ready(Some(Err(_))) => Err(Status::aborted("the client is gone")),
@@ -128,17 +133,18 @@ impl http_body::Body for Messages {
 mod tests {
     use super::*;
     use http_body::Body as _;
+    use ironwire_web::BoxError;
     use std::future::poll_fn;
     use std::time::Duration;
 
-    struct Broken;
+    struct Broken(Option<BoxError>);
 
     impl http_body::Body for Broken {
         type Data = Bytes;
-        type Error = std::io::Error;
+        type Error = BoxError;
 
-        fn poll_frame(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
-            Poll::Ready(Some(Err(std::io::ErrorKind::ConnectionReset.into())))
+        fn poll_frame(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, BoxError>>> {
+            Poll::Ready(self.0.take().map(Err))
         }
     }
 
@@ -147,8 +153,11 @@ mod tests {
     async fn a_client_that_is_gone_has_not_sent_all() {
         let time = Duration::from_secs(1);
         let limits = Limits { max_message: 10, message_timeout: time, longest_call: time };
-        let mut messages = Messages::new(Body::new(Broken), limits, None, None, Arc::default());
-        let error = poll_fn(|cx| Pin::new(&mut messages).poll_frame(cx)).await.unwrap().unwrap_err();
-        assert_eq!(error.code(), tonic::Code::Aborted);
+        let gone = std::io::Error::from(std::io::ErrorKind::ConnectionReset).into();
+        for (error, code) in [(gone, tonic::Code::Aborted), (NoRoom.into(), tonic::Code::Unavailable)] {
+            let mut messages = Messages::new(Body::new(Broken(Some(error))), limits, None, None, Arc::default());
+            let error = poll_fn(|cx| Pin::new(&mut messages).poll_frame(cx)).await.unwrap().unwrap_err();
+            assert_eq!(error.code(), code);
+        }
     }
 }

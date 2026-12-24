@@ -22,7 +22,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, Weak};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
 use std::task::Poll;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -192,6 +192,73 @@ impl Drop for Held {
     }
 }
 
+/// What a handler holds of a body over HTTP/1.1. It counts for the clients of its address too, if there is one.
+pub(crate) struct HeldOfAddress {
+    held: Held,
+    share: Option<Arc<Share>>,
+}
+
+impl HeldOfAddress {
+    pub fn new(shared: Arc<Shared>, share: Option<Arc<Share>>) -> HeldOfAddress {
+        HeldOfAddress { held: Held::new(shared), share }
+    }
+}
+
+impl Holds for HeldOfAddress {
+    fn add(&mut self, bytes: usize) -> bool {
+        self.hold(self.held.bytes.saturating_add(bytes))
+    }
+
+    fn hold(&mut self, bytes: usize) -> bool {
+        let before = self.held.bytes;
+        let of_address = self.share.as_ref().map_or(0, |share| match bytes.checked_sub(before) {
+            Some(more) => share.bytes.fetch_add(more, Ordering::Relaxed).saturating_add(more),
+            None => share.bytes.fetch_sub(before - bytes, Ordering::Relaxed),
+        });
+        let most = self.held.shared.config.most_of_address();
+        self.held.set(bytes) && (bytes <= before || of_address <= most)
+    }
+}
+
+impl Drop for HeldOfAddress {
+    fn drop(&mut self) {
+        self.hold(0);
+    }
+}
+
+/// Counts bytes of requests until it is dropped.
+pub(crate) trait Holds: Send {
+    /// So many more. False if there are too many.
+    fn add(&mut self, bytes: usize) -> bool;
+
+    /// So many now. False if there are too many.
+    fn hold(&mut self, bytes: usize) -> bool;
+}
+
+/// Where a handler that reads a stream says how much of it it holds, so that this counts as a body. In the
+/// extensions of its request.
+#[doc(hidden)]
+#[derive(Clone)]
+pub struct Room(Arc<Mutex<dyn Holds>>);
+
+impl Room {
+    pub(crate) fn new(holds: impl Holds + 'static) -> Room {
+        Room(Arc::new(Mutex::new(holds)))
+    }
+
+    /// So many bytes more. False if there are too many, for the server or for this client. They count until the last
+    /// clone of this is gone.
+    pub fn add(&self, bytes: usize) -> bool {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).add(bytes)
+    }
+
+    /// So many bytes now, instead of those before. False if there are too many, for the server or for this
+    /// client.
+    pub fn hold(&self, bytes: usize) -> bool {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).hold(bytes)
+    }
+}
+
 /// What the framework knows about a request.
 #[derive(Clone)]
 pub(crate) struct Context {
@@ -280,7 +347,6 @@ type ByAddress = HashMap<IpAddr, (usize, Arc<Share>)>;
 struct AddressPlace {
     all: Addresses,
     address: IpAddr,
-    #[cfg_attr(not(feature = "http2"), allow(dead_code))]
     share: Arc<Share>,
 }
 
@@ -291,8 +357,7 @@ pub(crate) struct Share {
     /// The requests at work that are not the only one of their connection.
     #[cfg(feature = "http2")]
     pub requests: Mutex<Option<Arc<Semaphore>>>,
-    /// The bytes of heads and bodies.
-    #[cfg(feature = "http2")]
+    /// The bytes of heads and bodies. Of HTTP/1.1, only what handlers hold that read a body while it arrives.
     pub bytes: AtomicUsize,
     /// The answers that clients have not taken yet.
     #[cfg(feature = "http2")]
@@ -541,14 +606,17 @@ impl Server {
                                         crate::http2::run(stream, Some(peer), server.0.clone(), seat, share, most)
                                             .await;
                                     }
-                                    Some(stream) => connection::run(stream, Some(peer), server.0.clone(), seat).await,
+                                    Some(stream) => {
+                                        let share = Some(of_address.share.clone());
+                                        connection::run(stream, Some(peer), server.0.clone(), seat, share).await;
+                                    }
                                     None => {}
                                 }
                                 drop((place, of_address));
                             });
                             continue;
                         }
-                        let connection = connection::run(stream, Some(peer), self.0.clone(), seat);
+                        let connection = connection::run(stream, Some(peer), self.0.clone(), seat, Some(of_address.share.clone()));
                         connections.spawn(async move {
                             connection.await;
                             drop((place, of_address));
@@ -601,7 +669,7 @@ impl Server {
     where
         I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
-        connection::run(io, peer, self.0.clone(), None)
+        connection::run(io, peer, self.0.clone(), None, None)
     }
 
     /// The same for one of HTTP/2, without the encryption that has to be around it, for

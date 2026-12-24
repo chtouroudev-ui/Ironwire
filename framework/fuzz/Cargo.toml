@@ -15,8 +15,10 @@ cargo-fuzz = true
 async-graphql = { version = "7.2.1", default-features = false }
 form_urlencoded = "1"
 http = "1"
+http-body = "1"
 httparse = "1"
 ironwire-config = { path = "../ironwire-config" }
+ironwire-files = { path = "../ironwire-files" }
 ironwire-graphql = { path = "../ironwire-graphql" }
 ironwire-security = { path = "../ironwire-security" }
 ironwire-web = { path = "../ironwire-web", features = ["http3"] }
@@ -83,6 +85,13 @@ bench = false
 [[bin]]
 name = "settings"
 path = "targets/settings.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "forms"
+path = "targets/forms.rs"
 test = false
 doc = false
 bench = false

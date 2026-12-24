@@ -5,9 +5,10 @@
 //! what to do next (`Lifecycle`). This file moves the bytes, keeps the time, and
 //! is not proven.
 
-use crate::server::{Held, Seat, Shared, Stage, allow, answer, refuse};
+use crate::pipe::{Feeder, pipe};
+use crate::server::{Held, HeldOfAddress, Room, Seat, Share, Shared, Stage, allow, answer, answer_in, refuse};
 use crate::upgrade;
-use crate::{AppError, Request, Response};
+use crate::{AppError, Body, Request, Response};
 use bytes::{Buf, Bytes, BytesMut};
 use http::{HeaderName, HeaderValue, Method, StatusCode, Uri, header};
 use ironwire_core::{
@@ -20,7 +21,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::pin::{Pin, pin};
 use std::sync::Arc;
-use std::task::Poll;
+use std::task::{Context, Poll, ready};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::{Instant, Sleep, sleep_until, timeout, timeout_at};
@@ -68,6 +69,29 @@ struct Ready {
     version: Version,
     /// Whether the connection ends after it.
     close: bool,
+    /// If its handler reads the body while it arrives, and how long it has.
+    rest: Option<(Rest, Duration)>,
+}
+
+/// What is left of a body that is read in parts.
+struct Rest {
+    part: Upcoming,
+    /// How many bytes of size lines were not needed.
+    extra: usize,
+    expects_continue: bool,
+}
+
+enum Upcoming {
+    /// So many bytes, and then no more.
+    Sized(usize),
+    /// The size of a chunk.
+    Size,
+    /// So many bytes, of one chunk.
+    Chunk(usize),
+    /// The end of a chunk.
+    Line,
+    Trailers,
+    Nothing,
 }
 
 /// Why a request gets no further.
@@ -111,10 +135,19 @@ struct Connection<I> {
     /// What was not written yet.
     output: Vec<u8>,
     seat: Option<Arc<Seat>>,
+    /// Who gives a body to its handler in parts, and what is left of it.
+    feed: Option<(Feeder, Rest)>,
+    /// What the connections of its address have together.
+    share: Option<Arc<Share>>,
 }
 
-pub(crate) async fn run<I>(io: I, peer: Option<SocketAddr>, shared: Arc<Shared>, seat: Option<Arc<Seat>>)
-where
+pub(crate) async fn run<I>(
+    io: I,
+    peer: Option<SocketAddr>,
+    shared: Arc<Shared>,
+    seat: Option<Arc<Seat>>,
+    share: Option<Arc<Share>>,
+) where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     let _open = shared.enter(1);
@@ -138,6 +171,8 @@ where
         output: Vec::new(),
         seat,
         shared,
+        feed: None,
+        share,
     };
     if let Err(error) = connection.serve().await {
         tracing::debug!(error = %error, "a connection broke");
@@ -167,7 +202,14 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                     if let Some(seat) = &self.seat {
                         seat.works();
                     }
-                    if !self.respond(ready.request, ready.version, close, &mut switched).await? {
+                    if let Some((rest, longest)) = ready.rest {
+                        let is_read = self.respond_streamed(ready.request, ready.version, close, rest, longest).await?;
+                        if !is_read && !close {
+                            // What comes next is no request.
+                            life.on(Event::Invalid);
+                            break;
+                        }
+                    } else if !self.respond(ready.request, ready.version, close, &mut switched).await? {
                         // The end of this body is the end of the connection, or of HTTP on it.
                         life.on(Event::Idle);
                         if let Some(work) = switched {
@@ -340,7 +382,11 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                         return Ok(None);
                     }
                 }
-                match read_head(&mut self.input, self.shared.config.max_body)? {
+                let limit = |request: &Request<()>| match self.shared.app.streamed(request.method(), request.uri().path()) {
+                    Some(_) => usize::MAX,
+                    None => self.shared.config.max_body,
+                };
+                match read_head(&mut self.input, limit)? {
                     Some(it) if self.shared.app.before_body.is_some() && !matches!(it.body, Unread::Sized(0)) => {
                         self.pending = Some(it);
                         self.unasked = true;
@@ -351,6 +397,18 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                 }
             }
         };
+        let streamed = self.shared.app.streamed(pending.request.method(), pending.request.uri().path());
+        if let Some(longest) = streamed.filter(|_| !matches!(pending.body, Unread::Sized(0))) {
+            self.skip = true;
+            self.due = None;
+            let part = match pending.body {
+                Unread::Sized(length) => Upcoming::Sized(length),
+                Unread::Chunks(..) | Unread::Trailers(_) => Upcoming::Size,
+            };
+            let rest = Rest { part, extra: 0, expects_continue: pending.expects_continue };
+            let request = pending.request.map(|()| Body::default());
+            return Ok(Some(Ready { request, version: pending.version, close: pending.close, rest: Some((rest, longest)) }));
+        }
         let limit = self.shared.config.max_body;
         match read_body(&mut self.input, &mut pending.body, limit)? {
             Some(body) => {
@@ -369,7 +427,7 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                     self.due = Some(Instant::now() + self.shared.config.read_timeout);
                 }
                 let request = pending.request.map(|()| body.into());
-                Ok(Some(Ready { request, version: pending.version, close: pending.close }))
+                Ok(Some(Ready { request, version: pending.version, close: pending.close, rest: None }))
             }
             None => {
                 let done = match &pending.body {
@@ -434,6 +492,74 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
         self.write(response, version, is_head, close).await
     }
 
+    /// Runs the application, and reads as much of the body as it asks for. False if there is more of it when the
+    /// answer begins, or if the connection has to end with the answer.
+    async fn respond_streamed(
+        &mut self,
+        mut request: Request,
+        version: Version,
+        close: bool,
+        rest: Rest,
+        longest: Duration,
+    ) -> io::Result<bool> {
+        let is_head = request.method() == Method::HEAD;
+        let (feeder, body) = pipe();
+        *request.body_mut() = body;
+        request.extensions_mut().insert(Room::new(HeldOfAddress::new(self.shared.clone(), self.share.clone())));
+        self.feed = Some((feeder, rest));
+        // Do not hold back the answers before this one.
+        self.flush().await?;
+        let mut work = pin!(answer_in(longest, request, self.peer, self.shared.clone()));
+        let response = loop {
+            // The handler is dropped where it waits if the client is gone: nobody would get its answer.
+            let next = poll_fn(|cx| match work.as_mut().poll(cx) {
+                Poll::Ready(response) => Poll::Ready(Ok(Some(response))),
+                Poll::Pending => self.poll_feed(cx).map(|it| it.map(|()| None)),
+            });
+            if let Some(response) = next.await? {
+                break response;
+            }
+            push_status(&mut self.output, 100, b"Continue");
+            self.output.extend_from_slice(b"\r\n");
+            self.flush().await?;
+        };
+        let mut is_read = false;
+        if let Some((_, rest)) = &mut self.feed {
+            // It has the answer now.
+            rest.expects_continue = false;
+            is_read = rest.is_over(&self.input);
+        }
+        let goes_on = self.write(response, version, is_head, close || !is_read).await?;
+        if let Some((_, mut rest)) = self.feed.take() {
+            while let Ok(Some(_)) = rest.take(&mut self.input) {}
+            if !self.input.is_empty() {
+                self.due = Some(Instant::now() + self.shared.config.read_timeout);
+            }
+        }
+        Ok(goes_on && is_read)
+    }
+
+    /// Gives a handler that reads its body what it waits for. Done if the client waits for a 100, or with an
+    /// error if it is gone.
+    fn poll_feed(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let Some((feeder, rest)) = &mut self.feed else { return Poll::Pending };
+        loop {
+            ready!(feeder.poll_wanted(cx));
+            match rest.take(&mut self.input) {
+                Ok(Some(bytes)) => feeder.give(bytes),
+                Ok(None) if matches!(rest.part, Upcoming::Nothing) => feeder.end(),
+                Ok(None) if std::mem::take(&mut rest.expects_continue) => return Poll::Ready(Ok(())),
+                Ok(None) => {
+                    self.input.reserve(READ);
+                    if ready!(pin!(self.io.read_buf(&mut self.input)).poll(cx))? == 0 {
+                        return Poll::Ready(Err(io::ErrorKind::UnexpectedEof.into()));
+                    }
+                }
+                Err(()) => feeder.fail("the chunks of the body are not valid"),
+            }
+        }
+    }
+
     /// Writes a response, or keeps it in `output`. False if the connection has
     /// to end with this body.
     async fn write(
@@ -485,7 +611,12 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                     Poll::Ready(it) => it,
                     Poll::Pending => {
                         self.flush().await?;
-                        next.await
+                        poll_fn(|cx| match next.as_mut().poll(cx) {
+                            Poll::Ready(it) => Poll::Ready(Ok(it)),
+                            // It can be made of the body of the request.
+                            Poll::Pending => self.poll_feed(cx).map(|it| it.and(Ok(None))),
+                        })
+                        .await?
                     }
                 }
             };
@@ -536,7 +667,12 @@ pub(crate) async fn asked_to_leave(seat: &Option<Arc<Seat>>) {
 }
 
 /// Takes a head from the input, once it is complete.
-pub(crate) fn read_head(input: &mut BytesMut, max_body: usize) -> Result<Option<Pending>, Refusal> {
+///
+/// `max_body` says how long the body of a request can be.
+pub(crate) fn read_head(
+    input: &mut BytesMut,
+    max_body: impl FnOnce(&Request<()>) -> usize,
+) -> Result<Option<Pending>, Refusal> {
     let invalid = |detail| Refusal::Invalid(AppError::bad_request(detail));
     let head = match parse_head(input) {
         Head::Complete(it) => it,
@@ -595,6 +731,8 @@ pub(crate) fn read_head(input: &mut BytesMut, max_body: usize) -> Result<Option<
     if !headers.get(header::HOST).is_none_or(|it| is_host(it.as_bytes())) {
         return Err(invalid("The Host field is not valid."));
     }
+    let max_body = max_body(&request);
+    let headers = request.headers();
     let body = match framing(&block, head.field_count) {
         Framing::NoBody => Unread::Sized(0),
         Framing::Sized(length) if length > max_body => return Err(Refusal::TooLarge),
@@ -610,6 +748,59 @@ pub(crate) fn read_head(input: &mut BytesMut, max_body: usize) -> Result<Option<
         body,
         request,
     }))
+}
+
+impl Rest {
+    /// Whether all that is left of the body is its end, and is in the input.
+    fn is_over(&self, input: &BytesMut) -> bool {
+        match self.part {
+            Upcoming::Nothing => true,
+            Upcoming::Sized(left) => input.len() >= left,
+            // One with trailers is not worth a look.
+            Upcoming::Chunk(0) | Upcoming::Line => input.starts_with(b"\r\n0\r\n\r\n"),
+            Upcoming::Size => input.starts_with(b"0\r\n\r\n"),
+            Upcoming::Trailers => input.starts_with(b"\r\n"),
+            Upcoming::Chunk(_) => false,
+        }
+    }
+
+    /// The next bytes of the body that are in the input. None if there are none yet, or if this is the end.
+    fn take(&mut self, input: &mut BytesMut) -> Result<Option<Bytes>, ()> {
+        loop {
+            match &mut self.part {
+                Upcoming::Nothing | Upcoming::Sized(0) => {
+                    self.part = Upcoming::Nothing;
+                    return Ok(None);
+                }
+                Upcoming::Chunk(0) => self.part = Upcoming::Line,
+                Upcoming::Sized(left) | Upcoming::Chunk(left) => {
+                    let bytes = input.split_to(input.len().min(*left)).freeze();
+                    *left -= bytes.len();
+                    return Ok(Some(bytes).filter(|it| !it.is_empty()));
+                }
+                Upcoming::Size => match chunk_size(input) {
+                    ChunkSize::Complete { size, line } if self.extra + unneeded(size, line) <= MOST_EXTRA => {
+                        self.extra += unneeded(size, line);
+                        input.advance(line);
+                        self.part = if size == 0 { Upcoming::Trailers } else { Upcoming::Chunk(size) };
+                    }
+                    ChunkSize::Partial if input.len() <= MOST_EXTRA => return Ok(None),
+                    _ => return Err(()),
+                },
+                Upcoming::Line if input.len() < 2 => return Ok(None),
+                Upcoming::Line if input.starts_with(b"\r\n") => {
+                    input.advance(2);
+                    self.part = Upcoming::Size;
+                }
+                Upcoming::Line => return Err(()),
+                Upcoming::Trailers => match read_body(input, &mut Unread::Trailers(BytesMut::new()), 0) {
+                    Ok(Some(_)) => self.part = Upcoming::Nothing,
+                    Ok(None) => return Ok(None),
+                    Err(_) => return Err(()),
+                },
+            }
+        }
+    }
 }
 
 /// Takes the body from the input, once it is complete.

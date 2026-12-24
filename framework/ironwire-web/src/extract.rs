@@ -1,6 +1,6 @@
 //! What a handler can take.
 
-use crate::body::CollectError;
+use crate::body::{CollectError, broken};
 use crate::params::Params;
 use crate::server::Context;
 use crate::{AppError, Body, IntoResponse, InvalidField, Request, Response};
@@ -167,7 +167,7 @@ async fn whole_body(request: &mut Request) -> Result<Bytes, AppError> {
     let limit = request.extensions().get().map_or(usize::MAX, |it: &Context| it.config().max_body);
     request.body_mut().take().collect(limit).await.map_err(|error| match error {
         CollectError::TooLarge => AppError::new(StatusCode::PAYLOAD_TOO_LARGE),
-        CollectError::Failed(cause) => AppError::bad_request("The body cannot be read.").with_cause(cause),
+        CollectError::Failed(cause) => broken(cause, "The body cannot be read."),
     })
 }
 

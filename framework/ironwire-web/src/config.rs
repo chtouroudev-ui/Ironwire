@@ -155,6 +155,11 @@ impl Config {
         Ok(config)
     }
 
+    /// How much of `max_bodies` the clients of one address can have: not all, so that something is left for others.
+    pub(crate) fn most_of_address(&self) -> usize {
+        (self.max_bodies / 2).max(self.max_body)
+    }
+
     /// What `app_url` says about it.
     pub(crate) fn is_https(&self) -> Option<bool> {
         let (scheme, _) = self.app_url.as_deref()?.split_once("://")?;

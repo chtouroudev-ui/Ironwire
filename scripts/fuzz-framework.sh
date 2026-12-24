@@ -26,7 +26,7 @@ case "$what" in
   *) echo "usage: $0 run SECONDS [TARGET...] | check [TARGET...] | tidy" >&2; exit 2 ;;
 esac
 targets=("$@")
-[ ${#targets[@]} -gt 0 ] || targets=(http1 http2 http3 params cookies websocket graphql settings)
+[ ${#targets[@]} -gt 0 ] || targets=(http1 http2 http3 params cookies websocket graphql settings forms)
 
 # Without the sanitizer for addresses: the code is Rust without `unsafe`, and the proven core cannot
 # be watched by it. The checks of a debug build are on.

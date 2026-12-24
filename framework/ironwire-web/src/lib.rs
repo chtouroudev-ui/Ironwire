@@ -44,6 +44,7 @@ mod logging;
 #[doc(hidden)]
 pub mod measure;
 mod params;
+mod pipe;
 mod response;
 mod router;
 mod server;
@@ -62,10 +63,12 @@ pub mod fuzzing {
 }
 
 pub use body::Body;
+#[doc(hidden)]
+pub use body::{NoRoom, broken};
 pub use config::Config;
 #[cfg(feature = "http2")]
 #[doc(hidden)]
-pub use exchange::{Room, is_grpc};
+pub use exchange::is_grpc;
 pub use error::{AppError, BoxError, InvalidField};
 pub use extract::{Form, FromRef, FromRequest, Json, Path, PeerAddr, Query, RequestId, State};
 #[doc(hidden)]
@@ -76,7 +79,7 @@ pub use logging::{init_logging, log_layer};
 pub use response::IntoResponse;
 pub use router::{App, Methods, Next, Router, delete, get, on, patch, post, put};
 #[doc(hidden)]
-pub use server::is_stopping;
+pub use server::{Room, is_stopping};
 pub use server::Server;
 #[cfg(feature = "tls")]
 pub use tls::{TlsConfig, to_https};

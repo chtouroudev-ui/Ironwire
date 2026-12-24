@@ -82,6 +82,41 @@ fn app(seen: Seen) -> App {
             })
             .streamed(longest),
         )
+        // It answers at once, and then somebody else reads the body.
+        .route(
+            "/later",
+            post(async |State(seen): State<Seen>, mut request: Request| {
+                tokio::spawn(async move {
+                    let _here = AtWork::new(&seen);
+                    while let Some(frame) = next(request.body_mut()).await {
+                        seen.begun.fetch_add(frame.is_err().into(), Relaxed);
+                    }
+                });
+            })
+            .streamed(longest),
+        )
+        .route(
+            "/all",
+            post(async |State(seen): State<Seen>, mut request: Request| {
+                while let Some(Ok(_)) = next(request.body_mut()).await {}
+                seen.done.fetch_add(1, Relaxed);
+            })
+            .streamed(longest),
+        )
+        // It holds 200,000 bytes until the body ends.
+        .route(
+            "/hold",
+            post(async |State(seen): State<Seen>, mut request: Request| {
+                let room = request.extensions().get::<Room>().unwrap().clone();
+                if !room.hold(200_000) {
+                    return StatusCode::SERVICE_UNAVAILABLE;
+                }
+                let _here = AtWork::new(&seen);
+                while let Some(Ok(_)) = next(request.body_mut()).await {}
+                StatusCode::OK
+            })
+            .streamed(longest),
+        )
         .route("/brief", post(async |_: Request| std::future::pending::<()>().await).streamed(SHORT))
         .route("/long", post(async |_: Request| sleep(3 * SHORT).await).streamed(longest))
         .route("/whole", post(async |request: Request| format!("{:?}", request.body())))
@@ -248,18 +283,178 @@ async fn the_rest_is_as_before() {
     assert_eq!(text(answer.await.unwrap()).await, (200, "3".into()));
 }
 
-/// Over HTTP/1.1 the body arrives first, with the limits for that.
+type Tls = tokio_rustls::client::TlsStream<tokio::net::TcpStream>;
+
+/// Reads until `end` has come.
+async fn until(stream: &mut Tls, end: &str) -> String {
+    let mut all = String::new();
+    while !all.contains(end) {
+        let mut part = [0; 1000];
+        let count = timeout(PATIENCE, stream.read(&mut part)).await.expect(&all).unwrap();
+        assert!(count > 0, "it ends with {all:?}, before {end:?}");
+        all += std::str::from_utf8(&part[..count]).unwrap();
+    }
+    all
+}
+
+async fn to_the_end(stream: &mut Tls) -> String {
+    let mut all = Vec::new();
+    timeout(PATIENCE, stream.read_to_end(&mut all)).await.unwrap().unwrap();
+    String::from_utf8(all).unwrap()
+}
+
+fn head(path: &str, fields: &str) -> Vec<u8> {
+    format!("POST {path} HTTP/1.1\r\nHost: localhost\r\n{fields}\r\n\r\n").into_bytes()
+}
+
+const CHUNKED: &str = "Transfer-Encoding: chunked";
+
 #[tokio::test]
 async fn over_http1() {
     let server = start_with(Config { max_body: 100, ..quiet() }, |_| {}, app).await;
-    for (length, status) in [(100, 200), (101, 413)] {
-        let mut stream = server.connect(&["http/1.1"]).await;
-        let head = format!("POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n");
-        stream.write_all(head.as_bytes()).await.unwrap();
-        stream.write_all(&vec![b'x'; length]).await.unwrap();
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).await.unwrap();
-        assert!(answer.starts_with(&format!("HTTP/1.1 {status} ")), "{answer}");
-        assert_eq!(answer.ends_with(&"x".repeat(100)), status == 200);
+    let mut stream = server.connect(&["http/1.1"]).await;
+    // Both at once, in chunks that are cut anywhere.
+    stream.write_all(&head("/echo", CHUNKED)).await.unwrap();
+    stream.write_all(b"3\r\non").await.unwrap();
+    until(&mut stream, "2\r\non\r\n").await;
+    stream.write_all(b"e\r").await.unwrap();
+    until(&mut stream, "1\r\ne\r\n").await;
+    // A handler that answers at once has the connection closed, since nobody knows how much comes.
+    stream.write_all(b"\n4;a=b\r\nfour\r\n0\r\nx-sum: 7\r\n\r\n").await.unwrap();
+    assert_eq!(to_the_end(&mut stream).await, "4\r\nfour\r\n0\r\n\r\n");
+
+    // One that reads all of it keeps it open, also with the next request on its way, and has no limit but
+    // that of its argument.
+    let mut stream = server.connect(&["http/1.1"]).await;
+    let long = "x".repeat(50_000);
+    let mut all = head("/count", "Content-Length: 50000");
+    all.extend_from_slice(long.as_bytes());
+    all.extend_from_slice(&head("/bytes", CHUNKED));
+    all.extend_from_slice(b"5\r\n12345\r\n0\r\n\r\n");
+    all.extend_from_slice(&head("/deaf", "Content-Length: 3"));
+    all.extend_from_slice(b"abc");
+    all.extend_from_slice(&head("/deaf", CHUNKED));
+    all.extend_from_slice(b"0\r\n\r\n");
+    all.extend_from_slice(&head("/bytes", "Content-Length: 0"));
+    all.extend_from_slice(&head("/whole", "Content-Length: 2"));
+    all.extend_from_slice(b"ab");
+    all.extend_from_slice(&head("/bytes", "Content-Length: 101\r\nX-Last: 1"));
+    all.extend_from_slice(&[b'x'; 101]);
+    stream.write_all(&all).await.unwrap();
+    let answers = until(&mut stream, "413 Payload").await;
+    let answers: Vec<_> = answers.split("HTTP/1.1 ").skip(1).map(|it| (&it[..3], it.split("\r\n\r\n").nth(1).unwrap())).collect();
+    let expected = ["50000", "5", "no, thanks", "no, thanks", "0", "Body(2 bytes)"].map(|it| ("200", it));
+    assert_eq!(answers[..6], expected);
+    assert_eq!(answers[6].0, "413");
+}
+
+/// The clients of one address can have half of `MAX_BODIES_BYTES`, and leave the rest to others.
+#[tokio::test]
+async fn over_http1_one_address() {
+    let server = start_with(Config { max_body: 100, max_bodies: 1_000_000, ..quiet() }, |_| {}, app).await;
+    let mut open = Vec::new();
+    for _ in 0..2 {
+        let mut stream = server.connect_from("127.0.0.2", &["http/1.1"]).await;
+        stream.write_all(&head("/hold", "Content-Length: 1")).await.unwrap();
+        open.push(stream);
     }
+    becomes(|| server.seen.now.load(Relaxed) == 2).await;
+    for (address, status) in [("127.0.0.2", "503"), ("127.0.0.3", "200")] {
+        let mut stream = server.connect_from(address, &["http/1.1"]).await;
+        stream.write_all(&[&head("/hold", "Content-Length: 1")[..], b"x"].concat()).await.unwrap();
+        until(&mut stream, &format!("HTTP/1.1 {status}")).await;
+    }
+    // Once one of them is over, there is room again.
+    open[0].write_all(b"x").await.unwrap();
+    until(&mut open[0], "HTTP/1.1 200").await;
+    let mut stream = server.connect_from("127.0.0.2", &["http/1.1"]).await;
+    stream.write_all(&[&head("/hold", "Content-Length: 1")[..], b"x"].concat()).await.unwrap();
+    until(&mut stream, "HTTP/1.1 200").await;
+}
+
+#[tokio::test]
+async fn over_http1_a_handler_that_does_not_read() {
+    let server = start_with(quiet(), |_| {}, app).await;
+    // It answers before the body is there. What comes then is not a request.
+    let mut stream = server.connect(&["http/1.1"]).await;
+    stream.write_all(&head("/deaf", "Content-Length: 1000")).await.unwrap();
+    let answer = until(&mut stream, "no, thanks").await;
+    assert!(answer.contains("connection: close"), "{answer}");
+    let _ = stream.write_all(&head("/count", "Content-Length: 0")).await;
+    assert_eq!(to_the_end(&mut stream).await, "");
+    // Who still reads the body after the answer does not wait for ever.
+    let mut stream = server.connect(&["http/1.1"]).await;
+    stream.write_all(&head("/later", "Content-Length: 1000")).await.unwrap();
+    to_the_end(&mut stream).await;
+    becomes(|| server.seen.begun.load(Relaxed) == 1 && server.seen.now.load(Relaxed) == 0).await;
+    // The client cannot send what the handler does not read.
+    let mut stream = server.connect(&["http/1.1"]).await;
+    stream.write_all(&head("/stuck", "Content-Length: 1000000000")).await.unwrap();
+    let mut sent = 0;
+    while let Ok(result) = timeout(SHORT, stream.write(&[0; 1 << 14])).await {
+        sent += result.unwrap();
+        assert!(sent < 50 << 20, "it reads what nobody wants");
+    }
+    assert_eq!(server.seen.now.load(Relaxed), 1);
+}
+
+#[tokio::test]
+async fn over_http1_who_goes_away() {
+    let server = start_with(quiet(), |_| {}, app).await;
+    let mut stream = server.connect(&["http/1.1"]).await;
+    stream.write_all(&head("/count", "Content-Length: 10")).await.unwrap();
+    becomes(|| server.seen.now.load(Relaxed) == 1).await;
+    stream.write_all(b"12345").await.unwrap();
+    becomes(|| server.seen.done.load(Relaxed) == 5).await;
+    drop(stream);
+    becomes(|| server.seen.now.load(Relaxed) == 0).await;
+    // It was dropped, and has not taken a part for the whole.
+    assert_eq!(server.seen.begun.load(Relaxed), 0);
+    let done = server.seen.done.load(Relaxed);
+    let mut stream = server.connect(&["http/1.1"]).await;
+    stream.write_all(&head("/all", "Content-Length: 10")).await.unwrap();
+    stream.write_all(b"12345").await.unwrap();
+    stream.shutdown().await.unwrap();
+    let mut answer = Vec::new();
+    let _ = timeout(PATIENCE, stream.read_to_end(&mut answer)).await.unwrap();
+    assert_eq!(answer, b"");
+    assert_eq!(server.seen.done.load(Relaxed), done);
+    // Many short chunks with long lines are not a way to send 20 KB for 20 bytes.
+    let lines = format!("1;{}\r\na\r\n", "x".repeat(1000)).repeat(20);
+    for bad in ["x\r\n", "1\r\nabc", "1\r\na\r\n0\r\n: x\r\n\r\n", &lines] {
+        let before = server.seen.begun.load(Relaxed);
+        let mut stream = server.connect(&["http/1.1"]).await;
+        stream.write_all(&head("/count", CHUNKED)).await.unwrap();
+        stream.write_all(bad.as_bytes()).await.unwrap();
+        let answer = to_the_end(&mut stream).await;
+        assert!(answer.contains("connection: close"), "{answer}");
+        assert_eq!(server.seen.begun.load(Relaxed), before + 1, "{bad:?}");
+    }
+}
+
+#[tokio::test]
+async fn over_http1_its_time_and_who_may() {
+    let config = Config { request_timeout: SHORT, read_timeout: SHORT, ..quiet() };
+    let server = start_with(config, |_| {}, app).await;
+    let mut stream = server.connect(&["http/1.1"]).await;
+    stream.write_all(&head("/brief", "Content-Length: 9")).await.unwrap();
+    until(&mut stream, "HTTP/1.1 503").await;
+    let mut stream = server.connect(&["http/1.1"]).await;
+    stream.write_all(&head("/stuck", "Content-Length: 9\r\nX-Refused: 1")).await.unwrap();
+    until(&mut stream, "HTTP/1.1 401").await;
+    assert_eq!(server.seen.now.load(Relaxed), 0);
+    // A 100 comes once the handler wants the body, and not if it never does. The body can take longer than
+    // `read_timeout`.
+    let expects = "Content-Length: 3\r\nExpect: 100-continue";
+    let mut stream = server.connect(&["http/1.1"]).await;
+    stream.write_all(&head("/count", expects)).await.unwrap();
+    assert_eq!(until(&mut stream, "\r\n\r\n").await, "HTTP/1.1 100 Continue\r\n\r\n");
+    sleep(2 * SHORT).await;
+    stream.write_all(b"abc").await.unwrap();
+    let answer = until(&mut stream, "\r\n\r\n3").await;
+    assert!(answer.starts_with("HTTP/1.1 200 "), "{answer}");
+    let mut stream = server.connect(&["http/1.1"]).await;
+    stream.write_all(&head("/deaf", expects)).await.unwrap();
+    let answer = until(&mut stream, "no, thanks").await;
+    assert!(answer.starts_with("HTTP/1.1 200 "), "{answer}");
 }

@@ -73,6 +73,7 @@ ironwire/
 │   ├── ironwire-jobs/       # work at certain times, on one instance at a time
 │   ├── ironwire-ldap/       # sign-in with the users of an LDAP directory
 │   ├── ironwire-limits/     # so many requests for each client, in memory or in Redis
+│   ├── ironwire-files/      # files from clients: forms, a disk or S3, links that end
 │   ├── ironwire-mail/       # e-mail over SMTP
 │   ├── ironwire-websocket/  # talks with a client that go on after HTTP
 │   ├── ironwire-manage/     # health, information, metrics, on an address of their own

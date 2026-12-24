@@ -34,7 +34,8 @@ perf.data*
 /framework/.postgres.env*
 /framework/.keycloak.env*
 /framework/.mongo.env*
-/framework/.redis.env*
+/framework/.redis.env
+/framework/.s3.env*
 /framework/.rabbitmq.env*
 /framework/.kafka.env*
 /framework/.mail.env*

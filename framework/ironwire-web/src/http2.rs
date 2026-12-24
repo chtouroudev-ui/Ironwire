@@ -371,7 +371,7 @@ pub(crate) async fn run<I>(
                 let (request, body) = request.into_parts();
                 let part = Part::new(&load);
                 let wire = Stream { body: Some(body), respond, answer: None, part, watch: watch.clone() };
-                let mut exchange = Exchange { wire, peer, shared: shared.clone(), load: load.clone() };
+                let mut exchange = Exchange { wire, peer, shared: shared.clone(), load: load.clone(), feed: None };
                 let watch = watch.clone();
                 running.spawn(async move {
                     if exchange.serve(request).await.is_ok() {

@@ -1,0 +1,67 @@
+pub mod ironwire_files
+pub enum ironwire_files::FilesConfig
+pub ironwire_files::FilesConfig::Disk(ironwire_files::DiskConfig)
+pub ironwire_files::FilesConfig::S3(ironwire_files::S3Config)
+impl ironwire_files::FilesConfig
+pub fn ironwire_files::FilesConfig::from_env() -> core::io::error::Result<ironwire_files::FilesConfig>
+pub fn ironwire_files::FilesConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_files::FilesConfig>
+impl core::fmt::Debug for ironwire_files::FilesConfig
+pub fn ironwire_files::FilesConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_files::DiskConfig
+pub ironwire_files::DiskConfig::dir: std::path::PathBuf
+pub ironwire_files::DiskConfig::key: alloc::string::String
+pub ironwire_files::DiskConfig::links: alloc::string::String
+impl ironwire_files::DiskConfig
+pub fn ironwire_files::DiskConfig::new(impl core::convert::Into<std::path::PathBuf>, impl core::convert::Into<alloc::string::String>) -> ironwire_files::DiskConfig
+pub struct ironwire_files::Files
+impl ironwire_files::Files
+pub async fn ironwire_files::Files::check(&self) -> core::result::Result<(), ironwire_web::error::BoxError>
+pub fn ironwire_files::Files::folder(&self, &str) -> ironwire_files::Files
+pub async fn ironwire_files::Files::link(&self, &ironwire_files::Saved, core::time::Duration) -> core::result::Result<alloc::string::String, ironwire_web::error::AppError>
+pub fn ironwire_files::Files::new(ironwire_files::FilesConfig) -> core::io::error::Result<ironwire_files::Files>
+pub async fn ironwire_files::Files::open(&self, &ironwire_files::Saved) -> core::result::Result<ironwire_web::Response, ironwire_web::error::AppError>
+pub async fn ironwire_files::Files::remove(&self, &str) -> core::result::Result<(), ironwire_web::error::AppError>
+pub async fn ironwire_files::Files::save(&self, ironwire_files::Part<'_>) -> core::result::Result<ironwire_files::Saved, ironwire_web::error::AppError>
+pub async fn ironwire_files::Files::sweep(&self, core::time::Duration, impl core::ops::async_function::AsyncFn(&[alloc::string::String]) -> core::result::Result<alloc::vec::Vec<alloc::string::String>, ironwire_web::error::AppError>) -> core::result::Result<u64, ironwire_web::error::AppError>
+pub struct ironwire_files::Part<'a>
+impl ironwire_files::Part<'_>
+pub async fn ironwire_files::Part<'_>::bytes(self) -> core::result::Result<bytes::bytes::Bytes, ironwire_web::error::AppError>
+pub async fn ironwire_files::Part<'_>::chunk(&mut self) -> core::result::Result<core::option::Option<bytes::bytes::Bytes>, ironwire_web::error::AppError>
+pub fn ironwire_files::Part<'_>::client_name(&self) -> core::option::Option<alloc::string::String>
+pub fn ironwire_files::Part<'_>::is_file(&self) -> bool
+pub async fn ironwire_files::Part<'_>::kind(&mut self) -> core::result::Result<&'static str, ironwire_web::error::AppError>
+pub fn ironwire_files::Part<'_>::name(&self) -> &str
+pub async fn ironwire_files::Part<'_>::text(self) -> core::result::Result<alloc::string::String, ironwire_web::error::AppError>
+pub struct ironwire_files::S3Config
+pub ironwire_files::S3Config::access_key: alloc::string::String
+pub ironwire_files::S3Config::bucket: alloc::string::String
+pub ironwire_files::S3Config::endpoint: core::option::Option<alloc::string::String>
+pub ironwire_files::S3Config::region: alloc::string::String
+pub ironwire_files::S3Config::secret_key: alloc::string::String
+pub ironwire_files::S3Config::timeout: core::time::Duration
+impl ironwire_files::S3Config
+pub fn ironwire_files::S3Config::new(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> ironwire_files::S3Config
+pub struct ironwire_files::Saved
+pub ironwire_files::Saved::key: alloc::string::String
+pub ironwire_files::Saved::kind: alloc::string::String
+pub ironwire_files::Saved::name: alloc::string::String
+pub ironwire_files::Saved::sha256: alloc::string::String
+pub ironwire_files::Saved::size: u64
+pub struct ironwire_files::Signed
+pub struct ironwire_files::Upload(_)
+impl ironwire_files::Upload
+pub async fn ironwire_files::Upload::next(&mut self) -> core::result::Result<core::option::Option<ironwire_files::Part<'_>>, ironwire_web::error::AppError>
+impl<S: core::marker::Sync> ironwire_web::extract::FromRequest<S> for ironwire_files::Upload where ironwire_files::Uploads: ironwire_web::extract::FromRef<S>
+pub type ironwire_files::Upload::Rejection = ironwire_web::error::AppError
+pub const ironwire_files::Upload::TAKES_BODY: bool
+pub async fn ironwire_files::Upload::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<ironwire_files::Upload, ironwire_web::error::AppError>
+pub struct ironwire_files::Uploads
+impl ironwire_files::Uploads
+pub fn ironwire_files::Uploads::max_file(self, u64) -> ironwire_files::Uploads
+pub fn ironwire_files::Uploads::max_files(self, usize) -> ironwire_files::Uploads
+pub fn ironwire_files::Uploads::max_text(self, usize) -> ironwire_files::Uploads
+pub fn ironwire_files::Uploads::max_total(self, u64) -> ironwire_files::Uploads
+pub fn ironwire_files::Uploads::min_rate(self, u32) -> ironwire_files::Uploads
+pub fn ironwire_files::Uploads::of(&[&'static str]) -> ironwire_files::Uploads
+pub fn ironwire_files::Uploads::of_any_kind() -> ironwire_files::Uploads
+pub async fn ironwire_files::download(ironwire_web::extract::State<ironwire_files::Files>, ironwire_web::extract::Query<ironwire_files::Signed>) -> core::result::Result<ironwire_web::Response, ironwire_web::error::AppError>

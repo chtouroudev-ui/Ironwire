@@ -1,6 +1,7 @@
 //! The body of a request or a response.
 
-use crate::BoxError;
+use crate::connection::try_later;
+use crate::{AppError, BoxError};
 use bytes::{Buf, Bytes, BytesMut};
 use http_body::{Frame, SizeHint};
 use std::any::Any;
@@ -14,7 +15,7 @@ type Stream = Pin<Box<dyn http_body::Body<Data = Bytes, Error = BoxError> + Send
 ///
 /// The body of a request is in memory: a handler runs once the whole request
 /// has arrived. A middleware can make it a stream, for example to decompress
-/// it, and a route that is `streamed` gets one over HTTP/2. The body of a response
+/// it, and a route that is `streamed` gets one. The body of a response
 /// can be either. Trailers at its end are sent over HTTP/2 and HTTP/3.
 #[derive(Default)]
 pub struct Body(Kind);
@@ -30,6 +31,29 @@ impl Default for Kind {
     fn default() -> Kind {
         Kind::Full(Bytes::new())
     }
+}
+
+/// A body ends with this error if `MAX_BODIES_BYTES` is reached, so that nobody takes it for a client that is gone.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct NoRoom;
+
+impl std::fmt::Display for NoRoom {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("MAX_BODIES_BYTES is reached")
+    }
+}
+
+impl std::error::Error for NoRoom {}
+
+/// The answer to a request whose body ended with this error: a 503 if there was no room for it, and else a 400 with this
+/// detail.
+#[doc(hidden)]
+pub fn broken(error: BoxError, detail: &'static str) -> AppError {
+    if error.is::<NoRoom>() {
+        return try_later("MAX_BODIES_BYTES is reached");
+    }
+    AppError::bad_request(detail).with_cause(error)
 }
 
 /// Why a body could not be collected.

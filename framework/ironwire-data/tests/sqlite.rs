@@ -120,7 +120,8 @@ async fn repository() {
     let one = NOTES.save(db.writer(), note("one")).await.unwrap();
     assert_eq!(one, note::Model { id: 1, title: "one".to_string(), count: 0, parent: None });
     // What looks like SQL is only text.
-    let evil = "'; DROP TABLE notes; --";
+    // It has room for U+0000, other than PostgreSQL.
+    let evil = "'; DROP TABLE notes; --\0 ";
     assert_eq!(NOTES.save(db.writer(), note(evil)).await.unwrap().title, evil);
     let found = note::Entity::find().filter(note::Column::Title.eq(evil)).all(db.reader()).await.unwrap();
     assert_eq!(found.len(), 1);

@@ -818,7 +818,7 @@ async fn compression() {
 #[tokio::test]
 async fn over_http3() {
     use tokio_rustls::rustls::{ClientConfig, RootCertStore, crypto::aws_lc_rs::default_provider};
-    let server = start_with(Talker::default(), quiet(), true, |it| it.longest_call(2 * SHORT).into_router()).await;
+    let server = start_with(Talker::default(), little(), true, |it| it.longest_call(8 * SHORT).into_router()).await;
     let mut roots = RootCertStore::empty();
     roots.add(server.certificate.clone().into()).unwrap();
     let tls = ClientConfig::builder_with_provider(Arc::new(default_provider()));
@@ -830,11 +830,26 @@ async fn over_http3() {
     let connection = timeout(PATIENCE, connecting).await.unwrap().unwrap();
     let (mut driver, mut client) = h3::client::new(h3_quinn::Connection::new(connection)).await.unwrap();
     tokio::spawn(async move { drop(driver.wait_idle().await) });
+    // A conversation: the answer to the first message comes before the second.
+    let mut talk = client.send_request(call(ECHO).body(()).unwrap()).await.unwrap();
+    talk.send_data(text("", 10)).await.unwrap();
+    timeout(PATIENCE, talk.recv_response()).await.unwrap().unwrap();
+    assert!(timeout(PATIENCE, talk.recv_data()).await.unwrap().unwrap().is_some());
+    talk.finish().await.unwrap();
+    // Messages take room, whole or not, until their call is over.
+    let mut open = Vec::new();
+    for _ in 0..5 {
+        let mut stream = client.send_request(call("/talk.v1.Talk/Sum").body(()).unwrap()).await.unwrap();
+        stream.send_data(text("", 100_000).slice(..99_000)).await.unwrap();
+        open.push(stream);
+    }
+    sleep(SHORT).await;
     let mut ask = async |path: &str, bytes: Bytes| {
         let work = async {
             let mut stream = client.send_request(call(path).body(()).unwrap()).await.unwrap();
-            stream.send_data(bytes).await.unwrap();
-            stream.finish().await.unwrap();
+            // An answer can come before the server has read all, and then it wants no more.
+            let _ = stream.send_data(bytes).await;
+            let _ = stream.finish().await;
             let mut fields = stream.recv_response().await.unwrap().into_parts().0.headers;
             let mut length = 0;
             while let Some(data) = stream.recv_data().await.unwrap() {
@@ -845,6 +860,9 @@ async fn over_http3() {
         };
         timeout(PATIENCE, work).await.unwrap()
     };
+    assert_eq!(ask(SAY, text("", 100_000)).await.0, "14");
+    drop(open);
+    sleep(SHORT).await;
     // The head of the message, those of its two fields, the text, and the number.
     assert_eq!(ask(SAY, text("", 10)).await, ("0".into(), 5 + 2 + 10 + 2));
     assert_eq!(ask("/talk.v1.Talk/Shout", text("", 10)).await.0, "12");

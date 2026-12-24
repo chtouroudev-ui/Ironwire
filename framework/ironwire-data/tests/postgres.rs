@@ -3,7 +3,7 @@
 use ironwire_data::testing::TestDatabase;
 use ironwire_data::{DataConfig, DataError, Database, Repository};
 use ironwire_test::TestClient;
-use ironwire_web::{AppError, Router, State, get};
+use ironwire_web::{AppError, Json, Router, State, get, post};
 use sea_orm::ActiveValue::{NotSet, Set, Unchanged};
 use sea_orm::{ConnectionTrait, EntityTrait};
 use sea_orm_migration::prelude::*;
@@ -258,6 +258,44 @@ async fn errors_do_not_leak() {
     let error = Database::connect(&wrong).await.unwrap_err();
     let password = test.config.url.split([':', '@']).nth(2).unwrap();
     assert!(!format!("{error} {error:?}").contains(password));
+    db.close().await;
+    test.remove().await;
+}
+
+/// PostgreSQL has no room for U+0000. That is a mistake of the client, and not of the server.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: scripts/test-data.sh"]
+async fn a_character_that_cannot_be_stored() {
+    // With SeaORM, with sqlx, and in JSON.
+    async fn save(State(db): State<Database>, Json(title): Json<String>) -> Result<String, AppError> {
+        Ok(NOTES.save(db.orm(), note(&title)).await?.title)
+    }
+    async fn find(State(db): State<Database>, Json(title): Json<String>) -> Result<String, AppError> {
+        let sql = "SELECT count(*) FROM notes WHERE title = $1";
+        let count: i64 = sqlx::query_scalar(sql).bind(title).fetch_one(db.pool()).await.map_err(DataError::from)?;
+        Ok(count.to_string())
+    }
+    async fn json(State(db): State<Database>, Json(title): Json<String>) -> Result<String, AppError> {
+        let json = format!("{{\"hunter2\":\"{}\"}}", title.replace('\0', "\\u0000"));
+        let sql = "SELECT $1::text::jsonb ->> 'hunter2'";
+        Ok(sqlx::query_scalar(sql).bind(json).fetch_one(db.pool()).await.map_err(DataError::from)?)
+    }
+    let test = TestDatabase::create().await;
+    let db = test.connect().await;
+    db.migrate::<Good>().await.unwrap();
+    let app = Router::new().route("/save", post(save)).route("/find", post(find)).route("/json", post(json));
+    let client = TestClient::new(app.with_state(db.clone()));
+    for (path, good) in [("/save", "hunter2"), ("/find", "1"), ("/json", "hunter2")] {
+        let answer = client.post(path).json(&"hunter2").send().await;
+        assert_eq!((answer.status().as_u16(), answer.text()), (200, good), "{path}");
+        let answer = client.post(path).json(&"hunter2\0").send().await;
+        assert_eq!(answer.status(), 422, "{path}: {}", answer.text());
+        let text = answer.text();
+        assert!(text.contains("A text has a character that cannot be stored."), "{text}");
+        for inside in ["hunter2", "notes", "SELECT", "INSERT", "UTF8", "0x00", "jsonb"] {
+            assert!(!text.contains(inside), "{text}");
+        }
+    }
     db.close().await;
     test.remove().await;
 }

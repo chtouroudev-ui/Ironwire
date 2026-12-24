@@ -1,5 +1,5 @@
 [workspace]
-members = ["examples/bench-crud", "examples/crud", "examples/grpc", "examples/recipes", "examples/shop", "examples/soak", "ironwire-batch", "ironwire-cache", "ironwire-client", "ironwire-config", "ironwire-core", "ironwire-data", "ironwire-graphql", "ironwire-grpc", "ironwire-heap", "ironwire-html", "ironwire-idempotency", "ironwire-jobs", "ironwire-ldap", "ironwire-limits", "ironwire-mail", "ironwire-manage", "ironwire-messaging", "ironwire-mongo", "ironwire-openapi", "ironwire-redis", "ironwire-saga", "ironwire-search", "ironwire-security", "ironwire-telemetry", "ironwire-test", "ironwire-web", "ironwire-websocket"]
+members = ["examples/bench-crud", "examples/crud", "examples/grpc", "examples/recipes", "examples/shop", "examples/soak", "ironwire-batch", "ironwire-cache", "ironwire-client", "ironwire-config", "ironwire-core", "ironwire-data", "ironwire-files", "ironwire-graphql", "ironwire-grpc", "ironwire-heap", "ironwire-html", "ironwire-idempotency", "ironwire-jobs", "ironwire-ldap", "ironwire-limits", "ironwire-mail", "ironwire-manage", "ironwire-messaging", "ironwire-mongo", "ironwire-openapi", "ironwire-redis", "ironwire-saga", "ironwire-search", "ironwire-security", "ironwire-telemetry", "ironwire-test", "ironwire-web", "ironwire-websocket"]
 resolver = "3"
 # It needs `cargo fuzz`: scripts/fuzz-framework.sh.
 exclude = ["fuzz"]
