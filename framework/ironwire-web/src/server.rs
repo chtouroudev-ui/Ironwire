@@ -219,6 +219,11 @@ impl Context {
     }
 }
 
+/// Whether the server that has read the request with these extensions is stopping.
+pub fn is_stopping(extensions: &http::Extensions) -> bool {
+    extensions.get().is_some_and(Context::is_stopping)
+}
+
 /// The place of a connection of a server with `Config::make_room`.
 pub(crate) struct Seat {
     /// 0 while there is a request to answer. Otherwise, the lower it is, the longer it has
@@ -705,7 +710,17 @@ pub(crate) fn settle(mut response: Response, context: Option<&Context>) -> Respo
 
 /// Answers a request: middleware, route and handler, with a time limit. A
 /// panic of any of them is a 500.
-pub(crate) async fn answer(mut request: Request, peer: Option<SocketAddr>, shared: Arc<Shared>) -> Response {
+pub(crate) async fn answer(request: Request, peer: Option<SocketAddr>, shared: Arc<Shared>) -> Response {
+    let longest = shared.config.request_timeout;
+    answer_in(longest, request, peer, shared).await
+}
+
+pub(crate) async fn answer_in(
+    longest: Duration,
+    mut request: Request,
+    peer: Option<SocketAddr>,
+    shared: Arc<Shared>,
+) -> Response {
     let start = Instant::now();
     shared.active.0.fetch_add(1, Ordering::Relaxed);
     let _active = Active(&shared.active.0);
@@ -741,7 +756,7 @@ pub(crate) async fn answer(mut request: Request, peer: Option<SocketAddr>, share
                 }
             })
         };
-        let error = match tokio::time::timeout(shared.config.request_timeout, pin!(work)).await {
+        let error = match tokio::time::timeout(longest, pin!(work)).await {
             Ok(Ok(response)) => return response,
             Ok(Err(error)) => error,
             Err(elapsed) => AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause(elapsed),

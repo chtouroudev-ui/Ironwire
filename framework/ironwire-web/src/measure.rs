@@ -60,6 +60,8 @@ metrics! {
     CLIENT_TIME "http.client.request.duration" Time "s" "How long requests to other services took";
     CLIENT_OPEN "ironwire.client.circuits.open" Level "{service}" "Services that are left alone since they do not work";
     CLIENT_REFUSED "ironwire.client.refused" Count "{request}" "Requests that were not sent to such a service";
+    GRPC_SERVED "rpc.server.call.duration" Time "s" "How long gRPC calls took to answer";
+    GRPC_CALLED "rpc.client.call.duration" Time "s" "How long gRPC calls to other services took";
     EVENTS_SENT "messaging.client.sent.messages" Count "{message}" "Events that the broker has taken";
     EVENTS_TIME "messaging.process.duration" Time "s" "How long events took to handle";
     EVENTS_GIVEN_UP "ironwire.events.given_up" Count "{event}" "Events that failed too often, and were put aside";

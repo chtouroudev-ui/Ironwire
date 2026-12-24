@@ -62,6 +62,9 @@ pub mod fuzzing {
 
 pub use body::Body;
 pub use config::Config;
+#[cfg(feature = "http2")]
+#[doc(hidden)]
+pub use exchange::{Room, is_grpc};
 pub use error::{AppError, BoxError, InvalidField};
 pub use extract::{Form, FromRef, FromRequest, Json, Path, PeerAddr, Query, RequestId, State};
 pub use handler::Handler;
@@ -69,6 +72,8 @@ pub use headers::{SafeHeaders, WithSafeHeaders};
 pub use logging::{init_logging, log_layer};
 pub use response::IntoResponse;
 pub use router::{App, Methods, Next, Router, delete, get, on, patch, post, put};
+#[doc(hidden)]
+pub use server::is_stopping;
 pub use server::Server;
 #[cfg(feature = "tls")]
 pub use tls::{TlsConfig, to_https};

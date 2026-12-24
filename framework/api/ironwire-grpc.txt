@@ -1,0 +1,39 @@
+pub mod ironwire_grpc
+pub use ironwire_grpc::tonic
+pub struct ironwire_grpc::Channel
+impl ironwire_grpc::Channel
+pub fn ironwire_grpc::Channel::new(ironwire_grpc::ChannelConfig) -> core::io::error::Result<ironwire_grpc::Channel>
+pub fn ironwire_grpc::Channel::on_behalf_of(&self, &ironwire_client::caller::Caller) -> ironwire_grpc::Channel
+impl core::fmt::Debug for ironwire_grpc::Channel
+pub fn ironwire_grpc::Channel::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl tower_service::Service<http::request::Request<tonic::body::Body>> for ironwire_grpc::Channel
+pub type ironwire_grpc::Channel::Error = core::convert::Infallible
+pub type ironwire_grpc::Channel::Future = core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<http::response::Response<tonic::body::Body>, core::convert::Infallible>> + core::marker::Send)>>
+pub type ironwire_grpc::Channel::Response = http::response::Response<tonic::body::Body>
+pub fn ironwire_grpc::Channel::call(&mut self, http::request::Request<tonic::body::Body>) -> Self::Future
+pub fn ironwire_grpc::Channel::poll_ready(&mut self, &mut core::task::wake::Context<'_>) -> core::task::poll::Poll<core::result::Result<(), core::convert::Infallible>>
+pub struct ironwire_grpc::ChannelConfig
+pub ironwire_grpc::ChannelConfig::connect_timeout: core::time::Duration
+pub ironwire_grpc::ChannelConfig::forward_auth: bool
+pub ironwire_grpc::ChannelConfig::root_certificates: core::option::Option<std::path::PathBuf>
+pub ironwire_grpc::ChannelConfig::timeout: core::time::Duration
+pub ironwire_grpc::ChannelConfig::url: alloc::string::String
+impl ironwire_grpc::ChannelConfig
+pub fn ironwire_grpc::ChannelConfig::new(impl core::convert::Into<alloc::string::String>) -> ironwire_grpc::ChannelConfig
+pub struct ironwire_grpc::Deadline(pub std::time::Instant)
+impl ironwire_grpc::Deadline
+pub fn ironwire_grpc::Deadline::current() -> core::option::Option<ironwire_grpc::Deadline>
+pub fn ironwire_grpc::Deadline::left(&self) -> core::time::Duration
+pub struct ironwire_grpc::Grpc
+impl ironwire_grpc::Grpc
+pub fn ironwire_grpc::Grpc::health<F, E>(self, impl core::ops::function::Fn() -> F + core::marker::Send + core::marker::Sync + 'static) -> ironwire_grpc::Grpc where F: core::future::future::Future<Output = core::result::Result<(), E>> + core::marker::Send + 'static, E: core::convert::Into<ironwire_web::error::BoxError>
+pub fn ironwire_grpc::Grpc::into_router<S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static>(self) -> ironwire_web::router::Router<S>
+pub fn ironwire_grpc::Grpc::longest_call(self, core::time::Duration) -> ironwire_grpc::Grpc
+pub fn ironwire_grpc::Grpc::max_message(self, usize) -> ironwire_grpc::Grpc
+pub fn ironwire_grpc::Grpc::message_timeout(self, core::time::Duration) -> ironwire_grpc::Grpc
+pub fn ironwire_grpc::Grpc::new() -> ironwire_grpc::Grpc
+pub fn ironwire_grpc::Grpc::service<T>(self, T) -> ironwire_grpc::Grpc where T: tower_service::Service<http::request::Request<tonic::body::Body>, Response = http::response::Response<tonic::body::Body>, Error = core::convert::Infallible> + tonic::server::NamedService + core::clone::Clone + core::marker::Send + core::marker::Sync + 'static, <T as tower_service::Service>::Future: core::marker::Send + 'static
+pub fn ironwire_grpc::Grpc::signed_in(self, &ironwire_security::user::Auth) -> ironwire_grpc::Grpc
+impl core::default::Default for ironwire_grpc::Grpc
+pub fn ironwire_grpc::Grpc::default() -> ironwire_grpc::Grpc
+pub fn ironwire_grpc::to_status(ironwire_web::error::AppError) -> tonic::status::Status

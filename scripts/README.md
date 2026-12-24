@@ -72,6 +72,7 @@
 - `keycloak.sh start|remove`: a Keycloak in a container of its own, on 127.0.0.1
   only, and `test-keycloak.sh`, which runs the sign-in of `ironwire-security` against
   it.
+- `test-grpc.sh`: calls an application of `ironwire-grpc` with a client that is not ours, `grpcurl`.
 - `mongo.sh start|remove`: a MongoDB in a container of its own, on 127.0.0.1 only,
   and `test-mongo.sh`, which runs the tests of `ironwire-mongo` against it.
 - `redis.sh start|remove`: a Redis in a container of its own, on 127.0.0.1 only, and

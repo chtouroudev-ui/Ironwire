@@ -1,0 +1,45 @@
+[package]
+name = "ironwire-grpc"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "gRPC for ironwire-web: services on the HTTP/2 of its server, and calls to others"
+license = "Apache-2.0"
+
+[features]
+# `Grpc::signed_in`, with the users of `ironwire-security`.
+security = ["dep:ironwire-security"]
+# `Channel`, for calls to other services.
+client = ["tonic/channel", "tonic/tls-aws-lc", "tonic/tls-native-roots", "dep:ironwire-client"]
+
+[dependencies]
+bytes = "1"
+http = "1"
+http-body = "1"
+ironwire-client = { path = "../ironwire-client", optional = true }
+ironwire-security = { path = "../ironwire-security", optional = true }
+ironwire-web = { path = "../ironwire-web", features = ["http2"] }
+# Its messages, statuses and generated code. Not its server, which has other limits than ours.
+tonic = { version = "0.14.11", default-features = false, features = ["codegen"] }
+tonic-health = { version = "0.14.11", default-features = false }
+tonic-prost = "0.14.11"
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+tokio-stream = "0.1"
+tower-service = "0.3"
+tracing = "0.1"
+
+[[test]]
+name = "calls"
+required-features = ["client", "security"]
+
+[dev-dependencies]
+prost = "0.14"
+h2 = "0.4.21"
+ironwire-security = { path = "../ironwire-security", features = ["testing"] }
+# They make `tests/proto/talk.v1.rs`, as a `build.rs` would.
+protox = "0.10"
+tonic-prost-build = { version = "0.14.11", default-features = false }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "sync"] }
+

@@ -14,7 +14,8 @@ type Stream = Pin<Box<dyn http_body::Body<Data = Bytes, Error = BoxError> + Send
 ///
 /// The body of a request is in memory: a handler runs once the whole request
 /// has arrived. A middleware can make it a stream, for example to decompress
-/// it. The body of a response can be either.
+/// it, and a route that is `streamed` gets one over HTTP/2. The body of a response
+/// can be either. Trailers at its end are sent over HTTP/2 and HTTP/3.
 #[derive(Default)]
 pub struct Body(Kind);
 
@@ -75,6 +76,12 @@ impl Body {
             Kind::Taken => Some(&NONE),
             Kind::Stream(_) => None,
         }
+    }
+
+    /// The next bytes of a stream, or its trailers.
+    #[cfg(feature = "http2")]
+    pub(crate) async fn frame(&mut self) -> Option<Result<Frame<Bytes>, BoxError>> {
+        poll_fn(|cx| http_body::Body::poll_frame(Pin::new(&mut *self), cx)).await
     }
 
     /// The next bytes of a stream. Trailers are left out.

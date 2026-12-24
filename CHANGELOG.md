@@ -26,6 +26,8 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 - `ironwire-cache`: `named`, the name of a cache in the metrics.
 - `ironwire-limits`: so many requests for each address, user or key, counted by one instance or by all in Redis.
 - `ironwire-idempotency`: requests with an `Idempotency-Key` count once, and a repeat gets the same answer.
+- `ironwire-grpc`: gRPC services on the HTTP/2 of `ironwire-web`, with limits, deadlines, sign-in and health; and calls to others.
+- `ironwire-web`: `Methods::streamed`, for handlers that read a body while it arrives, and trailers in answers over HTTP/2 and HTTP/3.
 - `scripts/fuzz-framework.sh` fuzzes what reads bytes from outside, with eight targets.
 - The public items of each crate, in `framework/api/`, and the rules for versions (`docs/stability.md`).
 

@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+package stock.v1;
+
+service Stock {
+  // How many there are of one item.
+  rpc Count(Item) returns (Level);
+  // The same, now and each time that it changes.
+  rpc Watch(Item) returns (stream Level);
+  // What has arrived, as many as the client has. Answers how many pieces that were.
+  rpc Arrived(stream Level) returns (Level);
+}
+
+message Item {
+  string name = 1;
+}
+
+message Level {
+  string name = 1;
+  int64 count = 2;
+}

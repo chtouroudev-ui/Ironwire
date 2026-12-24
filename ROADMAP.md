@@ -420,7 +420,7 @@ does; `framework/README.md` says what it does not do. None of it is proven.
 | `elasticsearch`, `data-elasticsearch` | `ironwire-search`: with OpenSearch or Elasticsearch | done for documents and searches; without aggregations and changes of an index |
 | `ldap`, `data-ldap` | `ironwire-ldap`: sign-in with the users and groups of a directory | done for sign-in, tested with OpenLDAP; it changes nothing in the directory |
 | none: `server.ssl` of Spring Boot | HTTPS in `ironwire-web`, as an option | done for one certificate, with HTTP/2 as an option and HTTP/3 as an experiment; without ACME |
-| `grpc-client`, `grpc-server` | gRPC | not now: it needs trailers and bodies as a stream, which the option HTTP/2 of `ironwire-web` does not have |
+| `grpc-client`, `grpc-server` | `ironwire-grpc`: the four kinds of calls, deadlines, health, sign-in | done, without reflection and gRPC-Web |
 | `security-oauth2-authorization-server`, `oauth2-authorization-server` | | not here: use Keycloak or another one that is reviewed; `scripts/test-keycloak.sh` tests with it |
 | `security-saml2` | | not here: signed XML is hard to get right, and Keycloak turns SAML into OpenID Connect |
 | `zipkin` | | not needed: OpenTelemetry's collector passes traces on to Zipkin |
@@ -625,7 +625,7 @@ will be tested and not proven. From number 3 on, a module comes with its recipe 
    the handler.
    - Gate: a request that is sent again counts once, with the process killed
      at every moment.
-4. **gRPC**, server and client, on the HTTP/2 of `ironwire-web`, with its limits
+4. **gRPC** (done), server and client, on the HTTP/2 of `ironwire-web`, with its limits
    and its sign-in.
    - Gate: the four kinds of calls, deadlines and cancelling, with a client and
      a server that are not ours.

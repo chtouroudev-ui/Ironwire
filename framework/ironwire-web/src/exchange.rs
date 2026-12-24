@@ -9,10 +9,10 @@
 use crate::connection::{
     FREE, Refusal, Unread, WRITE, has_no_body, length_of, read_head, try_later, with_date, write_head,
 };
-use crate::server::{Held, Share, Shared, allow, answer, refuse};
-use crate::{AppError, Request, Response};
+use crate::server::{Held, Share, Shared, allow, answer, answer_in, refuse};
+use crate::{AppError, Body, Request, Response};
 use bytes::{Bytes, BytesMut};
-use http::{HeaderName, HeaderValue, Method, StatusCode, Version, header};
+use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Version, header};
 use ironwire_core::push_field;
 use std::future::poll_fn;
 use std::net::SocketAddr;
@@ -270,6 +270,22 @@ impl Drop for Part {
     }
 }
 
+/// Where a handler that reads a stream says how much of it it holds, so that this counts as a body. In the
+/// extensions of its request.
+#[doc(hidden)]
+#[derive(Clone)]
+pub struct Room(Arc<Mutex<Part>>);
+
+impl Room {
+    /// So many bytes now, instead of those before. False if there are too many, for the server or for this
+    /// client.
+    pub fn hold(&self, bytes: usize) -> bool {
+        let mut part = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        part.clear();
+        part.add(bytes)
+    }
+}
+
 /// The client is gone, or has reset the stream: there is nobody to answer to.
 pub(crate) struct Gone;
 
@@ -296,6 +312,15 @@ pub(crate) trait Wire: Send {
     fn go_on(&mut self) -> impl Future<Output = ()> + Send;
 
     fn head(&mut self, head: http::Response<()>, is_last: bool) -> impl Future<Output = Result<(), Gone>> + Send;
+
+    /// The body of a request as a stream, instead of all that `poll_body` would give. None if this version
+    /// cannot do that.
+    fn stream(&mut self) -> Option<Body> {
+        None
+    }
+
+    /// Sends what comes after the last part of the answer, which ends it.
+    fn trailers(&mut self, trailers: HeaderMap) -> impl Future<Output = Result<(), Gone>> + Send;
 
     /// Sends a part of the answer. Done when there is room for the next.
     fn data(&mut self, piece: Bytes, is_last: bool) -> impl Future<Output = Result<(), Gone>> + Send;
@@ -327,9 +352,11 @@ impl<W: Wire> Exchange<W> {
     pub async fn serve(&mut self, request: http::request::Parts) -> Result<(), Gone> {
         let is_head = request.method == Method::HEAD;
         let is_safe = request.method.is_safe();
+        let is_grpc = is_grpc(&request.headers);
         let mut part = Part::new(&self.load);
+        let mut longest = None;
         // A place is for a request that is there, and not for one that somebody may send.
-        let request = match self.receive(request, &mut part).await {
+        let request = match self.receive(request, &mut part, &mut longest).await {
             Ok(Some(request)) => self.load.turn().await.map(|turn| Some((request, turn))),
             Ok(None) => Ok(None),
             Err(refusal) => Err(refusal),
@@ -340,7 +367,18 @@ impl<W: Wire> Exchange<W> {
         let mut is_done = false;
         let mut response = match request {
             Ok(Some((request, mut turn))) => {
-                let response = answer(request, self.peer, self.shared.clone()).await;
+                let response = match longest {
+                    None => answer(request, self.peer, self.shared.clone()).await,
+                    Some(longest) => {
+                        let mut answer = pin!(answer_in(longest, request, self.peer, self.shared.clone()));
+                        // Who has taken it back does not want what it does.
+                        poll_fn(|cx| match answer.as_mut().poll(cx) {
+                            Poll::Ready(it) => Poll::Ready(Ok(it)),
+                            Poll::Pending => self.wire.poll_gone(cx).map(|()| Err(Gone)),
+                        })
+                        .await?
+                    }
+                };
                 free = turn.free.take();
                 is_done = !is_safe;
                 _place = response.body().full().is_none().then_some(turn);
@@ -362,11 +400,24 @@ impl<W: Wire> Exchange<W> {
             }
             response = refuse(try_later("a client does not take its answers"), self.peer, &self.shared);
         }
+        if is_grpc && response.status() != StatusCode::OK {
+            // A client of gRPC makes a status of the code, and some would take a body for messages.
+            *response.body_mut() = Body::default();
+            response.headers_mut().remove(header::CONTENT_TYPE);
+            response.headers_mut().remove(header::CONTENT_LENGTH);
+        }
         self.write(response, is_head, &mut unsent).await
     }
 
     /// Reads the whole request. None if the client is gone.
-    async fn receive(&mut self, head: http::request::Parts, part: &mut Part) -> Result<Option<Request>, Refusal> {
+    ///
+    /// If its route is `streamed`, only the head, and `longest` is how long its handler has.
+    async fn receive(
+        &mut self,
+        head: http::request::Parts,
+        part: &mut Part,
+        longest: &mut Option<Duration>,
+    ) -> Result<Option<Request>, Refusal> {
         let config = &self.shared.config;
         let due = Instant::now() + config.read_timeout;
         let slow = |detail| Refusal::Invalid(AppError::new(StatusCode::REQUEST_TIMEOUT).with_detail(detail));
@@ -398,6 +449,17 @@ impl<W: Wire> Exchange<W> {
             // It works for a while, as handlers do.
             let _turn = self.load.turn().await?;
             allow(request.clone(), rule.clone(), &self.shared).await.map_err(Refusal::Invalid)?;
+        }
+        if let Some(time) = self.shared.app.streamed(request.method(), request.uri().path())
+            && let Some(body) = self.wire.stream()
+        {
+            if expects_continue {
+                self.wire.go_on().await;
+            }
+            *longest = Some(time);
+            let mut request = request.map(|()| body);
+            request.extensions_mut().insert(Room(Arc::new(Mutex::new(Part::new(&self.load)))));
+            return Ok(Some(request));
         }
         let mut data = BytesMut::with_capacity(length.unwrap_or(0).min(FREE));
         let mut slow_at = (config.min_upload_rate > 0).then(|| Instant::now() + config.upload_grace);
@@ -485,7 +547,8 @@ impl<W: Wire> Exchange<W> {
         }
 
         let full = body.full().cloned();
-        let is_empty = is_bare || full.as_ref().is_some_and(Bytes::is_empty);
+        // Also a stream that says so. Some clients want the end together with the head then.
+        let is_empty = is_bare || http_body::Body::is_end_stream(&body);
         let wait = self.shared.config.write_timeout;
         timeout(wait, self.wire.head(head, is_empty)).await.map_err(|_| Gone)??;
         if is_empty {
@@ -498,12 +561,27 @@ impl<W: Wire> Exchange<W> {
         loop {
             // There can be hours between two parts, such as events for a page that is gone.
             let next = {
-                let mut next = pin!(body.next());
+                let mut next = pin!(body.frame());
                 poll_fn(|cx| match next.as_mut().poll(cx) {
                     Poll::Ready(it) => Poll::Ready(Ok(it)),
                     Poll::Pending => self.wire.poll_gone(cx).map(|()| Err(Gone)),
                 })
                 .await?
+            };
+            let next = match next {
+                Some(Ok(frame)) => match frame.into_data() {
+                    Ok(data) => Some(Ok(data)),
+                    // They are the end, whatever the stream has after them. One that is too short is cut below.
+                    Err(frame) => match frame.into_trailers() {
+                        Ok(trailers) if left.unwrap_or(0) == 0 => {
+                            return timeout(wait, self.wire.trailers(trailers)).await.map_err(|_| Gone)?;
+                        }
+                        Ok(_) => None,
+                        Err(_) => continue,
+                    },
+                },
+                Some(Err(error)) => Some(Err(error)),
+                None => None,
             };
             let data = match next {
                 None if left.unwrap_or(0) == 0 => break,
@@ -547,6 +625,12 @@ impl<W: Wire> Exchange<W> {
         }
         Ok(())
     }
+}
+
+/// Whether the body has messages of gRPC. That of gRPC-Web is something else.
+pub fn is_grpc(headers: &HeaderMap) -> bool {
+    let kind = headers.get(header::CONTENT_TYPE).map_or(&[][..], HeaderValue::as_bytes);
+    kind.strip_prefix(b"application/grpc").is_some_and(|it| matches!(it.first(), None | Some(b'+' | b';')))
 }
 
 /// Fields about the connection, which these versions do not have (RFC 9113, section 8.2.2).

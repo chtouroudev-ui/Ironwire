@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package talk.v1;
+
+// One call of each kind.
+service Talk {
+  rpc Say(Words) returns (Words);
+  rpc Count(Words) returns (stream Words);
+  rpc Sum(stream Words) returns (Words);
+  rpc Echo(stream Words) returns (stream Words);
+}
+
+message Words {
+  string text = 1;
+  int64 number = 2;
+}

@@ -20,21 +20,26 @@ kit=framework/observability
 compose=(docker compose --project-directory "$kit" -f "$kit/compose.yaml")
 
 # One for the collector, the stores and Grafana. The key of its authority is not kept, so there is no second one.
-make_certificate() {
-  local new
+# In a shell of its own, so that the folder with that key goes away however this ends.
+make_certificate() (
   new=$(mktemp -d)
-  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 3650 -subj "/CN=ironwire-observability" \
-    -addext "keyUsage=critical,keyCertSign" -keyout "$new/authority" -out "$new/ca" 2> /dev/null
-  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 3650 -subj "/CN=ironwire-observability-part" \
-    -CA "$new/ca" -CAkey "$new/authority" -addext "basicConstraints=critical,CA:false" \
-    -addext "subjectAltName=DNS:prometheus,DNS:tempo,DNS:loki" -addext "extendedKeyUsage=serverAuth,clientAuth" \
-    -keyout "$new/key" -out "$new/certificate" 2> /dev/null
-  rm "$new/authority"
-  for file in ca certificate key; do
+  trap 'rm -rf "$new"' EXIT
+  request() {
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 3650 "$@" 2> "$new/errors" && return
+    cat "$new/errors" >&2
+    echo "The certificate for the kit needs OpenSSL 3 or newer. Here is: $(openssl version 2>&1)" >&2
+    exit 1
+  }
+  request -subj "/CN=ironwire-observability" -addext "keyUsage=critical,keyCertSign" \
+    -keyout "$new/authority" -out "$new/ca"
+  request -subj "/CN=ironwire-observability-part" -CA "$new/ca" -CAkey "$new/authority" \
+    -addext "basicConstraints=critical,CA:false" -addext "subjectAltName=DNS:prometheus,DNS:tempo,DNS:loki" \
+    -addext "extendedKeyUsage=serverAuth,clientAuth" -keyout "$new/key" -out "$new/certificate"
+  # The certificate is the last one: where it is, the others are too.
+  for file in ca key certificate; do
     install -m 444 "$new/$file" "$kit/.secrets/$file"
   done
-  rm -r "$new"
-}
+)
 
 case ${1:-} in
   start)

@@ -56,6 +56,10 @@ name = "measures"
 required-features = ["http2"]
 
 [[test]]
+name = "streams"
+required-features = ["http2"]
+
+[[test]]
 name = "http3"
 required-features = ["http3"]
 

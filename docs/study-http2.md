@@ -39,7 +39,8 @@ So HTTP/2 in Ironwire could mean one of two things:
    leaves out ("Not planned: TLS, QUIC and cryptography in Rattle").
 
 The one real use of option 1 is gRPC, which needs HTTP/2 end to end and
-trailers. Nothing in Ironwire's plan serves gRPC.
+trailers. Nothing in Ironwire's plan serves gRPC. (Since 2026-12-24, `ironwire-grpc` does, on the unproven
+HTTP/2 of `ironwire-web`.)
 
 ## What would be worth proving
 

@@ -6,13 +6,15 @@
 //! What `h2` leaves open is closed here: how long a header block may take, frames that carry
 //! nothing, handlers whose stream was reset, and clients that do not read.
 
+use crate::Body;
 use crate::connection::{DRAIN, WRITE, asked_to_leave};
 use crate::exchange::{CONNECTION_WINDOW, Cut, Exchange, Gone, Load, MOST_HEAD, MOST_REQUESTS, Part, WINDOW, Wire};
 use crate::server::{Seat, Share, Shared, Stage};
 use bytes::Bytes;
 use h2::server::{Builder, SendResponse};
 use h2::{Reason, RecvStream, SendStream};
-use http::{StatusCode, Version};
+use http::{HeaderMap, StatusCode, Version};
+use http_body::Frame;
 use std::future::poll_fn;
 use std::io;
 use std::net::SocketAddr;
@@ -368,7 +370,7 @@ pub(crate) async fn run<I>(
                 }
                 let (request, body) = request.into_parts();
                 let part = Part::new(&load);
-                let wire = Stream { body, respond, answer: None, part, watch: watch.clone() };
+                let wire = Stream { body: Some(body), respond, answer: None, part, watch: watch.clone() };
                 let mut exchange = Exchange { wire, peer, shared: shared.clone(), load: load.clone() };
                 let watch = watch.clone();
                 running.spawn(async move {
@@ -407,7 +409,8 @@ impl From<h2::Error> for Gone {
 }
 
 struct Stream {
-    body: RecvStream,
+    /// None if the handler has it.
+    body: Option<RecvStream>,
     respond: SendResponse<Bytes>,
     /// The answer, once its head is sent.
     answer: Option<SendStream<Bytes>>,
@@ -415,18 +418,49 @@ struct Stream {
     watch: Arc<Watch>,
 }
 
+/// The body of a request, while the client sends it. What the handler has not read yet, it may not send more
+/// of: `WINDOW`, and `CONNECTION_WINDOW` for all of a connection.
+struct Incoming(Option<RecvStream>);
+
+impl http_body::Body for Incoming {
+    type Data = Bytes;
+    type Error = h2::Error;
+
+    fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, h2::Error>>> {
+        let Some(body) = &mut self.0 else { return Poll::Ready(None) };
+        if let Some(data) = ready!(body.poll_data(cx)) {
+            match &data {
+                Ok(bytes) => {
+                    let _ = body.flow_control().release_capacity(bytes.len());
+                }
+                // `h2` says it again and again, and a handler that reads until there is no more would never stop.
+                Err(_) => self.0 = None,
+            }
+            return Poll::Ready(Some(data.map(Frame::data)));
+        }
+        let trailers = ready!(body.poll_trailers(cx));
+        self.0 = None;
+        Poll::Ready(trailers.transpose().map(|it| it.map(Frame::trailers)))
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.0.as_ref().is_none_or(RecvStream::is_end_stream)
+    }
+}
+
 impl Wire for Stream {
     const VERSION: Version = Version::HTTP_2;
 
     async fn has_body(&mut self) -> Result<bool, Gone> {
-        Ok(!self.body.is_end_stream())
+        Ok(self.body.as_ref().is_some_and(|it| !it.is_end_stream()))
     }
 
     fn poll_body(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<Bytes, Gone>>> {
-        let next = ready!(self.body.poll_data(cx));
+        let Some(body) = &mut self.body else { return Poll::Ready(None) };
+        let next = ready!(body.poll_data(cx));
         if let Some(Ok(bytes)) = &next {
             // The room is for the next bytes. Those that are held count elsewhere.
-            let _ = self.body.flow_control().release_capacity(bytes.len());
+            let _ = body.flow_control().release_capacity(bytes.len());
         }
         Poll::Ready(next.map(|it| Ok(it?)))
     }
@@ -440,8 +474,19 @@ impl Wire for Stream {
     }
 
     async fn end_body(&mut self) -> Result<(), Gone> {
-        self.body.trailers().await?;
+        if let Some(body) = &mut self.body {
+            body.trailers().await?;
+        }
         Ok(())
+    }
+
+    fn stream(&mut self) -> Option<Body> {
+        self.body.take().map(|it| Body::new(Incoming(Some(it))))
+    }
+
+    async fn trailers(&mut self, trailers: HeaderMap) -> Result<(), Gone> {
+        self.watch.earn(3);
+        Ok(self.answer.as_mut().ok_or(Gone)?.send_trailers(trailers)?)
     }
 
     async fn go_on(&mut self) {
