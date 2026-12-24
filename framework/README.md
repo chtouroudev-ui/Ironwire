@@ -1550,9 +1550,10 @@ Router::new()
   for others); `Uploads::of_any_kind` takes all. This does not say that a file is harmless: something can begin like a
   picture and be something else too, and a picture can be made to use a fault of the program that opens it.
 - **The client chooses no path.** A file gets a name of 128 random bits. `Saved::name` is what the client called it, without
-  folders and control characters, to show it.
+  folders, line breaks, control characters and marks that turn the text after them, to show it.
 - **Keep `Saved` in a table**, since the store has only the bytes. The file is written first. If the row is not, nobody knows the
-  file: `sweep` removes such files, for a job each night.
+  file: `sweep` removes such files, for a job each night. It leaves all that this module has not made, such as a
+  `.DS_Store`, and goes on after a file that cannot be removed.
 - **A link** (`files.link(&photo, Duration::from_secs(300))`) gives the file to whoever has it until it ends, at most 7 days.
   For S3 it leads to the store. For a disk it is signed with `FILES_KEY` and leads to `download`, at `FILES_LINKS`
   (`/files`). It cannot be taken back, except by removing the file, or for all by another key.
@@ -1570,8 +1571,10 @@ Router::new()
 | `FILES_S3_ENDPOINT`, `FILES_S3_REGION` | for a store that is not Amazon's; `us-east-1` |
 | `FILES_S3_TIMEOUT_SECONDS` | for one request to the store: 30 |
 
-Give the bucket a rule that ends multipart uploads that are not complete after a day: a killed process leaves its own there,
-and they cost money. On a disk, `sweep` removes them.
+**Give the bucket a rule that ends multipart uploads that are not complete after a day**: a killed process leaves its own
+there, up to the size of the file, and they cost money. No list of files shows them, and `sweep` does not see them. On a disk,
+`sweep` removes them. It is best if the bucket is only for these files: a name of somebody
+else with an empty part, such as `a//b`, ends the list, and with it the `sweep`, with an error.
 
 What it does not do: parts of a file (`Range`), so a film cannot be wound forward from a disk; uploads that go on after a break;
 uploads from the browser right into the bucket; a search for viruses; smaller pictures; encryption on a disk; the roles of
