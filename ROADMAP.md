@@ -619,7 +619,7 @@ will be tested and not proven. From number 3 on, a module comes with its recipe 
    - Gate: programs that leak on purpose (a map, tasks, sockets, a channel that nobody reads) are each found
      and named, and healthy ones raise no warning. CI checks that the dashboards name metrics that exist.
      [How to use it](docs/memory.md), and [the kit](framework/README.md#to-look-at-it).
-3. **Limits for each client, and protection against doubles.** A rate limit by
+3. **Limits for each client, and protection against doubles** (done). A rate limit by
    user, key or address, in memory or in Redis (429 with `Retry-After`); and
    `Idempotency-Key`, whose answer is kept in PostgreSQL in the transaction of
    the handler.

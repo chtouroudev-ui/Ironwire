@@ -16,4 +16,5 @@ export TEST_REDIS_URL
   cd framework
   cargo test --locked -p ironwire-redis --features tls -- --include-ignored
   cargo test --locked -p ironwire-security --features redis --test redis -- --include-ignored
+  cargo test --locked -p ironwire-limits --all-features -- --include-ignored
 )

@@ -68,8 +68,10 @@ ironwire/
 │   ├── ironwire-graphql/    # GraphQL, with limits on what a query can cost
 │   ├── ironwire-heap/       # which function holds the memory, with jemalloc
 │   ├── ironwire-html/       # pages from templates
+│   ├── ironwire-idempotency/ # requests that count once, with PostgreSQL
 │   ├── ironwire-jobs/       # work at certain times, on one instance at a time
 │   ├── ironwire-ldap/       # sign-in with the users of an LDAP directory
+│   ├── ironwire-limits/     # so many requests for each client, in memory or in Redis
 │   ├── ironwire-mail/       # e-mail over SMTP
 │   ├── ironwire-websocket/  # talks with a client that go on after HTTP
 │   ├── ironwire-manage/     # health, information, metrics, on an address of their own

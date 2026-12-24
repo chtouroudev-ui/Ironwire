@@ -1,0 +1,33 @@
+pub mod ironwire_idempotency
+pub enum ironwire_idempotency::Turn
+pub ironwire_idempotency::Turn::Again(ironwire_web::Response)
+pub ironwire_idempotency::Turn::First(ironwire_idempotency::Work)
+pub struct ironwire_idempotency::Idempotency
+impl ironwire_idempotency::Idempotency
+pub fn ironwire_idempotency::Idempotency::for_users(&ironwire_data::database::Database, &ironwire_security::user::Auth) -> ironwire_idempotency::Idempotency
+pub fn ironwire_idempotency::Idempotency::keep_for(self, core::time::Duration) -> ironwire_idempotency::Idempotency
+pub fn ironwire_idempotency::Idempotency::new(&ironwire_data::database::Database, impl core::ops::function::Fn(&ironwire_web::Request) -> core::option::Option<alloc::string::String> + core::marker::Send + core::marker::Sync + 'static) -> ironwire_idempotency::Idempotency
+pub fn ironwire_idempotency::Idempotency::with_longest_answer(self, usize) -> ironwire_idempotency::Idempotency
+impl core::fmt::Debug for ironwire_idempotency::Idempotency
+pub fn ironwire_idempotency::Idempotency::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_idempotency::IdempotencyTable
+impl sea_orm_migration::MigrationName for ironwire_idempotency::IdempotencyTable
+pub fn ironwire_idempotency::IdempotencyTable::name(&self) -> &str
+impl sea_orm_migration::MigrationTrait for ironwire_idempotency::IdempotencyTable
+pub fn ironwire_idempotency::IdempotencyTable::down<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 sea_orm_migration::manager::SchemaManager<'_>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), sea_orm::error::DbErr>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn ironwire_idempotency::IdempotencyTable::up<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 sea_orm_migration::manager::SchemaManager<'_>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), sea_orm::error::DbErr>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub struct ironwire_idempotency::Once
+impl ironwire_idempotency::Once
+pub async fn ironwire_idempotency::Once::begin(self) -> core::result::Result<ironwire_idempotency::Turn, ironwire_web::error::AppError>
+impl core::fmt::Debug for ironwire_idempotency::Once
+pub fn ironwire_idempotency::Once::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<S: core::marker::Sync> ironwire_web::extract::FromRequest<S> for ironwire_idempotency::Once where ironwire_idempotency::Idempotency: ironwire_web::extract::FromRef<S>
+pub type ironwire_idempotency::Once::Rejection = ironwire_web::error::AppError
+pub async fn ironwire_idempotency::Once::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<ironwire_idempotency::Once, ironwire_web::error::AppError>
+pub struct ironwire_idempotency::Work
+impl ironwire_idempotency::Work
+pub async fn ironwire_idempotency::Work::commit(self, impl ironwire_web::response::IntoResponse) -> core::result::Result<ironwire_web::Response, ironwire_web::error::AppError>
+pub fn ironwire_idempotency::Work::db(&self) -> &sea_orm::database::transaction::DatabaseTransaction
+pub fn ironwire_idempotency::Work::key(&self) -> alloc::string::String
+impl core::fmt::Debug for ironwire_idempotency::Work
+pub fn ironwire_idempotency::Work::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result

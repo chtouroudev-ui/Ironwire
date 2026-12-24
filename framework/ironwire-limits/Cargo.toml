@@ -1,0 +1,37 @@
+[package]
+name = "ironwire-limits"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "How many requests one client of an ironwire-web application can send"
+license = "Apache-2.0"
+
+[features]
+# `RateLimit::by_user`, with the users of `ironwire-security`.
+security = ["dep:ironwire-security"]
+# `RateLimit::in_redis`, for an application with several instances.
+redis = ["dep:ironwire-redis"]
+
+[dependencies]
+ironwire-redis = { path = "../ironwire-redis", optional = true }
+ironwire-security = { path = "../ironwire-security", optional = true }
+ironwire-web = { path = "../ironwire-web" }
+sha2 = "0.11"
+tower-layer = "0.3"
+tower-service = "0.3"
+tracing = "0.1"
+
+[[test]]
+name = "limits"
+required-features = ["security"]
+
+[[test]]
+name = "redis"
+required-features = ["redis"]
+
+[dev-dependencies]
+ironwire-redis = { path = "../ironwire-redis", features = ["testing"] }
+ironwire-security = { path = "../ironwire-security", features = ["testing"] }
+ironwire-test = { path = "../ironwire-test" }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }

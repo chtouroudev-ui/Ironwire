@@ -104,7 +104,7 @@ service with Go, Node, Spring Boot and Python.
   and close only the connections it accepted.
 - **[`framework/`](framework/README.md)** is a demo of integration for the third
   question: a web framework in Rust, on Tokio, around the proven core, with
-  modules for databases, search, sign-in, events between services, scheduled jobs, HTML
+  modules for databases, search, sign-in, events between services, scheduled jobs, limits for clients, HTML
   pages, metrics that warn of leaks, with dashboards, and more. **It is unproven**, like every crate that it depends on, and
   has had no outside security review ([how to report a weakness](SECURITY.md)). Its modules are in
   [framework/README.md](framework/README.md#modules), and

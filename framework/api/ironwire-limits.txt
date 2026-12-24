@@ -1,0 +1,31 @@
+pub mod ironwire_limits
+pub enum ironwire_limits::WhenAway
+pub ironwire_limits::WhenAway::CountHere
+pub ironwire_limits::WhenAway::Refuse
+pub struct ironwire_limits::Limited<S>
+impl<S> tower_service::Service<http::request::Request<ironwire_web::body::Body>> for ironwire_limits::Limited<S> where S: tower_service::Service<ironwire_web::Request, Response = ironwire_web::Response> + core::clone::Clone + core::marker::Send + 'static, <S as tower_service::Service>::Future: core::marker::Send
+pub type ironwire_limits::Limited<S>::Error = <S as tower_service::Service<http::request::Request<ironwire_web::body::Body>>>::Error
+pub type ironwire_limits::Limited<S>::Future = core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<http::response::Response<ironwire_web::body::Body>, <S as tower_service::Service<http::request::Request<ironwire_web::body::Body>>>::Error>> + core::marker::Send)>>
+pub type ironwire_limits::Limited<S>::Response = http::response::Response<ironwire_web::body::Body>
+pub fn ironwire_limits::Limited<S>::call(&mut self, ironwire_web::Request) -> Self::Future
+pub fn ironwire_limits::Limited<S>::poll_ready(&mut self, &mut core::task::wake::Context<'_>) -> core::task::poll::Poll<core::result::Result<(), <S as tower_service::Service>::Error>>
+pub struct ironwire_limits::Rate
+impl ironwire_limits::Rate
+pub fn ironwire_limits::Rate::at_once(self, u32) -> ironwire_limits::Rate
+pub fn ironwire_limits::Rate::new(u32, core::time::Duration) -> ironwire_limits::Rate
+pub fn ironwire_limits::Rate::per_hour(u32) -> ironwire_limits::Rate
+pub fn ironwire_limits::Rate::per_minute(u32) -> ironwire_limits::Rate
+pub fn ironwire_limits::Rate::per_second(u32) -> ironwire_limits::Rate
+pub struct ironwire_limits::RateLimit
+impl ironwire_limits::RateLimit
+pub fn ironwire_limits::RateLimit::by(self, impl core::ops::function::Fn(&ironwire_web::Request) -> core::option::Option<alloc::string::String> + core::marker::Send + core::marker::Sync + 'static) -> ironwire_limits::RateLimit
+pub fn ironwire_limits::RateLimit::by_user(self, &ironwire_security::user::Auth) -> ironwire_limits::RateLimit
+pub async fn ironwire_limits::RateLimit::check(&self, &str) -> core::result::Result<(), ironwire_web::error::AppError>
+pub fn ironwire_limits::RateLimit::in_redis(self, &ironwire_redis::connection::Redis, ironwire_limits::WhenAway) -> ironwire_limits::RateLimit
+pub fn ironwire_limits::RateLimit::new(&str, ironwire_limits::Rate) -> ironwire_limits::RateLimit
+pub fn ironwire_limits::RateLimit::with_room_for(self, usize) -> ironwire_limits::RateLimit
+impl core::fmt::Debug for ironwire_limits::RateLimit
+pub fn ironwire_limits::RateLimit::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<S> tower_layer::Layer<S> for ironwire_limits::RateLimit
+pub type ironwire_limits::RateLimit::Service = ironwire_limits::Limited<S>
+pub fn ironwire_limits::RateLimit::layer(&self, S) -> ironwire_limits::Limited<S>

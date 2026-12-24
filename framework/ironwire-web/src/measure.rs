@@ -72,6 +72,8 @@ metrics! {
     CACHE_LOADED "ironwire.cache.loaded" Count "{request}" "How often it did not have the value";
     CACHE_SIZE "ironwire.cache.size" Level "{unit}" "How much of its limit a cache uses";
     CACHE_LIMIT "ironwire.cache.limit" Level "{unit}" "The limit of a cache";
+    LIMITED "ironwire.limit.refused" Count "{request}" "Requests over a limit of a client, by the name of the limit, or that it could not count";
+    ONCE "ironwire.idempotency.requests" Count "{request}" "Requests with an Idempotency-Key: first, again, too_soon or not_the_same";
     MEMORY "process.memory.usage" Level "By" "Physical memory that the process has";
     DESCRIPTORS "process.unix.file_descriptor.count" Level "{file_descriptor}" "Open files, sockets and pipes";
     DESCRIPTORS_LIMIT "ironwire.process.descriptors.limit" Level "{file_descriptor}" "How many there may be";
