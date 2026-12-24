@@ -10,10 +10,11 @@ processors:
   memory_limiter: { check_interval: 1s, limit_mib: 200, spike_limit_mib: 50 }
 
 exporters:
+  # With the certificate, without which the stores answer nobody.
   # While a store is away, this much waits in memory. What is more is lost.
-  otlp_http/metrics: { endpoint: "http://prometheus:9090/api/v1/otlp", tls: { insecure: true }, sending_queue: &queue { queue_size: 1000, batch: { flush_timeout: 2s, min_size: 2000, max_size: 4000, sizer: items } } }
-  otlp_http/traces: { endpoint: "http://tempo:4318", tls: { insecure: true }, sending_queue: *queue }
-  otlp_http/logs: { endpoint: "http://loki:3100/otlp", tls: { insecure: true }, sending_queue: *queue }
+  otlp_http/metrics: { endpoint: "https://prometheus:9090/api/v1/otlp", tls: &tls { cert_file: /run/secrets/certificate, key_file: /run/secrets/key, ca_file: /run/secrets/ca }, sending_queue: &queue { queue_size: 1000, batch: { flush_timeout: 2s, min_size: 2000, max_size: 4000, sizer: items } } }
+  otlp_http/traces: { endpoint: "https://tempo:4318", tls: *tls, sending_queue: *queue }
+  otlp_http/logs: { endpoint: "https://loki:3100/otlp", tls: *tls, sending_queue: *queue }
 
 service:
   telemetry:

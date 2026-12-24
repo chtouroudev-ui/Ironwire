@@ -76,7 +76,7 @@ impl<S: Subscriber> Layer<S> for Statements {
         let span = self.0.span_builder(operation).with_kind(SpanKind::Client);
         let mut attributes = vec![
             KeyValue::new("db.operation.name", operation),
-            KeyValue::new("db.query.text", without_values(statement, system == Some("postgresql"))),
+            KeyValue::new("db.query.text", without_values(statement)),
         ];
         attributes.extend(system.map(|it| KeyValue::new("db.system.name", it)));
         let span = span.with_start_time(end - Duration::from_secs_f64(seconds)).with_attributes(attributes);
@@ -98,51 +98,96 @@ fn operation(statement: &str) -> &'static str {
 /// The statement with a `?` for each value that is written in it, and without its comments. A value
 /// of `bind` was never there: `$1` is.
 ///
-/// If it cannot tell where a text ends, all that follows is left out. In SQLite, `[` begins a name.
-fn without_values(sql: &str, is_postgres: bool) -> String {
+/// Nobody says whether the statement was for PostgreSQL or for SQLite, and a program can have both. So
+/// it is read by the rules of each, and what follows the first difference is left out, as is what
+/// follows a text whose end is not certain. **It can leave out too much.** In SQLite, `"a"` is a text
+/// if there is no such name, and that is not seen.
+fn without_values(sql: &str) -> String {
+    let (one, other) = (masked(sql, Rules::Postgres), masked(sql, Rules::Sqlite));
+    if one == other {
+        return one;
+    }
+    let same: usize = one.chars().zip(other.chars()).take_while(|it| it.0 == it.1).map(|it| it.0.len_utf8()).sum();
+    format!("{} ...", one[..same].trim_end())
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Rules {
+    Postgres,
+    Sqlite,
+}
+
+/// Part of a word, but not the first of it: both take all that is not ASCII, also a space.
+fn is_in_word(it: char) -> bool {
+    it.is_ascii_alphanumeric() || matches!(it, '_' | '$') || !it.is_ascii()
+}
+
+fn is_space(it: char) -> bool {
+    matches!(it, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c')
+}
+
+/// How far `rest` goes on with what `is_part` says.
+fn length(rest: &str, is_part: impl Fn(char) -> bool) -> usize {
+    rest.find(|it| !is_part(it)).unwrap_or(rest.len())
+}
+
+fn masked(sql: &str, rules: Rules) -> String {
+    let is_postgres = rules == Rules::Postgres;
     let mut out = String::new();
     let mut rest = sql;
-    // `E'a'` can go on after a space, with the same rules: `E'a' 'b'`, with a new line between them.
-    let mut was_escaped = false;
     while let Some(next) = rest.chars().next() {
-        if out.len() >= LONGEST {
-            out.push_str(" ...");
+        if out.len() > LONGEST {
             break;
         }
-        // What a word or a number would go on from.
-        let is_in_word = out.ends_with(|it: char| it.is_alphanumeric() || it == '_' || it == '$');
         let length = if next == '\'' {
-            // `E'...'` has `\'`, and others have not, such as that of `LIKE'...'`.
-            let before = out.strip_suffix(['e', 'E']);
-            let is_escaped = before.is_some_and(|it| !it.ends_with(|it: char| it.is_alphanumeric() || it == '_'));
-            was_escaped = is_escaped || (was_escaped && out.trim_end().ends_with('?'));
-            let length = end_of_text(rest, was_escaped);
             out.push('?');
-            length
-        } else if next == '"' || next == '`' || (next == '[' && !is_postgres) {
-            // A name, not a value, in PostgreSQL. In SQLite `"a"` can be a text, if there is no such name.
+            end_of_text(rest)
+        } else if is_space(next) || rest.starts_with("--") || rest.starts_with("/*") {
+            // A comment parts words, as a space does.
+            if !out.ends_with(' ') && !out.is_empty() {
+                out.push(' ');
+            }
+            match next {
+                '-' if is_postgres => Some(length(rest, |it| it != '\n' && it != '\r')),
+                '-' => Some(length(rest, |it| it != '\n')),
+                '/' => end_of_comment(rest, is_postgres),
+                _ => Some(length(rest, is_space)),
+            }
+        } else if next == '"' || (!is_postgres && matches!(next, '`' | '[')) {
             let end = if next == '[' { ']' } else { next };
-            let length = rest[1..].find(end).map(|it| it + 2);
-            out.push_str(length.map_or("?", |it| &rest[..it]));
-            length
-        } else if rest.starts_with("--") || rest.starts_with("/*") {
-            // It parts words, as a space does.
-            if !out.ends_with(' ') && !out.is_empty() {
-                out.push(' ');
+            let name = rest[1..].find(end).map(|it| &rest[..it + 2]);
+            // A name. In brackets it is also an array of PostgreSQL, whose numbers are values.
+            let is_simple = name.is_some_and(|it| !it.contains(['\'', '"', '`', '$', '-', '/']));
+            if next == '[' && is_simple {
+                out.push('[');
+                Some(1)
+            } else {
+                out.push_str(name.unwrap_or("?"));
+                name.map(str::len)
             }
-            if next == '-' { Some(rest.find('\n').unwrap_or(rest.len())) } else { end_of_comment(rest) }
-        } else if next == '$' && !is_in_word && let Some(length) = end_of_dollars(rest) {
+        } else if next == '$' && is_postgres && let Some(length) = end_of_dollars(rest) {
             out.push('?');
             length
-        } else if next.is_ascii_digit() && !is_in_word {
+        } else if next.is_ascii_digit() {
             out.push('?');
-            let is_number = |it: char| it.is_ascii_alphanumeric() || it == '.' || it == '_';
-            Some(rest.find(|it| !is_number(it)).unwrap_or(rest.len()))
-        } else if next.is_whitespace() {
-            if !out.ends_with(' ') && !out.is_empty() {
-                out.push(' ');
-            }
-            Some(next.len_utf8())
+            Some(length(rest, |it| it.is_ascii_alphanumeric() || matches!(it, '.' | '_')))
+        } else if matches!(next, '$' | '@' | '#' | ':') && !is_postgres {
+            // `$1`, `$name`, `:name`. `$name(...)` is one name up to the `)`, whatever is in it.
+            let end = 1 + length(&rest[1..], is_in_word);
+            out.push_str(&rest[..end]);
+            let more = &rest[end..];
+            let inside = &more[..length(more, |it| it != ')' && !is_space(it))];
+            let is_name = end > 1 && inside.starts_with('(');
+            (!is_name || !inside.contains(['\'', '"', '`', '[', '-', '/', '$'])).then_some(end)
+        } else if next == '$' {
+            // PostgreSQL ends it at the last digit.
+            let end = 1 + length(&rest[1..], |it| it.is_ascii_digit());
+            out.push_str(&rest[..end]);
+            Some(end)
+        } else if is_in_word(next) {
+            let end = length(rest, is_in_word);
+            out.push_str(&rest[..end]);
+            Some(end)
         } else {
             out.push(next);
             Some(next.len_utf8())
@@ -153,17 +198,21 @@ fn without_values(sql: &str, is_postgres: bool) -> String {
         };
         rest = &rest[length..];
     }
+    if out.len() > LONGEST {
+        out.truncate(out.floor_char_boundary(LONGEST));
+        out.push_str(" ...");
+    }
     out
 }
 
-/// None if it has no end, or if that depends on `standard_conforming_strings`, which can be off.
-fn end_of_text(text: &str, is_escaped: bool) -> Option<usize> {
+/// None if it has no end, or if a `\` is before a `'`: then the end depends on whether it is `E'...'`, or
+/// goes on from one, and on `standard_conforming_strings`, which can be off.
+fn end_of_text(text: &str) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut at = 1;
     while at < bytes.len() {
         match bytes[at] {
-            b'\\' if is_escaped => at += 2,
-            b'\'' if !is_escaped && bytes[at - 1] == b'\\' && at > 1 => return None,
+            b'\'' if bytes[at - 1] == b'\\' => return None,
             b'\'' if bytes.get(at + 1) == Some(&b'\'') => at += 2,
             b'\'' => return Some(at + 1),
             _ => at += 1,
@@ -172,12 +221,12 @@ fn end_of_text(text: &str, is_escaped: bool) -> Option<usize> {
     None
 }
 
-/// Comments of SQL can be in each other.
-fn end_of_comment(text: &str) -> Option<usize> {
-    let (mut at, mut depth) = (0, 0);
+/// Comments of PostgreSQL can be in each other.
+fn end_of_comment(text: &str, are_nested: bool) -> Option<usize> {
+    let (mut at, mut depth) = (2, 1);
     while at < text.len() {
         let rest = &text.as_bytes()[at..];
-        if rest.starts_with(b"/*") {
+        if rest.starts_with(b"/*") && are_nested {
             depth += 1;
             at += 2;
         } else if rest.starts_with(b"*/") {
@@ -197,7 +246,7 @@ fn end_of_comment(text: &str) -> Option<usize> {
 fn end_of_dollars(text: &str) -> Option<Option<usize>> {
     let tag = text[1..].find('$').map(|it| &text[..it + 2])?;
     let name = &tag[1..tag.len() - 1];
-    if name.starts_with(|it: char| it.is_ascii_digit()) || !name.chars().all(|it| it.is_alphanumeric() || it == '_') {
+    if name.starts_with(|it: char| it.is_ascii_digit()) || !name.chars().all(is_in_word) {
         return None;
     }
     Some(text[tag.len()..].find(tag).map(|it| it + 2 * tag.len()))
@@ -213,34 +262,124 @@ mod tests {
             ("SELECT name FROM items\n    WHERE id = $1", "SELECT name FROM items WHERE id = $1"),
             ("SELECT * FROM t2 WHERE a = 'secret' AND b=12.5e3", "SELECT * FROM t2 WHERE a = ? AND b=?"),
             ("SELECT 'it''s secret', x", "SELECT ?, x"),
-            (r"SELECT E'it\'s secret', x", "SELECT E?, x"),
-            ("SELECT E'a'\n -- x\n 'it\\'s secret', 'b'", "SELECT E? ?, ?"),
+            ("SELECT 'secret", "SELECT ? ..."),
             ("SELECT E'a', 'b' /* secret */ 'c'", "SELECT E?, ? ?"),
-            // Without the E, it depends on a setting whether the text ends here.
+            // It depends on much whether these end here.
+            (r"SELECT E'it\'s secret', x", "SELECT E? ..."),
+            ("SELECT E'a'\n -- x\n 'it\\'s secret', 'b'", "SELECT E? ? ..."),
+            (r"SELECT E'a', b ? 'c\', 'secret'", "SELECT E?, b ? ? ..."),
+            (r"SELECT E'a' 'b\', 'secret'", "SELECT E? ? ..."),
             (r"SELECT * FROM a WHERE b LIKE'a\' AND c = 'secret'", "SELECT * FROM a WHERE b LIKE? ..."),
             (r"SELECT 'a\b', 'secret'", "SELECT ?, ?"),
-            ("SELECT/**/4111111111111111, a/**/$$secret$$, b--\n12", "SELECT ?, a ?, b ?"),
-            ("SELECT ARRAY['secret', $1], a[17]", "SELECT ARRAY[?, $1], a[?]"),
-            ("SELECT 'secret", "SELECT ? ..."),
-            ("SELECT $$secret 'a$$, $x$secret $$ $x$, $1", "SELECT ?, ?, $1"),
-            ("SELECT $a$secret", "SELECT ? ..."),
-            ("SELECT 1 -- secret\n, 2 /* secret /* secret */ secret */ FROM a", "SELECT ? , ? FROM a"),
+            ("SELECT/**/4111111111111111, a--\n12", "SELECT ?, a ?"),
+            ("SELECT 1 -- secret\n, 2 /* secret */ FROM a", "SELECT ? , ? FROM a"),
             ("SELECT /* secret", "SELECT  ..."),
             (r#"SELECT "a 7" FROM "b""#, r#"SELECT "a 7" FROM "b""#),
             ("SELECT a1, _2, é3 FROM ünïcode WHERE x = 'é'", "SELECT a1, _2, é3 FROM ünïcode WHERE x = ?"),
             ("SELECT 0xSECRET, x'5EC2E7', -4", "SELECT ?, x?, -?"),
+            ("SELECT a::varchar(20), :name, @name, ?1", "SELECT a::varchar(?), :name, @name, ??"),
+            ("SELECT ARRAY[$1, 17], a[17], [a b]", "SELECT ARRAY[$1, ..."),
+            ("SELECT ARRAY[12, a], a[17], [a b]", "SELECT ARRAY[?, a], a[?], [a b]"),
+            // From here on, PostgreSQL and SQLite do not agree.
+            ("SELECT ARRAY['secret', $1], a[17]", "SELECT ARRAY[ ..."),
+            ("SELECT [it's], 'secret', 7", "SELECT [it ..."),
+            ("SELECT `it's`, 'secret'", "SELECT `it ..."),
+            ("SELECT [secret", "SELECT ..."),
+            ("SELECT a, $$secret$$", "SELECT a, ..."),
+            ("SELECT $a$secret", "SELECT ..."),
+            ("SELECT 1 /* a /* b */ secret */ FROM a", "SELECT ? ..."),
+            ("SELECT 1 -- a\r, 'secret'", "SELECT ? ..."),
+            ("SELECT $a('), 'secret'", "SELECT $a ..."),
         ] {
-            assert_eq!(without_values(sql, true), expected, "{sql}");
+            assert_eq!(without_values(sql), expected, "{sql}");
         }
-        for (sql, expected) in [
-            ("SELECT [it's], 'secret', 7", "SELECT [it's], ?, ?"),
-            ("SELECT `it's`, 'secret'", "SELECT `it's`, ?"),
-            ("SELECT [secret", "SELECT ? ..."),
-        ] {
-            assert_eq!(without_values(sql, false), expected, "{sql}");
+        for long in ["SELECT a, ".repeat(10_000), "é".repeat(10_000), format!("\"{}\"", "é".repeat(10_000))] {
+            let long = without_values(&long);
+            assert!(long.len() < LONGEST + 10 && long.ends_with(" ..."), "{}", long.len());
         }
-        let long = without_values(&"SELECT a, ".repeat(10_000), true);
-        assert!(long.len() < LONGEST + 10 && long.ends_with(" ..."));
+    }
+
+    /// Numbers that look random and are the same each time.
+    struct Dice(u64);
+
+    impl Dice {
+        fn below(&mut self, end: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 >> 20) as usize % end
+        }
+
+        fn one<'a>(&mut self, of: &[&'a str]) -> &'a str {
+            of[self.below(of.len())]
+        }
+
+        /// What can confuse a reader, and is not what ends it.
+        fn junk(&mut self, not: &[&str]) -> String {
+            let all = [
+                "'", "''", "\"", "`", "[", "]", "$$", "$a$", "$", "\\", "--", "/*", "*/", "\n", "\r", " ", "E", "é", "(", ")", ":a", "1",
+                ",", "?",
+            ];
+            let mut junk: String = (0..self.below(4)).map(|_| self.one(&all)).collect();
+            while let Some(it) = not.iter().find(|it| junk.contains(**it)) {
+                junk = junk.replace(it, "");
+            }
+            junk
+        }
+
+        /// A part of a statement that is one thing by the rules, with a secret in it if it is a value.
+        fn part(&mut self, rules: Rules) -> String {
+            let secret = "Secret";
+            let (before, after) = (self.junk(&[]), self.junk(&[]));
+            let is_postgres = rules == Rules::Postgres;
+            match self.below(13) {
+                0..3 => format!("'{}{secret}{}'", before.replace('\'', "''"), after.replace('\'', "''")),
+                3 => format!("4{secret}"),
+                4 => format!("--{}{secret}\n", self.junk(&["\n", "\r"])),
+                // A `/` or a `*` at an end would be part of what is around it.
+                5 => format!("/*{} {secret} {}*/", self.junk(&["/", "*"]), self.junk(&["/", "*"])),
+                6 => format!("\"{}\"", before.replace('"', "\"\"")),
+                7 if is_postgres => {
+                    let text = |it: String| it.replace('\\', "\\\\").replace('\'', "\\'");
+                    format!("{}'{}{secret}{}'", self.one(&["E", "e"]), text(before), text(after))
+                }
+                8 if is_postgres => {
+                    let tag = self.one(&["$$", "$b$", "$é$"]);
+                    // A `$` at the end would be part of the tag.
+                    format!("{tag}{}{secret}{}{tag}", self.junk(&["$"]), self.junk(&["$"]))
+                }
+                9 if is_postgres => format!("/*{0} /* {secret} */ {secret} {0}*/", self.junk(&["/", "*"])),
+                7 => format!("[{}]", self.junk(&["]"])),
+                8 => format!("`{}`", before.replace('`', "``")),
+                9 => format!("$a({})", self.junk(&[")", "\n", "\r", " "])),
+                10 => format!("{}{}", self.one(&["$", "a$"]), self.below(20)),
+                _ => self.one(&["SELECT", "LIKE", "E", "a$E", "?", "?|", "[", "]", "(", ")", ",", "->>", "::", "=", "é", "é E"]).to_string(),
+            }
+        }
+    }
+
+    /// Statements of random parts, each known to be a value, a comment or neither.
+    #[test]
+    fn no_secret_comes_out() {
+        let (mut dice, mut are_whole) = (Dice(0x2545_F491_4F6C_DD1D), 0);
+        for _ in 0..300_000 {
+            for rules in [Rules::Postgres, Rules::Sqlite] {
+                let mut sql = String::new();
+                for _ in 0..dice.below(9) + 1 {
+                    let part = dice.part(rules);
+                    // In SQLite, `[` alone begins a name.
+                    if rules == Rules::Postgres || part != "[" {
+                        sql.push_str(&part);
+                        sql.push_str(dice.one(&[" ", " ", "\n", ", ", "\t"]));
+                    }
+                }
+                let said = without_values(&sql);
+                assert!(!said.contains("Secret"), "{sql:?} is {said:?}");
+                are_whole += usize::from(!said.ends_with(" ..."));
+            }
+        }
+        // Not because it leaves out everything.
+        assert!(are_whole > 100_000, "{are_whole}");
     }
 
     #[test]

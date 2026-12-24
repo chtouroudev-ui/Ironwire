@@ -1158,6 +1158,8 @@ sign_ins.check(&email).await?;                                                 /
 - In memory it counts 100,000 clients, some 50 bytes for each. If more come, those that have sent the least are forgotten.
 - With Redis each request asks it once, in one step. You choose what happens while it is away: `CountHere` counts in each
   instance, so that a client can send as many to each, and `Refuse` answers 503.
+- A Redis that is there and says nothing is noticed after `REDIS_TIMEOUT_MILLISECONDS` (1,000). Then it is left alone for a second,
+  and asked again. In a trial a third of the requests waited for up to a second. Set it lower if that is too long for you.
 - The body of a request has arrived before it is counted.
 
 ## Requests that count once
@@ -1182,6 +1184,9 @@ async fn pay(once: Once, Json(payment): Json<Payment>) -> Result<Response, AppEr
 - An error, or an answer of 400 or more, undoes the work and is not kept: the next try begins anew.
 - **Only what goes through `work.db()` counts once.** For another service there is `work.key()`, the same with each try, or an event
   in the same transaction (`ironwire-messaging`). After its time, the same request counts again.
+- `Once` comes before the argument that takes the body. After it, each request is a 500, in all versions of HTTP.
+- **A repeat gets the answer of the first time, and what comes after `begin` is not done again.** A check that has to hold each
+  time, such as for a role that can be taken away, belongs before `begin`, or in an argument such as `AuthUser`.
 - Tested with a server that is killed before and after each message that it exchanges with PostgreSQL.
 
 ## Calls to other services
@@ -1431,7 +1436,8 @@ telemetry.stop().await;
   published or handled is a span, in one trace across all services (W3C Trace
   Context). What a handler logs has the `trace_id` with it.
 - A statement of SQL in a trace is a span, with the statement and a `?` for each value that is written in it. Values that
-  are bound were never there. In SQLite, a text in `"double quotes"` looks like a name, and stays. The log is another matter:
+  are bound were never there. Where PostgreSQL and SQLite would read it differently, or the end of a text is not certain, such as
+  after `ARRAY['` or in `E'it\'s'`, the rest is left out. In SQLite, a text in `"double quotes"` looks like a name, and stays. The log is another matter:
   SQLx writes a statement there as it is if it takes longer than a second, or all with `RUST_LOG=debug`. Those lines stay on the
   standard error and do not go to the collector.
 - They go to a collector over OTLP (protobuf on HTTP) if
@@ -1492,6 +1498,8 @@ curve to its trace, and from there to its log and back, it is one click.
 - It is for one machine: on 127.0.0.1 only, with a password that is made at the start, 2.3 GB of memory at most, and 30 days
   or 2 GB of metrics, 7 days of logs and 3 of traces. **Whoever can use this machine can send to it**: the collector asks nobody who
   they are. `stop` keeps what it has, `remove` deletes it.
+- On Linux, the addresses of containers can be reached from the whole machine. Prometheus, Tempo and Loki answer only who has the
+  certificate that is made at the first start, in `.secrets/` beside the password. Who may use Docker here can read all of it.
 - The alerts are shown in Grafana and go to nobody, until you say where in `alerting` of its settings.
 - The dashboards are written by [`observability/dashboards.py`](observability/dashboards.py). What you change in Grafana is gone with its container.
 
@@ -1518,7 +1526,7 @@ let manage = Manage::new("shop", "1").heap(ironwire_heap::profile);
 
 - It is there only with a `MANAGEMENT_TOKEN`, also on 127.0.0.1: it names the functions of the program. No values.
 - One at a time, at most 5 seconds and 64 MiB, or it is an error. Nothing is written to a disk. The first one reads the names of
-  the functions, which takes memory of its own, and keeps it: about as much as the program has debug information.
+  the functions, which takes memory of its own, and keeps it: some MiB, or some tens with debug information. It is not taken again.
 - It sees what Rust code asks for, and not the proven core or C libraries.
 - It costs about 2 ns for each piece of memory asked for and given back, 12.4 instead of 10.2 (`cargo run --release -p ironwire-heap
   --example cost`, on 4 threads). A profile takes a moment in which the threads wait when they ask for memory.

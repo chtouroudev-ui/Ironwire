@@ -4,9 +4,12 @@
 # Usage, from the repository root:
 #   scripts/observability.sh start     starts it, or goes on with it
 #   scripts/observability.sh stop      stops it, and keeps what it has
-#   scripts/observability.sh remove    stops it, and deletes what it has and the password
+#   scripts/observability.sh remove    stops it, and deletes what it has, the password and the certificate
 # Then http://127.0.0.1:3000, user `admin`. The password is made at the first start, and is in
 # framework/observability/.secrets/password, which git ignores. GRAFANA_PORT and OTLP_PORT change the ports.
+#
+# On Linux, each user of the machine gets to the addresses of the containers. The stores behind Grafana answer
+# only who has the certificate that is made at the first start, beside the password, and is good for 10 years.
 #
 # Needs Docker with Compose, 2.3 GB of memory at most, and about 2 GB of disk for the images. What it keeps
 # has limits: 30 days or METRICS_DISK (2GB) of metrics, 7 days of logs and 3 of traces.
@@ -16,16 +19,39 @@ kit=framework/observability
 [ -f "$kit/compose.yaml" ] || { echo "run this from the root of the repository" >&2; exit 2; }
 compose=(docker compose --project-directory "$kit" -f "$kit/compose.yaml")
 
+# One for the collector, the stores and Grafana. The key of its authority is not kept, so there is no second one.
+make_certificate() {
+  local new
+  new=$(mktemp -d)
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 3650 -subj "/CN=ironwire-observability" \
+    -addext "keyUsage=critical,keyCertSign" -keyout "$new/authority" -out "$new/ca" 2> /dev/null
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 3650 -subj "/CN=ironwire-observability-part" \
+    -CA "$new/ca" -CAkey "$new/authority" -addext "basicConstraints=critical,CA:false" \
+    -addext "subjectAltName=DNS:prometheus,DNS:tempo,DNS:loki" -addext "extendedKeyUsage=serverAuth,clientAuth" \
+    -keyout "$new/key" -out "$new/certificate" 2> /dev/null
+  rm "$new/authority"
+  for file in ca certificate key; do
+    install -m 444 "$new/$file" "$kit/.secrets/$file"
+  done
+  rm -r "$new"
+}
+
 case ${1:-} in
   start)
+    # Others on this machine cannot get into the directory. The containers get only the files, as users that
+    # are nobody here, so the files themselves can be read.
+    mkdir -p "$kit/.secrets"
+    chmod 700 "$kit/.secrets"
     if [ ! -s "$kit/.secrets/password" ]; then
-      # Others on this machine cannot get into the directory. Grafana gets only the file, as a user that is
-      # nobody here, so the file itself can be read.
-      mkdir -p "$kit/.secrets"
-      chmod 700 "$kit/.secrets"
       openssl rand -hex 16 | tr -d '\n' > "$kit/.secrets/password"
       chmod 444 "$kit/.secrets/password"
     fi
+    if ! openssl x509 -checkend 2592000 -noout -in "$kit/.secrets/certificate" > /dev/null 2>&1; then
+      make_certificate
+    fi
+    # So that Compose begins those anew that have another one.
+    CERTIFICATE=$(sha256sum < "$kit/.secrets/certificate" | head -c 16)
+    export CERTIFICATE
     # What is mounted has to be readable for them too, whatever the umask was.
     chmod -R a+rX "$kit"/{*.yaml,grafana}
     "${compose[@]}" up --detach --quiet-pull
@@ -46,7 +72,7 @@ case ${1:-} in
     ;;
   remove)
     # Compose wants the file, also to delete.
-    mkdir -p "$kit/.secrets" && touch "$kit/.secrets/password" 2> /dev/null || true
+    mkdir -p "$kit/.secrets" && (cd "$kit/.secrets" && touch password ca certificate key) 2> /dev/null || true
     "${compose[@]}" down --volumes
     rm -rf "$kit/.secrets"
     ;;

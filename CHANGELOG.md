@@ -20,7 +20,8 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 - `ironwire-telemetry`: metrics of connections, SQL and its pool, calls, events, jobs, caches, the process and Tokio; statements
   as spans, without their values; the log over OTLP with `OTEL_LOGS_EXPORTER=otlp`; and a warning if memory, tasks,
   files, connections or a queue keeps growing. `watch` adds something of the application.
-- `scripts/observability.sh start`: Grafana with dashboards and alerts for all that, on one machine.
+- `scripts/observability.sh start`: Grafana with dashboards and alerts for all that, on one machine. Its stores
+  answer only who has the certificate that the first start makes.
 - `ironwire-heap`: which function holds the memory of a program, at `/heap` of `ironwire-manage`.
 - `ironwire-cache`: `named`, the name of a cache in the metrics.
 - `ironwire-limits`: so many requests for each address, user or key, counted by one instance or by all in Redis.

@@ -165,7 +165,7 @@ impl<S: Sync, T: DeserializeOwned> FromRequest<S> for Query<T> {
 
 async fn whole_body(request: &mut Request) -> Result<Bytes, AppError> {
     let limit = request.extensions().get().map_or(usize::MAX, |it: &Context| it.config().max_body);
-    std::mem::take(request.body_mut()).collect(limit).await.map_err(|error| match error {
+    request.body_mut().take().collect(limit).await.map_err(|error| match error {
         CollectError::TooLarge => AppError::new(StatusCode::PAYLOAD_TOO_LARGE),
         CollectError::Failed(cause) => AppError::bad_request("The body cannot be read.").with_cause(cause),
     })
@@ -349,7 +349,7 @@ impl<S: Sync> FromRequest<S> for Request {
     const TAKES_BODY: bool = true;
 
     async fn from_request(request: &mut Request, _: &S) -> Result<Self, Infallible> {
-        Ok(std::mem::replace(request, Request::new(Body::default())))
+        Ok(std::mem::replace(request, Request::new(Body::taken())))
     }
 }
 

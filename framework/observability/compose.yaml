@@ -3,6 +3,9 @@
 #
 # Only this machine reaches it: 127.0.0.1:3000 is Grafana, and 127.0.0.1:4318 where applications send to.
 # An application in a container joins the network `ironwire-observability`, and sends to http://collector:4318.
+#
+# On Linux, whoever is on the machine gets to the address of each container. So the stores talk only to who
+# has the certificate that scripts/observability.sh makes: the collector and Grafana.
 
 name: ironwire-observability
 
@@ -13,6 +16,8 @@ x-every: &every
   read_only: true
   # The log of each, or it could fill the disk.
   logging: { driver: json-file, options: { max-size: 5m, max-file: "2" } }
+  secrets: [ca, certificate, key]
+  labels: { certificate: "${CERTIFICATE:-}" }
 
 services:
   collector:
@@ -36,7 +41,8 @@ services:
       - --storage.tsdb.retention.time=30d
       - --storage.tsdb.retention.size=${METRICS_DISK:-2GB}
       - --web.enable-otlp-receiver
-    volumes: ["./prometheus.yaml:/etc/prometheus/prometheus.yaml:ro", "./alerts.yaml:/etc/prometheus/alerts.yaml:ro", "metrics:/prometheus"]
+      - --web.config.file=/etc/prometheus/web.yaml
+    volumes: ["./prometheus.yaml:/etc/prometheus/prometheus.yaml:ro", "./alerts.yaml:/etc/prometheus/alerts.yaml:ro", "./web.yaml:/etc/prometheus/web.yaml:ro", "metrics:/prometheus"]
     networks: [inside]
     mem_limit: 512m
     cpus: 1
@@ -77,7 +83,7 @@ services:
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/overview.json
       GF_LOG_LEVEL: warn
-    secrets: [grafana_password]
+    secrets: [grafana_password, ca, certificate, key]
     volumes:
       - ./grafana/datasources:/etc/grafana/provisioning/datasources:ro
       - ./grafana/providers:/etc/grafana/provisioning/dashboards:ro
@@ -105,3 +111,7 @@ volumes:
 
 secrets:
   grafana_password: { file: ./.secrets/password }
+  # The same for all of them, as a server and as a client.
+  ca: { file: ./.secrets/ca }
+  certificate: { file: ./.secrets/certificate }
+  key: { file: ./.secrets/key }

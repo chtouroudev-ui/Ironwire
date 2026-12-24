@@ -1,6 +1,6 @@
 //! Functions that answer requests.
 
-use crate::{FromRequest, IntoResponse, Request, Response};
+use crate::{Body, FromRequest, IntoResponse, Request, Response};
 use std::marker::PhantomData;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -53,6 +53,10 @@ macro_rules! handler {
                         Ok(it) => it,
                         Err(rejection) => return rejection.into_response(),
                     };
+                    // An argument of an application can take it without a word.
+                    if $argument::TAKES_BODY && request.body().full().is_some_and(|it| it.is_empty()) {
+                        *request.body_mut() = Body::taken();
+                    }
                 )*
                 self($($argument),*).await.into_response()
             }

@@ -3,14 +3,22 @@ datasources:
   - name: Metrics
     uid: metrics
     type: prometheus
-    url: http://prometheus:9090
+    url: https://prometheus:9090
     isDefault: true
-    jsonData: { timeInterval: 60s }
+    jsonData: { timeInterval: 60s, tlsAuth: true, tlsAuthWithCACert: true, serverName: prometheus }
+    secureJsonData: &certificate
+      tlsCACert: $__file{/run/secrets/ca}
+      tlsClientCert: $__file{/run/secrets/certificate}
+      tlsClientKey: $__file{/run/secrets/key}
   - name: Traces
     uid: traces
     type: tempo
-    url: http://tempo:3200
+    url: https://tempo:3200
+    secureJsonData: *certificate
     jsonData:
+      tlsAuth: true
+      tlsAuthWithCACert: true
+      serverName: tempo
       # From a trace to what was logged in it.
       tracesToLogsV2:
         datasourceUid: logs
@@ -21,8 +29,12 @@ datasources:
   - name: Logs
     uid: logs
     type: loki
-    url: http://loki:3100
+    url: https://loki:3100
+    secureJsonData: *certificate
     jsonData:
+      tlsAuth: true
+      tlsAuthWithCACert: true
+      serverName: loki
       # And from a line of the log to its trace.
       derivedFields:
         - { name: trace, matcherType: label, matcherRegex: trace_id, url: "$${__value.raw}", datasourceUid: traces, urlDisplayLabel: "See the trace" }

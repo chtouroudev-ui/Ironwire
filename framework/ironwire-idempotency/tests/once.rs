@@ -1,22 +1,30 @@
 //! Requests that come twice, at once, changed, and while the process is killed, on a real PostgreSQL.
 
+use bytes::Buf;
 use ironwire_data::sea_orm::ConnectionTrait;
 use ironwire_data::sea_orm_migration::prelude::*;
 use ironwire_data::testing::TestDatabase;
 use ironwire_data::{DataConfig, DataError, Database, sqlx};
 use ironwire_idempotency::{Idempotency, IdempotencyTable, Once, Turn};
 use ironwire_security::testing::TestIssuer;
-use ironwire_web::measure;
 use ironwire_test::{TestClient, TestResponse};
 use ironwire_web::{
-    App, AppError, Bytes, Config, FromRef, HeaderMap, Response, Router, Server, State, StatusCode, post,
+    App, AppError, Bytes, Config, FromRef, FromRequest, HeaderMap, Request, Response, Router, Server, State, StatusCode,
+    TlsConfig, Version, measure, post,
 };
+use std::io::Read;
+use std::marker::PhantomData;
+use std::net::SocketAddr;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio_rustls::TlsConnector;
+use tokio_rustls::rustls::crypto::aws_lc_rs;
+use tokio_rustls::rustls::pki_types::ServerName;
+use tokio_rustls::rustls::{ClientConfig, RootCertStore};
 
 struct Payments;
 
@@ -159,13 +167,152 @@ async fn what_is_refused() {
     assert_eq!(nobody.status(), 401);
     assert_eq!((count(&db, "payments").await, count(&db, "idempotency").await), (0, 0));
 
-    // After the argument that has read the body, it could not compare it.
-    async fn wrong(_: Bytes, _: Once) {}
-    let router = Router::new().route("/", post(wrong)).with_state(named(&db));
-    let request = TestClient::new(router);
-    let answer = request.post("/").header("X-Client", "ada").header("Idempotency-Key", "a").body("10").send().await;
-    assert_eq!(answer.status(), 500);
     test.remove().await;
+}
+
+/// Takes the body in a way of its own.
+struct Mine;
+
+impl<S: Sync> FromRequest<S> for Mine {
+    type Rejection = AppError;
+
+    const TAKES_BODY: bool = true;
+
+    async fn from_request(request: &mut Request, _: &S) -> Result<Mine, AppError> {
+        std::mem::take(request.body_mut());
+        Ok(Mine)
+    }
+}
+
+/// Takes the body by means of `T`, and does not say so.
+struct Silent<T>(PhantomData<T>);
+
+impl<S: Sync, T: FromRequest<S>> FromRequest<S> for Silent<T> {
+    type Rejection = T::Rejection;
+
+    async fn from_request(request: &mut Request, state: &S) -> Result<Silent<T>, T::Rejection> {
+        T::from_request(request, state).await.map(|_| Silent(PhantomData))
+    }
+}
+
+/// `Once` after the argument that takes the body could not compare it, and before it, it does. For each
+/// version of HTTP, with bodies whose length nobody says before.
+#[tokio::test]
+#[ignore = "needs PostgreSQL"]
+async fn the_body_belongs_to_it() {
+    let (test, db) = database().await;
+    let router = Router::new()
+        .route("/payments", post(pay))
+        .route("/bytes", post(async |_: Bytes, _: Once| "taken"))
+        .route("/text", post(async |_: Result<String, AppError>, _: Once| "taken"))
+        .route("/request", post(async |_: Request, _: Once| "taken"))
+        .route("/mine", post(async |_: Mine, _: Once| "taken"))
+        .route("/silent", post(async |_: Silent<Bytes>, _: Once| "taken"))
+        .route("/silent-request", post(async |_: Silent<Request>, _: Once| "taken"))
+        .route("/twice", post(async |_: Once, _: Once, body: Bytes| body));
+    let router = router.with_state(Pay { idempotency: named(&db), begun: Arc::default() });
+    let server = Secure::start(router).await;
+    for version in [Version::HTTP_11, Version::HTTP_2, Version::HTTP_3] {
+        let key = format!("{version:?}");
+        for path in ["/bytes", "/text", "/request", "/mine", "/silent", "/silent-request"] {
+            assert_eq!(server.post(version, path, &key, "10").await.0, 500, "{version:?} {path}");
+        }
+        assert_eq!(server.post(version, "/twice", &key, "10").await, (200, "10".into()), "{version:?}");
+        let first = server.post(version, "/payments", &key, "10").await;
+        assert_eq!(first.0, 201, "{version:?}");
+        assert_eq!(server.post(version, "/payments", &key, "10").await, first, "{version:?}");
+        assert_eq!(server.post(version, "/payments", &key, "11").await.0, 422, "{version:?}");
+    }
+    assert_eq!(count(&db, "payments").await, 3);
+    server.task.abort();
+    test.remove().await;
+}
+
+/// A server with a certificate, which has all versions of HTTP.
+struct Secure {
+    address: SocketAddr,
+    roots: RootCertStore,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Secure {
+    async fn start(app: App) -> Secure {
+        let folder = std::env::temp_dir().join(format!("ironwire-once-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let own = rcgen::generate_simple_self_signed(["localhost".to_string()]).unwrap();
+        std::fs::write(folder.join("cert"), own.cert.pem()).unwrap();
+        std::fs::write(folder.join("key"), own.signing_key.serialize_pem()).unwrap();
+        let mut tls = TlsConfig::new(folder.join("cert"), folder.join("key"));
+        tls.http3 = true;
+        let server = Server::with_tls(app, Config { access_log: false, ..Config::default() }, &tls).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        let listener = TcpListener::bind("127.0.0.4:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let mut roots = RootCertStore::empty();
+        roots.add(own.cert.der().clone()).unwrap();
+        Secure { address, roots, task: tokio::spawn(server.serve(listener, std::future::pending())) }
+    }
+
+    /// Without `Content-Length`.
+    async fn post(&self, version: Version, path: &str, key: &str, body: &'static str) -> (u16, String) {
+        let ask = async {
+            let config = ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()));
+            let config = config.with_safe_default_protocol_versions().unwrap();
+            let mut config = config.with_root_certificates(self.roots.clone()).with_no_client_auth();
+            let name = match version {
+                Version::HTTP_3 => "h3",
+                Version::HTTP_2 => "h2",
+                _ => "http/1.1",
+            };
+            config.alpn_protocols = vec![name.into()];
+            let request = http::Request::post(format!("https://localhost{path}"));
+            let request = request.header("x-client", "ada").header("idempotency-key", key).body(()).unwrap();
+            let mut all = Vec::new();
+            if version == Version::HTTP_3 {
+                let config = quinn::crypto::rustls::QuicClientConfig::try_from(config).unwrap();
+                let endpoint = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
+                let config = quinn::ClientConfig::new(Arc::new(config));
+                let conn = endpoint.connect_with(config, self.address, "localhost").unwrap().await.unwrap();
+                let (mut driver, mut client) = h3::client::new(h3_quinn::Connection::new(conn)).await.unwrap();
+                tokio::spawn(async move { drop(driver.wait_idle().await) });
+                let mut stream = client.send_request(request).await.unwrap();
+                stream.send_data(Bytes::from_static(body.as_bytes())).await.unwrap();
+                stream.finish().await.unwrap();
+                let status = stream.recv_response().await.unwrap().status().as_u16();
+                while let Some(data) = stream.recv_data().await.unwrap() {
+                    data.reader().read_to_end(&mut all).unwrap();
+                }
+                return (status, String::from_utf8(all).unwrap());
+            }
+            let stream = TcpStream::connect(self.address).await.unwrap();
+            let name = ServerName::try_from("localhost").unwrap();
+            let mut stream = TlsConnector::from(Arc::new(config)).connect(name, stream).await.unwrap();
+            if version == Version::HTTP_2 {
+                let (client, connection) = h2::client::handshake(stream).await.unwrap();
+                tokio::spawn(connection);
+                let (response, mut sending) = client.ready().await.unwrap().send_request(request, false).unwrap();
+                sending.send_data(Bytes::from_static(body.as_bytes()), true).unwrap();
+                let response = response.await.unwrap();
+                let status = response.status().as_u16();
+                let mut body = response.into_body();
+                while let Some(data) = body.data().await {
+                    all.extend_from_slice(&data.unwrap());
+                }
+                return (status, String::from_utf8(all).unwrap());
+            }
+            let request = format!(
+                "POST {path} HTTP/1.1\r\nHost: localhost\r\nX-Client: ada\r\nIdempotency-Key: {key}\r\n\
+                 Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n",
+                body.len()
+            );
+            stream.write_all(request.as_bytes()).await.unwrap();
+            stream.read_to_end(&mut all).await.unwrap();
+            let all = String::from_utf8(all).unwrap();
+            let (head, body) = all.split_once("\r\n\r\n").unwrap();
+            (head[9..12].parse().unwrap(), body.to_string())
+        };
+        tokio::time::timeout(Duration::from_secs(20), ask).await.unwrap()
+    }
 }
 
 #[tokio::test]
@@ -317,8 +464,11 @@ impl Between {
                     tokio::spawn(async move {
                         let mut buffer = vec![0; 64 << 10];
                         while let Ok(length @ 1..) = from.read(&mut buffer).await {
-                            let (moment, arrives) = *at.lock().unwrap();
-                            let is_now = is_counting.load(Ordering::SeqCst) && seen.fetch_add(1, Ordering::SeqCst) == moment;
+                            let (is_now, arrives) = {
+                                let at = at.lock().unwrap();
+                                let counts = is_counting.load(Ordering::SeqCst);
+                                (counts && seen.fetch_add(1, Ordering::SeqCst) == at.0, at.1)
+                            };
                             if is_now && !arrives {
                                 kill(&server);
                                 break;
@@ -409,8 +559,15 @@ async fn killed_at_every_moment() {
             between.seen.store(0, Ordering::SeqCst);
             between.is_counting.store(true, Ordering::SeqCst);
             let first = over_the_wire(&address, &key).await;
-            between.is_counting.store(false, Ordering::SeqCst);
-            let was_killed = between.server.lock().unwrap().is_none();
+            let was_killed = {
+                let _none_now = between.at.lock().unwrap();
+                between.is_counting.store(false, Ordering::SeqCst);
+                between.seen.load(Ordering::SeqCst) > moment
+            };
+            // The answer can be there before the kill, which comes for sure.
+            while was_killed && between.server.lock().unwrap().is_some() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
             kills += usize::from(was_killed);
 
             // PostgreSQL ends the work of a client that is gone, but not in the same moment.
