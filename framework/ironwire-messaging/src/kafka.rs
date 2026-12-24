@@ -647,6 +647,26 @@ impl Line {
         Ok(())
     }
 
+    /// How far its partitions are ahead of what the group has told Kafka, of any subject.
+    async fn lag(self: &Arc<Self>) -> Result<u64, BoxError> {
+        let mut places = TopicPartitionList::new();
+        for (topic, partition) in lock(&self.context.0).owned.keys() {
+            places.add_partition(topic, *partition);
+        }
+        let line = self.clone();
+        let work = move || {
+            let mut lag = 0;
+            for it in line.stream().committed_offsets(places, SIGN)?.elements() {
+                let (first, next) = line.stream().fetch_watermarks(it.topic(), it.partition(), SIGN)?;
+                // One that the group has never told begins with the first.
+                let place = if let Offset::Offset(place) = it.offset() { place.max(first) } else { first };
+                lag += u64::try_from(next - place).unwrap_or(0);
+            }
+            Ok::<_, BoxError>(lag)
+        };
+        spawn_blocking(work).await?
+    }
+
     /// An error if the topic is gone, of which Kafka says nothing. Then all begins again.
     async fn look(self: &Arc<Self>) -> Result<(), BoxError> {
         let line = self.clone();
@@ -776,6 +796,10 @@ impl Subscription for Partitions {
     fn memory(&self) -> Option<Duration> {
         // `clean` doubles it: an event that waits for its next try begins a new life.
         Some(self.max_age)
+    }
+
+    async fn lag(&mut self) -> Result<u64, BoxError> {
+        self.line.lag().await
     }
 
     async fn next(&mut self) -> Result<Option<Box<dyn Delivery>>, BoxError> {

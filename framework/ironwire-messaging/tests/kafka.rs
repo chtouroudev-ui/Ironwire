@@ -7,6 +7,7 @@ use ironwire_data::testing::TestDatabase;
 use ironwire_data::{Database, sqlx};
 use ironwire_messaging::{Event, EventTables, Handler, KafkaConfig, Messaging, publish};
 use ironwire_web::AppError;
+use ironwire_web::measure::{self, Metric};
 use rdkafka::admin::{AdminClient, AdminOptions, NewTopic, TopicReplication};
 use rdkafka::client::DefaultClientContext;
 use rdkafka::config::ClientConfig;
@@ -675,5 +676,44 @@ async fn encrypted() {
     world.send(&messaging).await;
     world.expect(&["x"]).await;
     consumer.stop().await;
+    world.end().await;
+}
+
+/// The numbers of this process with a label, of all tests in it.
+fn measured(metric: &Metric, label: &str) -> f64 {
+    let readings = measure::read();
+    let of = readings.iter().filter(|it| it.metric == metric && it.labels.iter().all(|it| it.1 == label));
+    of.map(|it| it.value).sum()
+}
+
+/// Takes a second for each.
+struct Slow;
+
+impl Handler for Slow {
+    async fn handle(&self, _: &Event, _: &DatabaseTransaction) -> Result<(), AppError> {
+        tokio::time::sleep(milliseconds(1000)).await;
+        Ok(())
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL and Kafka"]
+async fn how_many_wait_is_measured() {
+    let world = World::new().await;
+    let messaging = world.messaging();
+    let consumer = messaging.start_consumer("lagging", "lag.>", world.db.clone(), Slow);
+    // It has to be there before the events are.
+    tokio::time::sleep(milliseconds(3000)).await;
+    for number in 0..40 {
+        world.publish("lag.behind", &number.to_string()).await;
+    }
+    world.send(&messaging).await;
+    until("somebody counts", async || measured(&measure::EVENTS_LAG, "lagging") > 0.0).await;
+    let waiting = measured(&measure::EVENTS_LAG, "lagging");
+    assert!((1.0..=40.0).contains(&waiting), "{waiting}");
+    consumer.stop().await;
+    // It is not known any more.
+    assert_eq!(measured(&measure::EVENTS_LAG, "lagging"), 0.0);
+    assert!(measured(&measure::EVENTS_SENT, "kafka") >= 40.0);
     world.end().await;
 }

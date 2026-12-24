@@ -31,6 +31,7 @@ fi
 cd framework
 cargo test --locked -p ironwire-security --features postgres --test postgres -- --include-ignored
 cargo test --locked -p ironwire-data -p ironwire-messaging -p crud -p shop -p bench-crud -- --include-ignored
+cargo test --locked -p ironwire-telemetry --all-features -- --include-ignored
 cargo build --release --locked -p crud --bins --examples
 cd ..
 export LD_LIBRARY_PATH=framework/core-lib

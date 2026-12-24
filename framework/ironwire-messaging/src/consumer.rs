@@ -7,6 +7,7 @@ use crate::{Messaging, PAUSE};
 use futures_util::FutureExt;
 use ironwire_data::sea_orm::{ConnectionTrait, DatabaseTransaction, DbBackend, Statement};
 use ironwire_data::{DataError, Database, sqlx};
+use ironwire_web::measure::{self, Level};
 use ironwire_web::trace::adopt;
 use ironwire_web::{AppError, BoxError};
 use std::panic::AssertUnwindSafe;
@@ -15,6 +16,9 @@ use tracing::Instrument;
 
 /// How often to delete what is old from the inbox.
 const CLEANING: Duration = Duration::from_secs(3600);
+
+/// How often to ask the broker how many events wait.
+const COUNTING: Duration = Duration::from_secs(15);
 
 /// What to do about an event.
 pub trait Handler: Send + Sync + 'static {
@@ -58,11 +62,23 @@ impl<H: Handler> Consumer<H> {
     async fn session(&self, stop: &mut Stop) -> Result<(), BoxError> {
         let mut events = self.messaging.broker.subscribe(&self.name, &self.subject).await?;
         let mut cleaned: Option<Instant> = None;
+        let lag = Level::new(&measure::EVENTS_LAG, vec![("messaging.consumer.group.name", self.name.clone().into())]);
+        let mut counted: Option<Instant> = None;
         loop {
             if cleaned.is_none_or(|it| it.elapsed() > CLEANING) {
                 cleaned = Some(Instant::now());
                 if let Some(memory) = events.memory() {
                     self.clean(memory).await;
+                }
+            }
+            if counted.is_none_or(|it| it.elapsed() > COUNTING) {
+                counted = Some(Instant::now());
+                match events.lag().await {
+                    Ok(count) => lag.set(count as f64),
+                    Err(error) => {
+                        lag.set(None);
+                        tracing::debug!(consumer = self.name, %error, "cannot ask how many events wait");
+                    }
                 }
             }
             let next = tokio::select! {
@@ -108,7 +124,19 @@ impl<H: Handler> Consumer<H> {
             tries,
         );
         adopt(&span, &event.trace);
-        match self.apply(delivery, &event, stop).instrument(span.clone()).await {
+        let begin = Instant::now();
+        let outcome = self.apply(delivery, &event, stop).instrument(span.clone()).await;
+        measure::worked();
+        let result = match &outcome {
+            Outcome::Done | Outcome::Known => None,
+            Outcome::Failed(_) => Some("failed"),
+            Outcome::Stopped => Some("stopped"),
+        };
+        let mut labels =
+            vec![("messaging.system", self.messaging.broker.name()), ("messaging.consumer.group.name", &*self.name)];
+        labels.extend(result.map(|it| ("error.type", it)));
+        measure::time(&measure::EVENTS_TIME, &labels, begin.elapsed());
+        match outcome {
             Outcome::Done => delivery.done().await,
             Outcome::Known => {
                 tracing::debug!(parent: &span, "an event came again");
@@ -167,6 +195,8 @@ impl<H: Handler> Consumer<H> {
 
     async fn give_up(&self, delivery: &dyn Delivery, event: Option<&Event>, reason: &str) -> Result<(), BoxError> {
         let id = event.map_or("none", |it| it.id.as_str());
+        let consumer = ("messaging.consumer.group.name", self.name.clone().into());
+        measure::count(&measure::EVENTS_GIVEN_UP, &[consumer]);
         if delivery.give_up(&self.name, event).await? {
             tracing::error!(consumer = self.name, id, reason, "an event was given up");
         } else {

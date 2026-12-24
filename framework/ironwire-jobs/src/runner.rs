@@ -3,6 +3,7 @@
 use crate::background::Stop;
 use crate::job::{Job, Missed, Run};
 use ironwire_data::{Database, sqlx};
+use ironwire_web::measure;
 use jiff::Timestamp;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -184,6 +185,9 @@ impl Runner {
                 "too long"
             }
         };
+        measure::worked();
+        let labels = [("job.name", &*self.job.name), ("result", result)];
+        measure::time(&measure::JOB_TIME, &labels, begin.elapsed());
         // Until the right has run out. Then somebody else does it again.
         let last = begin + self.job.limit + MARGIN;
         while let Err(error) = run.finish(&self.db, result).await {

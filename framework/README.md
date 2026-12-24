@@ -33,7 +33,8 @@ short, from the repository root, once the core is built (`scripts/build-core.sh`
 | `ironwire-messaging` | events between services with NATS JetStream, RabbitMQ or Kafka: none lost, none applied twice, and one that is too long does not hold up the others |
 | `ironwire-mail` | e-mail over SMTP, encrypted; text of a client makes no other header or recipient |
 | `ironwire-websocket` | WebSocket, with limits of size and time; pages of other sites are refused |
-| `ironwire-telemetry` | traces across services and metrics, with OpenTelemetry |
+| `ironwire-telemetry` | traces, metrics and logs with OpenTelemetry, and a warning if something may leak |
+| `ironwire-heap` | which function holds the memory of a program, with jemalloc |
 | `ironwire-openapi` | an OpenAPI document and a page to read it, made from the routes and types |
 | `ironwire-html` | pages from templates that are checked when they are compiled, where text of a client stays text; forms |
 | `ironwire-graphql` | GraphQL, with limits on what a query can cost |
@@ -1383,18 +1384,79 @@ telemetry.stop().await;
 - Each request, each try of a call with `ironwire-client`, and each event
   published or handled is a span, in one trace across all services (W3C Trace
   Context). What a handler logs has the `trace_id` with it.
-- `http.server.request.duration` is a histogram by method, route and status.
+- A statement of SQL in a trace is a span, with the statement and a `?` for each value that is written in it. Values that
+  are bound were never there. In SQLite, a text in `"double quotes"` looks like a name, and stays. The log is another matter:
+  SQLx writes a statement there as it is if it takes longer than a second, or all with `RUST_LOG=debug`. Those lines stay on the
+  standard error and do not go to the collector.
 - They go to a collector over OTLP (protobuf on HTTP) if
   `OTEL_EXPORTER_OTLP_ENDPOINT` is set, such as `http://collector:4318`. The other
   variables of OpenTelemetry work too: `OTEL_SERVICE_NAME`,
   `OTEL_TRACES_SAMPLER`, `OTEL_EXPORTER_OTLP_HEADERS`.
 - A span has the path of a request, and neither its query, a header nor a body.
 
+- With `OTEL_LOGS_EXPORTER=otlp` the log goes there too, each line with its trace. It stays on the standard error.
 - With the feature `prometheus`, `telemetry.prometheus()` gives the metrics as text to a
   Prometheus that asks for them: see the next section.
 
-There are no metrics yet of the pool of connections, of calls or of events. An
-application can add its own with `opentelemetry::global::meter`.
+What is measured, without a line of code for it. The names are those of OpenTelemetry where it has one:
+
+| Of | Metrics |
+|---|---|
+| requests | `http.server.request.duration` by method, route and status; `http.server.active_requests` |
+| connections | `ironwire.http.connections` by version of HTTP, and `.limit`; `ironwire.http.upgraded` (WebSocket) |
+| memory of requests | `ironwire.http.bodies`, `ironwire.http.unsent` |
+| what the server refused | `ironwire.http.refused` by reason |
+| SQL | `db.client.operation.duration` by operation; `ironwire.db.errors` by kind |
+| the pool | `db.client.connection.count` by state, `.max`, `.pending_requests`, `.wait_time`, `.timeouts` |
+| calls | `http.client.request.duration` by method, service and status; `ironwire.client.circuits.open`; `ironwire.client.refused` |
+| events | `messaging.client.sent.messages`, `messaging.process.duration`, `ironwire.events.given_up`, `ironwire.events.lag` |
+| the outbox | `ironwire.outbox.events`, `.age`, `.aside` |
+| jobs | `ironwire.job.duration` by job and result |
+| caches | `ironwire.cache.asked`, `.loaded`, `.size`, `.limit` by the name from `named` |
+| the process | `process.memory.usage`, `process.cpu.time`, `process.thread.count`, `process.unix.file_descriptor.count`, `process.uptime` |
+| Tokio | `ironwire.tokio.tasks`, `.workers`, `.busy`, `.queue` |
+| the allocator | `ironwire.allocator.allocated`, `.active`, `.retained`, with `ironwire-heap` |
+| growth | `ironwire.growing`, `ironwire.growth.per_hour`, `ironwire.watched` |
+
+No label is a path, an ID or an address of a client, so their number has an end: a client names the first 20 services that it
+calls, and calls the others `_OTHER`. An application can add its own metrics with `opentelemetry::global::meter`.
+
+What they do not say: SQLx says when a statement ends and not whether it failed, so its time has no error with it, and
+`ironwire.db.errors` counts those that became a `DataError`. How many events wait is asked every 15 seconds, between two
+events: while a handler hangs, the number stays. The outbox does not say when an event came, so its age begins when the relay sees it.
+
+What it costs: about 1% of the requests per second of a handler that only says "hello", with and without `HttpLayer`, against
+the version before it measured all this (two threads, 32 connections, three runs of each, which differ by up to 2%). `HttpLayer`
+itself, which makes a span of each request, takes more than a third of what so small a handler can do, as before. No trace was
+sent, and the log had only errors.
+
+### What keeps growing
+
+It also looks for leaks. It keeps the numbers of the last three days in little room, and writes one warning if memory, tasks,
+threads, open files, connections or a queue keeps growing at the same load, with how much and the likely owner:
+[My application uses more and more memory](../docs/memory.md). `watch("mails to send", || ...)` adds what only the application
+knows. `GROWTH_WATCH=false` turns it off; `GROWTH_MEMORY_MB`, `GROWTH_COUNT`, `GROWTH_WARM_UP_MINUTES`, `GROWTH_WINDOW_HOURS` and
+`GROWTH_REPEAT_HOURS` change it. It says "may": something that warms up for a day looks like a leak, and is taken back later.
+
+### Which function holds the memory
+
+`ironwire-heap` takes jemalloc as the allocator of the program, which keeps a sample of who asked for memory:
+
+```rust
+ironwire_heap::use_it!();                       // in main.rs
+
+ironwire_heap::measure()?;                      // the numbers of the allocator, in the metrics
+let manage = Manage::new("shop", "1").heap(ironwire_heap::profile);
+```
+
+`GET /heap` of `ironwire-manage` then says which calls hold the most, and what has grown since the last time.
+
+- It is there only with a `MANAGEMENT_TOKEN`, also on 127.0.0.1: it names the functions of the program. No values.
+- One at a time, at most 5 seconds and 64 MiB, or it is an error. Nothing is written to a disk. The first one reads the names of
+  the functions, which takes memory of its own, and keeps it: about as much as the program has debug information.
+- It sees what Rust code asks for, and not the proven core or C libraries.
+- It costs about 2 ns for each piece of memory asked for and given back, 12.4 instead of 10.2 (`cargo run --release -p ironwire-heap
+  --example cost`, on 4 threads). A profile takes a moment in which the threads wait when they ask for memory.
 
 ## For those who run it
 
@@ -1422,8 +1484,8 @@ manage.stop().await;
 - `/health` says how each check went; 503 if one that is needed fails. Each has 2
   seconds, and they are asked once a second at most, however many ask.
 - `/info` has the name, the version, the uptime, and what `info` adds.
-- `/settings` has what `setting` was told, and `/metrics` the metrics for Prometheus.
-  Neither is there unless the application asks for it.
+- `/settings` has what `setting` was told, `/metrics` the metrics for Prometheus, and `/heap` a profile of the
+  memory (`ironwire-heap`). None is there unless the application asks for it.
 
 Who may see it:
 
@@ -1442,7 +1504,8 @@ Who may see it:
   somebody who opens 100 more in the moment between the connection of a probe and its request.
   Let only those reach the address who need it.
 
-It cannot change anything: no log level, no shutdown, no dump of memory. Kubernetes and
+It cannot change anything: no log level, no shutdown, and a profile of the memory only if
+`heap` was called. Kubernetes and
 load balancers ask the application itself, at `/health` and `/ready`. An application
 without this crate compiles none of it. `examples/crud` uses it.
 

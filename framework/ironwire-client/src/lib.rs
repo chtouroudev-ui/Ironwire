@@ -35,6 +35,7 @@ mod call;
 mod caller;
 mod config;
 mod error;
+mod names;
 
 #[cfg(feature = "blocking")]
 pub use blocking::BlockingClient;
@@ -46,8 +47,10 @@ pub use error::{ClientError, Failure};
 use breaker::Breakers;
 use config::{check_target, check_url};
 use http::Method;
+use ironwire_web::measure::{self, Source};
 use ironwire_web::settings::invalid;
 use reqwest::{Url, redirect};
+use names::Names;
 use std::fmt;
 use std::io;
 use std::sync::Arc;
@@ -63,6 +66,7 @@ struct Inner {
     /// The base URL, without a `/` at its end.
     base: Option<String>,
     breakers: Breakers,
+    names: Names,
 }
 
 impl fmt::Debug for Client {
@@ -99,7 +103,10 @@ impl Client {
             .build()
             .map_err(io::Error::other)?;
         let breakers = Breakers::new(config.max_failures, config.left_alone);
-        Ok(Client(Arc::new(Inner { http, base: base.transpose()?, breakers, config })))
+        let inner = Arc::new(Inner { http, base: base.transpose()?, breakers, config, names: Names::default() });
+        let source: Arc<dyn Source> = inner.clone();
+        measure::add_source(Arc::downgrade(&source));
+        Ok(Client(inner))
     }
 
     /// A request to a path that starts with `/`, below the base URL, or to a

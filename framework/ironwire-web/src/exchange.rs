@@ -227,6 +227,12 @@ impl Unsent {
         if bytes < self.bytes {
             self.load.room.notify_waiters();
         }
+        let all = &self.load.shared.unsent;
+        if bytes < self.bytes {
+            all.fetch_sub(self.bytes - bytes, Ordering::Relaxed);
+        } else {
+            all.fetch_add(bytes - self.bytes, Ordering::Relaxed);
+        }
         self.bytes = bytes;
         true
     }

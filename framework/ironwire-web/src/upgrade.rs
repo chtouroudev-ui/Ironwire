@@ -1,6 +1,6 @@
 //! Leaves HTTP on a connection, for another protocol such as WebSocket.
 
-use crate::server::{Shared, Stage};
+use crate::server::{Counted, Shared, Stage};
 use crate::{Body, Response};
 use bytes::{Buf, Bytes};
 use http::{HeaderValue, StatusCode, header};
@@ -114,6 +114,7 @@ pub(crate) async fn leave<I>(io: I, early: Bytes, shared: Arc<Shared>, work: Wor
 where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    let _open = Counted::new(&shared, |it| &it.upgraded);
     let early = if early.is_empty() { Bytes::new() } else { early };
     let upgraded = Upgraded { io: Box::new(io), early, shared };
     work(upgraded).await;

@@ -66,6 +66,7 @@ ironwire/
 │   ├── ironwire-core/       # the safe wrapper, its tests and load test
 │   ├── ironwire-data/       # PostgreSQL and SQLite: pool, repositories, transactions, migrations
 │   ├── ironwire-graphql/    # GraphQL, with limits on what a query can cost
+│   ├── ironwire-heap/       # which function holds the memory, with jemalloc
 │   ├── ironwire-html/       # pages from templates
 │   ├── ironwire-jobs/       # work at certain times, on one instance at a time
 │   ├── ironwire-ldap/       # sign-in with the users of an LDAP directory
@@ -78,7 +79,7 @@ ironwire/
 │   ├── ironwire-redis/      # Redis, and a cache that all instances share
 │   ├── ironwire-search/     # full text search, with OpenSearch or Elasticsearch
 │   ├── ironwire-security/   # sign-in: access tokens, OpenID Connect, roles, CORS
-│   ├── ironwire-telemetry/  # traces and metrics with OpenTelemetry
+│   ├── ironwire-telemetry/  # traces, metrics and logs with OpenTelemetry, and what may leak
 │   ├── ironwire-web/        # the web framework: server, router, arguments, errors
 │   ├── ironwire-test/       # a client that tests an application without a network
 │   └── starter/             # what scripts/new-app.sh copies for a new application

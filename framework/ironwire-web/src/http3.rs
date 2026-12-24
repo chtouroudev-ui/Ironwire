@@ -544,6 +544,7 @@ pub(crate) async fn run(
     share: Arc<Share>,
     most_streams: usize,
 ) {
+    let _open = shared.enter(3);
     let config = &shared.config;
     let mut stage = shared.stage.subscribe();
     let mut stopping = pin!(async { drop(stage.wait_for(|it| *it == Stage::Closing).await) });

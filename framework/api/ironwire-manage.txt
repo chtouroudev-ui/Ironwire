@@ -17,6 +17,7 @@ pub struct ironwire_manage::Manage
 impl ironwire_manage::Manage
 pub fn ironwire_manage::Manage::app(self, &ironwire_manage::ManageConfig) -> core::io::error::Result<ironwire_web::router::App>
 pub fn ironwire_manage::Manage::health(self, ironwire_manage::Health) -> ironwire_manage::Manage
+pub fn ironwire_manage::Manage::heap(self, impl core::ops::function::Fn(bool) -> core::result::Result<alloc::vec::Vec<u8>, ironwire_web::error::BoxError> + core::marker::Send + core::marker::Sync + 'static) -> ironwire_manage::Manage
 pub fn ironwire_manage::Manage::info(self, &str, impl alloc::string::ToString) -> ironwire_manage::Manage
 pub fn ironwire_manage::Manage::metrics(self, impl core::ops::function::Fn() -> core::result::Result<alloc::string::String, ironwire_web::error::BoxError> + core::marker::Send + core::marker::Sync + 'static) -> ironwire_manage::Manage
 pub fn ironwire_manage::Manage::new(&str, &str) -> ironwire_manage::Manage

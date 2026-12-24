@@ -27,6 +27,7 @@ lines which crates and settings it needs. CI runs all tests, on real servers. Un
 | share values between instances | [redis.rs](src/bin/redis.rs) |
 | read settings from files | [config.rs](src/bin/config.rs) |
 | see traces and metrics | [telemetry.rs](src/bin/telemetry.rs) |
+| find a leak: which function holds the memory | [memory.rs](src/bin/memory.rs) |
 | show health to those who run it | [manage.rs](src/bin/manage.rs) |
 
     cargo run -p recipes --bin web                 # from framework/

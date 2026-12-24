@@ -4,6 +4,7 @@ impl<K, V> ironwire_cache::Cache<K, V> where K: core::hash::Hash + core::cmp::Eq
 pub fn ironwire_cache::Cache<K, V>::clear(&self)
 pub async fn ironwire_cache::Cache<K, V>::get(&self, &K) -> core::option::Option<V>
 pub async fn ironwire_cache::Cache<K, V>::get_or_load<F>(&self, K, impl core::ops::function::FnOnce() -> F) -> core::result::Result<V, ironwire_web::error::AppError> where F: core::future::future::Future<Output = core::result::Result<V, ironwire_web::error::AppError>>
+pub fn ironwire_cache::Cache<K, V>::named(self, &str) -> ironwire_cache::Cache<K, V>
 pub fn ironwire_cache::Cache<K, V>::new(u64, core::time::Duration) -> ironwire_cache::Cache<K, V>
 pub async fn ironwire_cache::Cache<K, V>::remove(&self, &K)
 pub async fn ironwire_cache::Cache<K, V>::stats(&self) -> ironwire_cache::Stats

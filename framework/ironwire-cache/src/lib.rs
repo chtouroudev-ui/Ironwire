@@ -32,11 +32,12 @@
 //! it. Another instance keeps its own value until its time is over.
 
 use ironwire_web::AppError;
+use ironwire_web::measure::{self, Reading, Source};
 use std::collections::hash_map::RandomState;
 use std::fmt;
 use std::hash::{BuildHasher, Hash};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 /// How many keys can be told apart by `remove`. Two that share one only cause a load
@@ -54,6 +55,38 @@ struct Inner<K, V> {
     asked: AtomicU64,
     loaded: AtomicU64,
     failed: AtomicU64,
+    /// What it is called in metrics.
+    name: OnceLock<Box<str>>,
+    limit: u64,
+}
+
+impl<K, V> Source for Inner<K, V>
+where
+    K: Hash + Eq + Send + Sync + 'static,
+    V: Clone + Send + Sync + 'static,
+{
+    fn read(&self, readings: &mut Vec<Reading>) {
+        let name = self.name.get().map_or("unnamed", |it| it).to_string();
+        let mut say = |metric, value: u64| {
+            let labels = vec![("cache.name", name.clone().into())];
+            readings.push(Reading { metric, labels, value: value as f64 });
+        };
+        say(&measure::CACHE_ASKED, self.asked.load(Ordering::Relaxed));
+        say(&measure::CACHE_LOADED, self.loaded.load(Ordering::Relaxed));
+        say(&measure::CACHE_SIZE, self.values.weighted_size());
+        say(&measure::CACHE_LIMIT, self.limit);
+    }
+}
+
+impl<K, V> Drop for Inner<K, V> {
+    /// A count does not go down again, also if this cache was not the only one of its name.
+    fn drop(&mut self) {
+        let name = self.name.get().map_or("unnamed", |it| it).to_string();
+        let labels = [("cache.name", name.into())];
+        for (metric, count) in [(&measure::CACHE_ASKED, &self.asked), (&measure::CACHE_LOADED, &self.loaded)] {
+            measure::add(metric, &labels, count.load(Ordering::Relaxed) as f64);
+        }
+    }
 }
 
 /// Values by their keys. See the crate.
@@ -115,14 +148,26 @@ where
             .time_to_live(time)
             .weigher(move |key: &Numbered<K>, value| size(&key.0, value))
             .build();
-        Cache(Arc::new(Inner {
+        let inner = Arc::new(Inner {
             values,
             numbers: (0..SLOTS).map(|_| AtomicU64::new(0)).collect(),
             hasher: RandomState::new(),
             asked: AtomicU64::new(0),
             loaded: AtomicU64::new(0),
             failed: AtomicU64::new(0),
-        }))
+            name: OnceLock::new(),
+            limit,
+        });
+        let source: Arc<dyn Source> = inner.clone();
+        measure::add_source(Arc::downgrade(&source));
+        Cache(inner)
+    }
+
+    /// Gives it a name in the metrics of `ironwire-telemetry`: one that the program has, and not one from
+    /// outside. Without it, it is there with all others that have none.
+    pub fn named(self, name: &str) -> Cache<K, V> {
+        let _ = self.0.name.set(name.into());
+        self
     }
 
     fn number(&self, key: &K) -> &AtomicU64 {

@@ -17,6 +17,11 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 - `?` turns an `AppError`, `DataError`, `MongoError` and so on into a `BoxError`, so that `main` can use it.
 - The template for an application can put HTTPS in front of it (`docker compose --profile https`), and
   `docs/getting-started.md` goes on to a server.
+- `ironwire-telemetry`: metrics of connections, SQL and its pool, calls, events, jobs, caches, the process and Tokio; statements
+  as spans, without their values; the log over OTLP with `OTEL_LOGS_EXPORTER=otlp`; and a warning if memory, tasks,
+  files, connections or a queue keeps growing. `watch` adds something of the application.
+- `ironwire-heap`: which function holds the memory of a program, at `/heap` of `ironwire-manage`.
+- `ironwire-cache`: `named`, the name of a cache in the metrics.
 - `scripts/fuzz-framework.sh` fuzzes what reads bytes from outside, with eight targets.
 - The public items of each crate, in `framework/api/`, and the rules for versions (`docs/stability.md`).
 

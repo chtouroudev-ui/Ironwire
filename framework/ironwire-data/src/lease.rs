@@ -27,6 +27,7 @@
 use crate::Database;
 use async_stream::try_stream;
 use futures_util::TryStreamExt;
+use ironwire_web::measure::{self, Reading, Source};
 use futures_util::future::BoxFuture;
 use futures_util::stream::BoxStream;
 use sqlx::error::BoxDynError;
@@ -35,7 +36,7 @@ use sqlx::postgres::{PgArguments, PgConnection, PgPool, PgQueryResult, PgRow, Pg
 use sqlx::{Describe, Either, Error, Execute, Executor, SqlStr};
 use std::collections::VecDeque;
 use std::fmt;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
@@ -99,6 +100,60 @@ pub(crate) struct Leases {
     pool: PgPool,
     state: Mutex<State>,
     others: Others,
+    /// How many wait for a connection now.
+    waiting: AtomicUsize,
+}
+
+/// The kind of database, as OpenTelemetry calls it.
+const SYSTEM: measure::Label = ("db.system.name", std::borrow::Cow::Borrowed("postgresql"));
+
+/// One who waits for a connection.
+pub(crate) struct Waiting<'a> {
+    leases: &'a Leases,
+    since: Instant,
+}
+
+impl Waiting<'_> {
+    /// There is a connection.
+    pub fn done(self) {
+        self.done_at(Instant::now());
+    }
+
+    pub fn done_at(self, got: Instant) {
+        measure::time(&measure::DB_WAIT, &[(SYSTEM.0, "postgresql")], got.saturating_duration_since(self.since));
+    }
+
+    /// There is none.
+    pub fn done_with(&self, error: &Error) {
+        self.has_timed_out(matches!(error, Error::PoolTimedOut));
+    }
+
+    pub fn has_timed_out(&self, has: bool) {
+        if has {
+            measure::count(&measure::DB_TIMEOUTS, &[SYSTEM]);
+        }
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.leases.waiting.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+impl Source for Leases {
+    fn read(&self, readings: &mut Vec<Reading>) {
+        let kept = self.state().kept.len();
+        let (all, idle) = (self.pool.size() as usize, self.pool.num_idle() + kept);
+        let mut say = |metric, value: usize, state: Option<&'static str>| {
+            let state = state.map(|it| ("db.client.connection.state", it.into()));
+            readings.push(Reading { metric, labels: [SYSTEM].into_iter().chain(state).collect(), value: value as f64 });
+        };
+        say(&measure::DB_CONNECTIONS, idle, Some("idle"));
+        say(&measure::DB_CONNECTIONS, all.saturating_sub(idle), Some("used"));
+        say(&measure::DB_CONNECTIONS_LIMIT, self.pool.options().get_max_connections() as usize, None);
+        say(&measure::DB_WAITING, self.waiting.load(Ordering::Relaxed), None);
+    }
 }
 
 impl fmt::Debug for Leases {
@@ -109,7 +164,16 @@ impl fmt::Debug for Leases {
 
 impl Leases {
     pub(crate) fn new(pool: PgPool, others: Others) -> Arc<Leases> {
-        Arc::new(Leases { pool, state: Mutex::default(), others })
+        let leases = Arc::new(Leases { pool, state: Mutex::default(), others, waiting: AtomicUsize::new(0) });
+        let source: Arc<dyn Source> = leases.clone();
+        measure::add_source(Arc::downgrade(&source));
+        measure::uses_database("postgresql");
+        leases
+    }
+
+    pub(crate) fn wait(&self) -> Waiting<'_> {
+        self.waiting.fetch_add(1, Ordering::Relaxed);
+        Waiting { leases: self, since: Instant::now() }
     }
 
     /// Never dropped with a connection in hand: to drop one can start a task,
@@ -134,12 +198,16 @@ impl Leases {
         {
             return Ok(self.lease(kept));
         }
+        let waiting = self.wait();
         // To wait in both queues keeps the turn that SQLx gives, and its time limit.
         let is_full = self.pool.size() == self.pool.options().get_max_connections() && self.pool.num_idle() == 0;
         let mut new = Box::pin(OURS.scope((), self.pool.acquire()));
         let kept = tokio::select! {
             biased;
-            new = &mut new => Kept { connection: new?, until: Instant::now() + LEASE },
+            new = &mut new => {
+                let new = new.inspect_err(|error| waiting.done_with(error))?;
+                Kept { connection: new, until: Instant::now() + LEASE }
+            }
             kept = self.handed_over() => {
                 if !is_full {
                     // SQLx may be opening a connection, or testing one, and would
@@ -149,6 +217,7 @@ impl Leases {
                 kept
             }
         };
+        waiting.done();
         Ok(self.lease(kept))
     }
 

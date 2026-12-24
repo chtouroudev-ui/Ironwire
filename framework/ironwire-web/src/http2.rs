@@ -256,6 +256,7 @@ pub(crate) async fn run<I>(
 ) where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    let _open = shared.enter(2);
     let config = &shared.config;
     let frames = Frames::new();
     let state = State { frames, spare: FREE_FRAMES, is_flooded: false, finished: 0, stuck: None };
@@ -306,6 +307,7 @@ pub(crate) async fn run<I>(
             }
             let poll = connection.poll_accept(cx);
             if cut.is_none() && watch.is_too_much(most_streams) {
+                shared.refused("flood");
                 tracing::debug!("a client sends too many frames or resets");
                 return Poll::Ready(Step::Cut(Reason::ENHANCE_YOUR_CALM));
             }

@@ -5,6 +5,7 @@ mod common;
 use common::{Fake, Say, say, text};
 use http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use ironwire_client::{Caller, Client, ClientConfig, ClientError, Failure};
+use ironwire_web::measure::{self, Metric};
 use ironwire_web::{AppError, Config, Router, Server, State, get};
 use std::time::{Duration, Instant};
 
@@ -234,6 +235,13 @@ async fn the_breaker_opens_and_closes() {
     }
     assert!(start.elapsed() < milliseconds(200));
     assert_eq!(fake.count(), 3);
+    let of = |metric: &'static Metric| {
+        let name = fake.url.trim_start_matches("http://").to_string();
+        let readings = measure::read().into_iter();
+        // A test calls an address, and those are all together.
+        readings.filter(move |it| it.metric == metric && [&*name, "_OTHER"].contains(&&*it.labels[0].1)).map(|it| it.value).sum::<f64>()
+    };
+    assert!(of(&measure::CLIENT_OPEN) >= 1.0 && of(&measure::CLIENT_REFUSED) >= 100.0);
     // Another service is not concerned.
     let other = Fake::start([]).await;
     assert_eq!(client.get(&other.url).send().await.unwrap().status(), 200);
