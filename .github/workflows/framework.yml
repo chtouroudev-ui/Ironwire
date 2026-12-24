@@ -9,7 +9,8 @@
 # scripts/build-core.sh. A change to the proven crates that leaves the interface as it is, is not in
 # the library here either.
 #
-# What needs a database or another server is not run here: scripts/README.md says how to.
+# What needs a database or another server is not run here, but for a new application and its own
+# database: scripts/README.md says how to.
 name: framework
 
 on:
@@ -81,6 +82,22 @@ jobs:
             echo "::error::A public item changed. Run scripts/api.sh, commit framework/api/, and say it in CHANGELOG.md."
             exit 1
           }
+
+  # A new application, by the commands of docs/getting-started.md: its tests with its database, its
+  # container image, and answers from it, over HTTPS too.
+  guide:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The proven core, prebuilt and checked
+        run: scripts/fetch-core.sh
+      - name: Each command of the guide that needs no server
+        run: scripts/test-guide.sh
 
   advisories:
     runs-on: ubuntu-24.04
