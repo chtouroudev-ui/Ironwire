@@ -23,6 +23,9 @@ const PAUSE: u64 = 400;
 /// How many items each client has.
 const ITEMS: i64 = 25;
 
+/// A check each second that takes longer than this shows that something stood still.
+const STILL: Duration = Duration::from_secs(4);
+
 /// Numbers that need not be good.
 struct Random(u64);
 
@@ -87,6 +90,10 @@ async fn watch(wire: Wire, record: Arc<Record>) {
         let is_ready = is_ready(&wire).await;
         let since_last = last.elapsed();
         last = Instant::now();
+        if since_last > STILL && is_ready {
+            // Then a client can be the slow one, and a 408 the right answer.
+            record.note(&format!("{} ms from one check to the next", since_last.as_millis()));
+        }
         if !is_ready {
             // An answer that says so can take seconds.
             record.away(since_last);
@@ -131,14 +138,14 @@ impl Client {
                         StatusCode::NOT_FOUND => known.contains(&None),
                         _ => false,
                     };
-                    self.ask(Method::GET, &format!("/items/{item}"), None, right).await;
+                    self.ask(Method::GET, &format!("/items/{item}"), None, right, &|| format!("one of {known:?}")).await;
                 }
                 40..55 => {
                     version += 1;
                     let value = format!("{item} {version} {}", "v".repeat(self.random.below(300) as usize));
                     let body = serde_json::to_vec(&Change { value: value.clone(), version }).expect("it is JSON");
                     let right = |status, _: &[u8]| status == StatusCode::NO_CONTENT;
-                    let done = self.ask(Method::PUT, &format!("/items/{item}"), Some(body), right).await;
+                    let done = self.ask(Method::PUT, &format!("/items/{item}"), Some(body), right, &|| "204".into()).await;
                     let known = self.items.entry(item).or_insert_with(|| vec![None]);
                     if done {
                         known.clear();
@@ -154,7 +161,7 @@ impl Client {
                         let right = |status, _: &[u8]| {
                             status == StatusCode::CREATED || (status == StatusCode::CONFLICT && !is_first)
                         };
-                        self.ask(Method::POST, "/entries", Some(body.clone()), right).await
+                        self.ask(Method::POST, "/entries", Some(body.clone()), right, &|| format!("201, or 409 unless {is_first}")).await
                     } {
                         is_first = false;
                         sleep(Duration::from_secs(1)).await;
@@ -166,25 +173,26 @@ impl Client {
                         status == StatusCode::OK
                             && serde_json::from_slice::<Total>(body).is_ok_and(|it| it == Total { count, sum })
                     };
-                    self.ask(Method::GET, &format!("/totals/{}", self.id), None, right).await;
+                    let expected = || format!("count {count}, sum {sum}");
+                    self.ask(Method::GET, &format!("/totals/{}", self.id), None, right, &expected).await;
                 }
                 77..90 => {
                     let body = vec![b'a' + self.random.below(26) as u8; self.random.below(100_000) as usize];
                     let expected = body.clone();
                     let right = |status, it: &[u8]| status == StatusCode::OK && it == expected;
-                    self.ask(Method::POST, "/echo", Some(body), right).await;
+                    self.ask(Method::POST, "/echo", Some(body), right, &|| "what was sent".into()).await;
                 }
                 90..92 => {
                     let right = |status, body: &[u8]| status == StatusCode::OK && body.len() == BIG;
-                    self.ask(Method::GET, "/big", None, right).await;
+                    self.ask(Method::GET, "/big", None, right, &|| format!("{BIG} bytes")).await;
                 }
                 92..96 => {
                     let right = |status, _: &[u8]| status == StatusCode::BAD_REQUEST;
-                    self.ask(Method::POST, "/entries", Some(b"{\"client\":".to_vec()), right).await;
+                    self.ask(Method::POST, "/entries", Some(b"{\"client\":".to_vec()), right, &|| "400".into()).await;
                 }
                 _ => {
                     let right = |status, _: &[u8]| status == StatusCode::NOT_FOUND;
-                    self.ask(Method::GET, "/nothing/here", None, right).await;
+                    self.ask(Method::GET, "/nothing/here", None, right, &|| "404".into()).await;
                 }
             }
         }
@@ -197,22 +205,32 @@ impl Client {
         path: &str,
         body: Option<Vec<u8>>,
         right: impl Fn(StatusCode, &[u8]) -> bool,
+        expected: &(dyn Fn() -> String + Sync),
     ) -> bool {
         let begin = Instant::now();
+        let sent = body.clone();
         let answer = self.wire.ask(method.clone(), path, body.map(Bytes::from)).await;
         let took = begin.elapsed();
         let (is_right, outcome) = match answer {
             Ok((status, body)) if right(status, &body) => (true, Outcome::Right),
             Ok((StatusCode::SERVICE_UNAVAILABLE, _)) => (false, Outcome::Unavailable),
-            Ok((status, body)) => {
-                let text = String::from_utf8_lossy(&body[..body.len().min(200)]).into_owned();
-                (false, Outcome::Wrong(format!("{status} {text}")))
-            }
+            Ok((status, body)) => (false, Outcome::Wrong(format!("{status}, {}", some_of(&body)))),
             Err(why) => (false, Outcome::Broken(why)),
         };
-        self.record.answer(&format!("{} {method} {path}", self.wire.name()), took, outcome);
+        let what = format!("{} {method} {path}", self.wire.name());
+        if let Outcome::Wrong(why) | Outcome::Broken(why) = &outcome {
+            let sent = sent.map_or("nothing".to_string(), |it| some_of(&it));
+            let text = format!("{what}: sent {sent}; expected {}; got {why}; after {} ms", expected(), took.as_millis());
+            self.record.wrong(&text);
+        }
+        self.record.answer(&what, took, outcome);
         is_right
     }
+}
+
+/// How long it is, and how it begins.
+fn some_of(bytes: &[u8]) -> String {
+    format!("{} bytes {:?}", bytes.len(), String::from_utf8_lossy(&bytes[..bytes.len().min(1000)]))
 }
 
 /// Talks over WebSocket, one message each second, and begins again after ten minutes.

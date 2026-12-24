@@ -92,7 +92,9 @@ impl Folder {
     }
 
     async fn connect(&self) -> SqliteDatabase {
-        let db = SqliteDatabase::connect(&self.config()).await.unwrap();
+        // Also on a disk where each change takes long.
+        let config = SqliteConfig { busy_timeout: Duration::from_secs(120), ..self.config() };
+        let db = SqliteDatabase::connect(&config).await.unwrap();
         db.migrate::<Good>().await.unwrap();
         db
     }

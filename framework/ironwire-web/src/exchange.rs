@@ -8,6 +8,7 @@
 
 use crate::body::NoRoom;
 use crate::connection::{
+    stood_still,
     FREE, Refusal, Unread, WRITE, has_no_body, length_of, read_head, try_later, with_date, write_head,
 };
 use crate::pipe::{Feeder, pipe};
@@ -523,6 +524,10 @@ impl<W: Wire> Exchange<W> {
                 Ok(Some(Ok(bytes))) => bytes,
                 Ok(Some(Err(_))) => return Ok(None),
                 Ok(None) => break,
+                Err(()) if end < due && stood_still(slow_at) => {
+                    slow_at = Some(Instant::now() + config.upload_grace);
+                    continue;
+                }
                 Err(()) if end < due => return Err(slow("The body came too slowly.")),
                 Err(()) => return Err(too_long()),
             };

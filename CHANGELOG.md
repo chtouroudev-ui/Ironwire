@@ -36,6 +36,8 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 
 ### Changed
 
+- `ironwire-web`: if the server itself stood still, for example for a slow disk, an upload gets its `UPLOAD_GRACE_SECONDS` again and
+  not a 408.
 - `ironwire-data`: a text with U+0000, which PostgreSQL cannot store, is a 422 and not a 500, and `DataError::is_invalid_text` says so.
 - `ironwire-web`: over HTTP/3, a body for which `MAX_BODIES_BYTES` has no room ends only its request, and not the connection.
 - `/ready`, the health of `ironwire-manage` and that of `ironwire-grpc` check once a second at most, also when those who

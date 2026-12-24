@@ -1,4 +1,5 @@
-//! What was seen: one line each minute in `minutes.csv`, and what should not be in `events.log`.
+//! What was seen: one line each minute in `minutes.csv`, what should not be in
+//! `events.log`, and each answer that was wrong in `wrong.log`.
 
 use crate::app::Itself;
 use std::fs::{File, OpenOptions};
@@ -11,6 +12,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 /// A file has this many bytes at most. Then it becomes `.old`, in place of the one before.
 const MOST_MINUTES: u64 = 20 << 20;
 const MOST_EVENTS: u64 = 5 << 20;
+const MOST_WRONG: u64 = 5 << 20;
 /// How many events of one minute are written.
 const MOST_IN_A_MINUTE: usize = 20;
 /// An answer that takes longer is slow.
@@ -95,6 +97,12 @@ impl Record {
     /// The application, or its database, was away for this long.
     pub fn away(&self, time: Duration) {
         self.minute().outage += time;
+    }
+
+    /// An answer that was wrong or missing, with all that there is to say. Slow ones take no room from it.
+    pub fn wrong(&self, text: &str) {
+        let text: String = text.chars().map(|it| if it.is_control() { ' ' } else { it }).collect();
+        self.write("wrong.log", MOST_WRONG, "", &format!("{} {text}", now()));
     }
 
     /// One of the few events that are always written.

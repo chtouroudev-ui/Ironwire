@@ -179,6 +179,12 @@ pub(crate) async fn run<I>(
     }
 }
 
+/// Whether this time has passed long ago, which the clock would have said if the server had not stood still, for
+/// example for a slow disk or without CPU. Then a client is not to blame that nothing was read from it.
+pub(crate) fn stood_still(due: Option<Instant>) -> bool {
+    due.is_some_and(|it| it.elapsed() > Duration::from_millis(250))
+}
+
 impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
     async fn serve(mut self) -> io::Result<()> {
         let mut switched = None;
@@ -235,6 +241,10 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                             return Ok(());
                         }
                         Some(_) => continue,
+                        None if stood_still(self.slow_at) => {
+                            self.slow_at = Some(Instant::now() + self.shared.config.upload_grace);
+                            continue;
+                        }
                         None if self.slow_at.is_some_and(|it| it <= Instant::now()) => {
                             life.on(Event::Invalid);
                             AppError::new(StatusCode::REQUEST_TIMEOUT).with_detail("The body came too slowly.")
