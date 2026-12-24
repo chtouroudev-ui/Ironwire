@@ -502,6 +502,17 @@ impl Server {
     {
         connection::run(io, peer, self.0.clone(), None)
     }
+
+    /// The same for one of HTTP/2, without the encryption that has to be around it, for
+    /// `framework/fuzz`.
+    #[cfg(all(fuzzing, feature = "http2"))]
+    #[doc(hidden)]
+    pub fn http2_connection<I>(&self, io: I) -> impl Future<Output = ()> + Send + 'static
+    where
+        I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        crate::http2::run(io, None, self.0.clone(), None, Arc::default(), 100)
+    }
 }
 
 #[cfg(feature = "http3")]
