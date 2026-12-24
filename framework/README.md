@@ -40,6 +40,7 @@ short, from the repository root, once the core is built (`scripts/build-core.sh`
 | `ironwire-openapi` | an OpenAPI document and a page to read it, made from the routes and types |
 | `ironwire-html` | pages from templates that are checked when they are compiled, where text of a client stays text; forms |
 | `ironwire-graphql` | GraphQL, with limits on what a query can cost |
+| `ironwire-grpc` | gRPC services on the HTTP/2 of `ironwire-web`, next to its routes, and calls to others |
 | `ironwire-jobs` | jobs at certain times, each on one of several instances, with PostgreSQL |
 | `ironwire-batch` | long work in small parts, such as an import: each part counts once, and after a crash it goes on where it stopped |
 | `ironwire-config` | settings from files, with profiles, below the environment |
@@ -307,6 +308,57 @@ many items with one `SELECT`, use the `DataLoader` of `async-graphql`; nothing h
 a query for each item. Its `LruCache` is of a version with a known fault,
 [RUSTSEC-2026-0253](https://rustsec.org/advisories/RUSTSEC-2026-0253), which needs a key that
 panics when it is dropped. No text or number does that, and nothing here uses that cache.
+
+## gRPC
+
+`ironwire-grpc` puts the services that [`tonic`](https://crates.io/crates/tonic) (0.14.11, December 2026) makes of a
+`.proto` file on the server of `ironwire-web`, next to its other routes. Messages, statuses and streams are those of
+`tonic`; its server is not there, since it has none of our limits.
+[`examples/grpc`](examples/grpc/src/main.rs) is a whole application with its `build.rs`, and needs no `protoc`.
+
+```rust
+let services = Grpc::new().service(StockServer::new(stock)).signed_in(&auth).health(async || db.ping().await);
+let app = Router::new().route("/", get(home)).merge(services.into_router()).with_state(state);
+Server::with_tls(app, Config::from_env()?, &tls)?.run().await
+```
+
+| Limit | Default | More than that is |
+|---|---|---|
+| one message, `max_message` | 256 KiB | `RESOURCE_EXHAUSTED`, before there is memory for it |
+| the time for one message to arrive, `message_timeout` | 10 s | `DEADLINE_EXCEEDED` |
+| a whole call, `longest_call`, or what the client says in `grpc-timeout` if that is less | 30 s | `DEADLINE_EXCEEDED` |
+| messages that have begun to arrive, all together: `MAX_BODIES_BYTES` of `ironwire-web` | 64 MiB | `UNAVAILABLE` |
+| calls of one connection at once: `HTTP2_MAX_STREAMS` | 100 | they wait |
+
+- **All four kinds of calls**: one message or a stream, in either direction, and both at once. What a handler does not read, the
+  client cannot send. What the client does not read, the handler cannot send.
+- **A client that takes its call back, or is gone, ends the handler** where it waits. This is not so for other routes. Work
+  that must not stop halfway belongs in a transaction, or in a task of its own.
+- **It needs TLS**, since `ironwire-web` speaks HTTP/2 only over TLS. Over HTTP/1.1 a call is a 505.
+- `signed_in` (feature `security`) wants a token or a session, and puts the `AuthUser` in the extensions of the request. The
+  middleware of routes works too: `into_router().route_layer(auth.require_role("ADMIN"))`.
+- An `AppError` becomes a status with `map_err(to_status)`. The cause of a 5xx stays in the log.
+- `health` is `grpc.health.v1`, for Kubernetes and load balancers. It says `NOT_SERVING` while the server stops.
+
+A `Channel` (feature `client`) is for the clients that `tonic` makes:
+
+```rust
+let channel = Channel::new(ChannelConfig::new("https://stock.internal:8443"))?;
+let level = StockClient::new(channel.on_behalf_of(&caller)).count(item).await?;
+```
+
+- **A deadline goes on.** A handler that calls another service waits no longer than its own client does, and tells the other
+  service so. That does not reach a task that the handler has spawned.
+- The trace goes on by itself. The request ID goes along with `on_behalf_of`, and the token of the user only with
+  `forward_auth`, which is off.
+- **Nothing is sent again, and there is no circuit breaker**: a call that has failed may have done its work.
+
+It does not do: gRPC-Web, reflection, and several servers behind one name (a proxy or a service mesh does that). Compression
+is off; whoever turns it on for a service has to set `max_decoding_message_size` too, since `max_message` is
+the length on the wire. For a `401`, `429` or `503` of a middleware there is no gRPC status in the answer: clients make one of the
+code, as gRPC says.
+
+How calls end is measured: `rpc.server.call.duration` and `rpc.client.call.duration`, by method and status.
 
 ## HTML pages and forms
 
@@ -1014,6 +1066,9 @@ What this does not show: that the client sent what `h2` has decoded.
   looks up in the transaction of the order.
 - **A request that the client takes back goes on**, as in HTTP/1.1 when a client hangs up, and
   keeps its place among `HTTP2_MAX_STREAMS` until its handler is done.
+- **`Methods::streamed` runs a handler as soon as the head is there**, with the body as a stream that it reads while it
+  answers, and with a time of its own. Such a handler is dropped if the client takes its request back. The end of an
+  answer can have trailers. [gRPC](#grpc) is made of this. Over HTTP/1.1 and HTTP/3, the body still arrives first.
 - **A connection ends** (`ENHANCE_YOUR_CALM`) after 100 resets more than requests that were
   finished, or 1,000 frames more than a client needs for what it asks and reads. That is for the
   known attacks: Rapid Reset, MadeYouReset, CONTINUATION, HPACK bombs, and floods of `PING`,
@@ -1024,8 +1079,7 @@ What this does not show: that the client sent what `h2` has decoded.
 - At a stop, clients hear that they should ask no more (`GOAWAY`), and get the answers to what
   they have asked.
 
-It does not do: HTTP/2 without TLS (`h2c`), server push, priorities, trailers for handlers or in
-answers (so no gRPC), and WebSocket over HTTP/2, for which browsers open a connection of
+It does not do: HTTP/2 without TLS (`h2c`), server push, priorities, and WebSocket over HTTP/2, for which browsers open a connection of
 HTTP/1.1 by themselves. It costs the
 server about half as much processor time again as HTTP/1.1 over TLS for each request, and 12 KiB
 more memory for a connection that waits
@@ -1458,6 +1512,7 @@ What is measured, without a line of code for it. The names are those of OpenTele
 | connections | `ironwire.http.connections` by version of HTTP, and `.limit`; `ironwire.http.upgraded` (WebSocket) |
 | memory of requests | `ironwire.http.bodies`, `ironwire.http.unsent` |
 | what the server refused | `ironwire.http.refused` by reason |
+| gRPC | `rpc.server.call.duration`, `rpc.client.call.duration`, by method and status |
 | limits, and requests that count once | `ironwire.limit.refused` by limit and reason; `ironwire.idempotency.requests` by result |
 | SQL | `db.client.operation.duration` by operation; `ironwire.db.errors` by kind |
 | the pool | `db.client.connection.count` by state, `.max`, `.pending_requests`, `.wait_time`, `.timeouts` |

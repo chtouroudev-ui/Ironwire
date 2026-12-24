@@ -135,6 +135,7 @@ pub fn ironwire_web::Methods<S>::post<A: 'static>(self, impl ironwire_web::Handl
 pub fn ironwire_web::Methods<S>::put<A: 'static>(self, impl ironwire_web::Handler<A, S>) -> ironwire_web::Methods<S>
 impl<S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static> ironwire_web::Methods<S>
 pub fn ironwire_web::Methods<S>::on<A: 'static>(self, http::method::Method, impl ironwire_web::Handler<A, S>) -> ironwire_web::Methods<S>
+pub fn ironwire_web::Methods<S>::streamed(self, core::time::Duration) -> ironwire_web::Methods<S>
 pub struct ironwire_web::Next(_)
 impl<B> tower_service::Service<http::request::Request<B>> for ironwire_web::Next where B: http_body::Body<Data = bytes::bytes::Bytes> + core::marker::Send + 'static, <B as http_body::Body>::Error: core::convert::Into<ironwire_web::BoxError>
 pub type ironwire_web::Next::Error = core::convert::Infallible

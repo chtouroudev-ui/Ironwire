@@ -50,6 +50,18 @@ impl Caller {
     }
 }
 
+impl Caller {
+    /// For `ironwire-grpc`. The trace, and `Authorization` if it is asked for.
+    #[doc(hidden)]
+    pub fn headers(&self, with_authorization: bool) -> HeaderMap {
+        let mut headers = self.trace.clone();
+        if let Some(value) = self.authorization.clone().filter(|_| with_authorization) {
+            headers.insert(header::AUTHORIZATION, value);
+        }
+        headers
+    }
+}
+
 impl<S: Sync> FromRequest<S> for Caller {
     type Rejection = Infallible;
 

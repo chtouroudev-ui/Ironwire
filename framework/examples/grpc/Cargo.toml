@@ -1,0 +1,25 @@
+[package]
+name = "grpc"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "A gRPC service and a client of it, to copy from"
+license = "Apache-2.0"
+
+[dependencies]
+ironwire-grpc = { path = "../../ironwire-grpc", features = ["client"] }
+ironwire-web = { path = "../../ironwire-web", features = ["http2"] }
+# The code that `build.rs` makes asks for a crate of each of these three names.
+prost = "0.14"
+tonic = { version = "0.14.11", default-features = false, features = ["codegen"] }
+tonic-prost = "0.14.11"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+
+[build-dependencies]
+protox = "0.10"
+tonic-prost-build = { version = "0.14.11", default-features = false }
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+tokio = { version = "1", features = ["net", "time"] }

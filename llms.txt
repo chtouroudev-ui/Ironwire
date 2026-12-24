@@ -104,6 +104,7 @@ they fit its version.
 - [use WebSocket](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/websocket.rs)
 - [answer with HTML pages and forms](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/html.rs)
 - [answer GraphQL](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/graphql.rs)
+- [offer or call gRPC services](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/grpc/src/main.rs), with [its build.rs](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/grpc/build.rs) and [Cargo.toml](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/grpc/Cargo.toml)
 - [describe the API with OpenAPI](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/openapi.rs)
 - [do work at certain times](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/jobs.rs)
 - [do long work in parts, such as an import](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/batch.rs)

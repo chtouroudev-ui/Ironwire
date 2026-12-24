@@ -65,6 +65,7 @@ ironwire/
 │   ├── ironwire-config/     # settings from files, with profiles
 │   ├── ironwire-core/       # the safe wrapper, its tests and load test
 │   ├── ironwire-data/       # PostgreSQL and SQLite: pool, repositories, transactions, migrations
+│   ├── ironwire-grpc/       # gRPC services on the HTTP/2 of ironwire-web, and calls to others
 │   ├── ironwire-graphql/    # GraphQL, with limits on what a query can cost
 │   ├── ironwire-heap/       # which function holds the memory, with jemalloc
 │   ├── ironwire-html/       # pages from templates

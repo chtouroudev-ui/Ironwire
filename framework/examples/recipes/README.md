@@ -22,6 +22,7 @@ lines which crates and settings it needs. CI runs all tests, on real servers. Un
 | use WebSocket | [websocket.rs](src/bin/websocket.rs) |
 | answer with HTML pages and forms | [html.rs](src/bin/html.rs) |
 | answer GraphQL | [graphql.rs](src/bin/graphql.rs) |
+| offer or call gRPC services | [examples/grpc](../grpc/src/main.rs), with its [build.rs](../grpc/build.rs) |
 | describe the API with OpenAPI | [openapi.rs](src/bin/openapi.rs) |
 | do work at certain times | [jobs.rs](src/bin/jobs.rs) |
 | do long work in parts, such as an import | [batch.rs](src/bin/batch.rs) |

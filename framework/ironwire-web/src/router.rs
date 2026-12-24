@@ -28,7 +28,7 @@ type Check<S> = Arc<dyn Fn(S) -> Checked + Send + Sync>;
 pub(crate) type OnError = Arc<dyn Fn(&AppError) -> Response + Send + Sync>;
 
 /// The handlers of one path, by method: `get(show).put(replace)`.
-pub struct Methods<S>(Vec<(Method, Build<S>)>);
+pub struct Methods<S>(Vec<(Method, Build<S>, Option<Duration>)>);
 
 macro_rules! methods {
     ($($name:ident $method:ident)*) => {
@@ -63,7 +63,22 @@ impl<S: Clone + Send + Sync + 'static> Methods<S> {
         let build = move |state: &S| -> Arc<dyn Endpoint> {
             Arc::new(WithState { handler: handler.clone(), state: state.clone(), arguments: PhantomData })
         };
-        self.0.push((method, Arc::new(build)));
+        self.0.push((method, Arc::new(build), None));
+        self
+    }
+
+    /// Runs these handlers as soon as the head of a request has arrived, and gives them its body as a
+    /// stream that they read while the client sends it. They get `longest` instead of
+    /// `Config::request_timeout` until they answer, and can go on to read while their answer is sent.
+    ///
+    /// The handler has to limit what it takes: `Config::max_body` and `Config::read_timeout` are for bodies
+    /// that arrive whole, and so are the arguments that take one, such as `Bytes`, which hold it to
+    /// `max_body` and not to a time.
+    ///
+    /// **This is for HTTP/2.** Over HTTP/1.1 and HTTP/3 the whole body arrives first, as for any handler, with
+    /// the limits for that. If the client takes its request back, the handler is dropped where it waits.
+    pub fn streamed(mut self, longest: Duration) -> Methods<S> {
+        self.0.iter_mut().for_each(|it| it.2 = Some(longest));
         self
     }
 }
@@ -73,6 +88,8 @@ struct Route<S> {
     pattern: String,
     build: Build<S>,
     wraps: Vec<Wrap>,
+    /// How long its handler has, if it takes a body as a stream.
+    streamed: Option<Duration>,
 }
 
 /// Routes and middleware, for an application whose state is an `S`.
@@ -135,8 +152,8 @@ impl<S: Clone + Send + Sync + 'static> Router<S> {
     /// If the pattern is not valid.
     pub fn route(mut self, pattern: &str, methods: Methods<S>) -> Router<S> {
         check_pattern(pattern);
-        for (method, build) in methods.0 {
-            self.routes.push(Route { method, pattern: pattern.to_string(), build, wraps: Vec::new() });
+        for (method, build, streamed) in methods.0 {
+            self.routes.push(Route { method, pattern: pattern.to_string(), build, wraps: Vec::new(), streamed });
         }
         self
     }
@@ -285,6 +302,7 @@ impl<S: Clone + Send + Sync + 'static> Router<S> {
             pattern: pattern.to_string(),
             build: Arc::new(move |_: &S| endpoint.clone()),
             wraps: Vec::new(),
+            streamed: None,
         };
         let has = |pattern| self.routes.iter().any(|it| it.pattern == pattern && it.method == Method::GET);
         let (health, ready) = (!has("/health"), !has("/ready"));
@@ -323,14 +341,18 @@ impl<S: Clone + Send + Sync + 'static> Router<S> {
             }
         }
         let table: Vec<String> = self.routes.iter().map(|it| format!("{} {}", it.method, it.pattern)).collect();
+        let streamed: Vec<_> = self.routes.iter().map(|it| it.streamed).collect();
         let routes = self.routes.into_iter().map(|route| {
             let endpoint = route.wraps.iter().fold((route.build)(&state), |inner, wrap| wrap(inner));
             (Pattern(route.pattern.into()), endpoint)
         });
-        let routes = Routes { table: RouteTable::new(table.join("\n")), routes: routes.collect(), methods };
-        let entry = self.layers.iter().fold(Arc::new(routes) as Arc<dyn Endpoint>, |inner, wrap| wrap(inner));
+        let has_streams = streamed.iter().any(Option::is_some);
+        let routes =
+            Arc::new(Routes { table: RouteTable::new(table.join("\n")), routes: routes.collect(), methods, streamed });
+        let streams = has_streams.then(|| routes.clone());
+        let entry = self.layers.iter().fold(routes as Arc<dyn Endpoint>, |inner, wrap| wrap(inner));
         let before_body = self.before_body.map(|rule| -> BeforeBody { Arc::new(move |it| rule(state.clone(), it)) });
-        App { entry, on_error: self.on_error, before_body }
+        App { entry, on_error: self.on_error, before_body, streams }
     }
 }
 
@@ -356,6 +378,20 @@ pub struct App {
     pub(crate) entry: Arc<dyn Endpoint>,
     pub(crate) on_error: Option<OnError>,
     pub(crate) before_body: Option<BeforeBody>,
+    /// If any of them is streamed.
+    streams: Option<Arc<Routes>>,
+}
+
+impl App {
+    /// How long the handler of this request has, if it takes the body as a stream.
+    #[cfg_attr(not(feature = "http2"), allow(dead_code))]
+    pub(crate) fn streamed(&self, method: &Method, path: &str) -> Option<Duration> {
+        let routes = self.streams.as_ref()?;
+        match routes.find(method, path) {
+            Dispatch::Found { route, .. } => routes.streamed[route],
+            _ => None,
+        }
+    }
 }
 
 /// Finds the route of a request, with `router::dispatch_indexed`.
@@ -364,6 +400,7 @@ struct Routes {
     /// In the order of the table.
     routes: Vec<(Pattern, Arc<dyn Endpoint>)>,
     methods: Vec<Method>,
+    streamed: Vec<Option<Duration>>,
 }
 
 impl Routes {

@@ -17,7 +17,7 @@ use h3::proto::frame::Frame;
 use h3::qpack;
 use h3::quic::{self, ConnectionErrorIncoming, StreamErrorIncoming, StreamId, WriteBuf};
 use h3::server::{RequestResolver, RequestStream};
-use http::{StatusCode, Version};
+use http::{HeaderMap, StatusCode, Version};
 use quinn::crypto::rustls::QuicServerConfig;
 use quinn::{ConnectionError, ReadError, StoppedError, TransportConfig, VarInt, WriteError};
 use std::io;
@@ -822,6 +822,11 @@ impl Wire for Stream {
             true => self.stream.finish().await.map_err(|_| Gone),
             false => Ok(()),
         }
+    }
+
+    async fn trailers(&mut self, trailers: HeaderMap) -> Result<(), Gone> {
+        self.stream.send_trailers(trailers).await.map_err(|_| Gone)?;
+        self.stream.finish().await.map_err(|_| Gone)
     }
 
     fn poll_gone(&mut self, cx: &mut Context<'_>) -> Poll<()> {
