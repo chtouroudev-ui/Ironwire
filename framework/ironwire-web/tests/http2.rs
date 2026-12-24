@@ -650,6 +650,23 @@ async fn slow_bodies() {
     assert!(begin.elapsed() > SHORT * 4 && begin.elapsed() < SHORT * 9, "{:?}", begin.elapsed());
 }
 
+/// See `a_server_that_stands_still` in `bodies.rs`.
+#[tokio::test]
+async fn a_server_that_stands_still() {
+    let server = start(Config { upload_grace: SHORT, min_upload_rate: 1000, read_timeout: SHORT * 50, ..quiet() }).await;
+    let mut wire = server.wire().await;
+    for (stream, rest, expected) in [(1, true, 200), (3, false, 408)] {
+        wire.send(&frame(HEADERS, END_HEADERS, stream, &post_block(&[]))).await;
+        sleep(SHORT / 10).await;
+        std::thread::sleep(SHORT * 2 + Duration::from_millis(500));
+        sleep(SHORT / 10).await;
+        if rest {
+            wire.send(&frame(DATA, END_STREAM, stream, b"x")).await;
+        }
+        assert_eq!(wire.answer(stream).await.unwrap().0, expected);
+    }
+}
+
 /// CVE-2023-44487: requests that are taken back at once, so that they never count as open.
 #[tokio::test]
 async fn rapid_reset() {

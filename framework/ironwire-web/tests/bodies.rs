@@ -304,3 +304,22 @@ async fn a_pause_after_a_body_is_no_slow_body() {
         assert!(answer[..count].starts_with(b"HTTP/1.1 200 "));
     }
 }
+
+/// The whole server, which is this thread, stands still for longer than a body may be behind. The client is not
+/// to blame for that, but it is if it still sends nothing after it.
+#[tokio::test]
+async fn a_server_that_stands_still() {
+    let grace = Duration::from_millis(500);
+    let config = Config { upload_grace: grace, read_timeout: Duration::from_secs(20), ..config() };
+    let client = TestClient::with_config(app(), config);
+    for (rest, expected) in [(9, 200), (0, 408)] {
+        let mut one = client.connect();
+        one.write_all(&[sized("/", 10), vec![b'x'; 1]].concat()).await.unwrap();
+        tokio::time::sleep(grace / 10).await;
+        std::thread::sleep(grace * 3);
+        // The server is there again before the client is.
+        tokio::time::sleep(grace / 10).await;
+        one.write_all(&vec![b'x'; rest]).await.unwrap();
+        assert_eq!(status(&mut one).await, expected);
+    }
+}

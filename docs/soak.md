@@ -2,8 +2,8 @@
 
 The tests of `framework/` take minutes. What shows only after days, such as memory that
 grows, files that stay open, or an answer that is wrong once in a million, needs an
-application that runs that long. This is how it is done. **There are no results yet**: they
-will be written here when there are some, with what broke.
+application that runs that long. This is how it is done, and what it [has shown so far](#what-it-has-shown-so-far). It has not run for
+weeks yet.
 
 ## What runs
 
@@ -37,16 +37,41 @@ In `FOLDER/results`, which has 50 MB at most:
   the application or its database was away; what is left on the disk.
 - `events.log`: each answer that was wrong, missing or slow (20 a minute at most, and how many
   more there were), each time that the application was away, and each start.
+- `wrong.log`: each answer that was wrong or missing, with what was sent, expected and received. Slow
+  answers take no room from it.
 
 A 503 while the database is away is right, and so is a slow answer then: `outage_s` tells
-those minutes from others. An answer that is wrong never is.
+those minutes from others. A 408 is counted as wrong: it is right only if the clients themselves stood still,
+which `events.log` shows (`4100 ms from one check to the next`). Any other wrong answer is a fault.
 
 With less than 6 GiB on the disk, the clients pause.
+
+`scripts/soak.sh clients FOLDER` takes the clients of a new build, and leaves the application and its database
+as they are.
 
 `scripts/soak.sh heap FOLDER` says which functions of the application hold its memory. With
 `SOAK_NETWORK=ironwire-observability`, the application sends its metrics, its log and one trace in 100 to what
 `scripts/observability.sh start` has started, and [`ironwire-telemetry`](../framework/README.md#what-keeps-growing) warns of what
 keeps growing. `SOAK_NAME` is for a second one beside the first.
+
+## What it has shown so far
+
+Two of them, side by side on a machine whose disk others use too: the first of commit `80df1fc` from
+2026-12-23 11:53 UTC on, the second of `edcc449` from 2026-12-24 04:51 on. Until 2026-12-24 11:44, that is
+24 and 7 hours:
+
+- **7 of about 5 million answers were wrong, and 1 was missing**: 4 of the first (05:52, 06:22, 06:24 and
+  09:40), and 3 of the second (two at 05:52, one at 06:19), whose missing one was at 09:39. All were in minutes
+  in which the disk was so slow that answers took 10 seconds and more.
+- **The 3 of the second were a 408 for an upload.** The server had counted as many in these minutes for bodies
+  that come too slowly, beyond the one that the clients cause on purpose, and none of its other answers had a status
+  that was not expected. If the server itself stood still for more than 5 seconds, it took the client for the slow one.
+  Now it gives the client that time again.
+- **The cause of the other 5 is not known.** The first sends no metrics, and slow answers had filled the log of these
+  minutes, so nobody can say what they were. That is why there is a `wrong.log` now. Two copies that were stopped for 7 seconds
+  at a time, or had almost no CPU, gave 60,000 answers without a wrong one.
+- On 2026-12-24 the disk with the programs, not the one of the databases, was full for some minutes until about 10:49.
+  No minute is missing from the records, and no answer was wrong then.
 
 ## What it does not show
 

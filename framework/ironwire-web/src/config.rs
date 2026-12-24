@@ -42,7 +42,7 @@ pub struct Config {
     /// and the connection ends.
     pub min_upload_rate: usize,
     /// `UPLOAD_GRACE_SECONDS`: how far a body can be behind that rate, for
-    /// example in a pause. 5 s.
+    /// example in a pause. 5 s. Time in which the server itself stood still does not count.
     pub upload_grace: Duration,
     /// `MAX_CONNECTIONS`: how many connections are open at once. Others wait
     /// to be accepted. 10,000.

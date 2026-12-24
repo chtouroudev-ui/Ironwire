@@ -7,6 +7,8 @@
 #   scripts/soak.sh start FOLDER    begins, or goes on; what was seen is in FOLDER/results
 #   scripts/soak.sh status FOLDER   the containers, and the last lines of what was seen
 #   scripts/soak.sh heap FOLDER     which functions of the application hold its memory
+#   scripts/soak.sh clients FOLDER  takes the clients of a new build, and leaves the application and its
+#                                   database alone
 #   scripts/soak.sh stop            stops them, and keeps everything
 #   scripts/soak.sh remove          deletes the containers, the network and the database, but not
 #                                   FOLDER
@@ -15,7 +17,7 @@
 # SOAK_NAME (ironwire-soak) is how the containers begin, to have two beside each other. With
 # SOAK_NETWORK=ironwire-observability the application also sends its metrics, its log and one trace in 100 to
 # what scripts/observability.sh started. `heap FOLDER` prints which functions hold its memory.
-# SOAK_RESTART_SECONDS (21600) is how often the database stops, in turn in order and by a crash.
+# SOAK_COMMIT says of which commit new clients are, where there is no repository. SOAK_RESTART_SECONDS (21600) is how often the database stops, in turn in order and by a crash.
 
 set -euo pipefail
 name=${SOAK_NAME:-ironwire-soak}
@@ -24,11 +26,18 @@ every=${SOAK_RESTART_SECONDS:-21600}
 postgres=postgres:17.12-alpine
 base=gcr.io/distroless/cc-debian13:nonroot
 folder=${2:-}
-if [ "${1:-}" = start ] || [ "${1:-}" = status ] || [ "${1:-}" = heap ]; then
+if [ "${1:-}" = start ] || [ "${1:-}" = status ] || [ "${1:-}" = heap ] || [ "${1:-}" = clients ]; then
   [ -n "$folder" ] || { echo "usage: $0 $1 FOLDER" >&2; exit 2; }
   folder=$(realpath -m "$folder")
 fi
 exists() { docker container inspect "$1" > /dev/null 2>&1; }
+
+# Its clients run the program in this folder.
+make_load() {
+  docker create --name "$name-load" "${limits[@]}" --memory 128m --memory-swap 128m --read-only \
+    --cap-drop ALL --volume "$1:/app:ro" --volume "$folder/results:/results" \
+    --env RUST_LOG=warn "$base" /app/soak load /app /results > /dev/null
+}
 
 # What each container may use. The log of one has 2 files of 5 MB.
 limits=(--network "$name" --restart unless-stopped --cpus 0.5 --cpu-shares 64 --pids-limit 100
@@ -93,12 +102,21 @@ case ${1:-} in
       [ -z "$network" ] || docker network connect "$network" "$name-app"
     fi
     if ! exists "$name-load"; then
-      docker create --name "$name-load" "${limits[@]}" --memory 128m --memory-swap 128m --read-only \
-        --cap-drop ALL --volume "$folder/app:/app:ro" --volume "$folder/results:/results" \
-        --env RUST_LOG=warn "$base" /app/soak load /app /results > /dev/null
+      make_load "$folder/app"
     fi
     docker start "$name-db" "$name-app" "$name-load" > /dev/null
     echo "$name runs, from commit $(cat "$folder/commit")"
+    ;;
+  clients)
+    exists "$name-app" || { echo "$name does not run" >&2; exit 1; }
+    new=$folder/clients-${SOAK_COMMIT:-$(git describe --always --dirty)}
+    umask 022
+    mkdir -p "$new"
+    cp framework/target/release/soak framework/core-lib/libironwire_core.so "$folder/app/cert" "$new/"
+    ! exists "$name-load" || docker rm --force "$name-load" > /dev/null
+    make_load "$new"
+    docker start "$name-load" > /dev/null
+    echo "$(date -u +%s) the clients are of ${new##*-} now" >> "$folder/clients"
     ;;
   status)
     docker ps --all --filter "name=^$name-" --format '{{.Names}}: {{.Status}}'
@@ -121,7 +139,7 @@ case ${1:-} in
     docker network rm "$name" > /dev/null 2>&1 || true
     ;;
   *)
-    echo "usage: $0 start FOLDER | status FOLDER | heap FOLDER | stop | remove" >&2
+    echo "usage: $0 start FOLDER | clients FOLDER | status FOLDER | heap FOLDER | stop | remove" >&2
     exit 2
     ;;
 esac
