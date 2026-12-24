@@ -10,6 +10,8 @@ impl ironwire_ldap::DirectoryError
 pub fn ironwire_ldap::DirectoryError::is_temporary(&self) -> bool
 impl core::convert::From<ironwire_ldap::DirectoryError> for ironwire_web::error::AppError
 pub fn ironwire_web::error::AppError::from(ironwire_ldap::DirectoryError) -> ironwire_web::error::AppError
+impl core::convert::From<ironwire_ldap::DirectoryError> for ironwire_web::error::BoxError
+pub fn ironwire_web::error::BoxError::from(ironwire_ldap::DirectoryError) -> ironwire_web::error::BoxError
 impl core::fmt::Display for ironwire_ldap::DirectoryError
 pub fn ironwire_ldap::DirectoryError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl ironwire_web::response::IntoResponse for ironwire_ldap::DirectoryError

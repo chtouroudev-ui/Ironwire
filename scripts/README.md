@@ -61,6 +61,8 @@
 - `postgres.sh start|stop|remove`: a PostgreSQL in a container of its own, on
   127.0.0.1 only, for the tests of `framework/`.
 - `new-app.sh DIRECTORY`: makes a new application out of `framework/starter`.
+- `test-recipes.sh`: runs the tests of `framework/examples/recipes` on real servers, in containers
+  that it makes and deletes, and compiles the code in `llms.txt` and `framework/starter/AGENTS.md`.
 - `test-guide.sh`: runs the commands of `docs/getting-started.md` as they are
   written, from a clean clone.
 - `keycloak.sh start|remove`: a Keycloak in a container of its own, on 127.0.0.1

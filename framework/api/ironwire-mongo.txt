@@ -52,6 +52,8 @@ pub fn ironwire_mongo::MongoError::is_missing(&self) -> bool
 pub fn ironwire_mongo::MongoError::is_temporary(&self) -> bool
 impl core::convert::From<ironwire_mongo::MongoError> for ironwire_web::error::AppError
 pub fn ironwire_web::error::AppError::from(ironwire_mongo::MongoError) -> ironwire_web::error::AppError
+impl core::convert::From<ironwire_mongo::MongoError> for ironwire_web::error::BoxError
+pub fn ironwire_web::error::BoxError::from(ironwire_mongo::MongoError) -> ironwire_web::error::BoxError
 impl core::convert::From<mongodb::error::Error> for ironwire_mongo::MongoError
 pub fn ironwire_mongo::MongoError::from(mongodb::error::Error) -> ironwire_mongo::MongoError
 impl core::fmt::Display for ironwire_mongo::MongoError

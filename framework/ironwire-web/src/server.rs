@@ -258,6 +258,13 @@ impl Drop for AddressPlace {
     }
 }
 
+/// Without the address, nobody knows what to change.
+async fn listen(address: SocketAddr, variables: &str) -> io::Result<TcpListener> {
+    TcpListener::bind(address).await.map_err(|error| {
+        io::Error::new(error.kind(), format!("cannot listen on {address}, which {variables} say: {error}"))
+    })
+}
+
 /// An application with its settings.
 #[derive(Clone)]
 pub struct Server(Arc<Shared>);
@@ -297,12 +304,12 @@ impl Server {
     /// or SIGINT, then stops as `serve` says.
     pub async fn run(self) -> io::Result<()> {
         let signal = stop_signal()?;
-        let listener = TcpListener::bind(self.0.config.address).await?;
+        let listener = listen(self.0.config.address, "HOST and PORT").await?;
         tracing::info!(address = %listener.local_addr()?, "listening");
         let quic = self.quic(&listener)?;
         #[cfg(feature = "tls")]
         if let Some(redirect) = self.0.tls.as_ref().and_then(|it| it.redirect.clone()) {
-            let other = TcpListener::bind(redirect.0.config.address).await?;
+            let other = listen(redirect.0.config.address, "HOST and HTTP_PORT").await?;
             tracing::info!(address = %other.local_addr()?, "listening, only to send browsers to HTTPS");
             let (tell, mut told) = watch::channel(());
             let stop = async {

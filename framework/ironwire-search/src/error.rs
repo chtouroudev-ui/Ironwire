@@ -1,6 +1,6 @@
 //! Why the server did not do it.
 
-use ironwire_web::{AppError, HeaderValue, IntoResponse, Response, StatusCode, header};
+use ironwire_web::{AppError, BoxError, HeaderValue, IntoResponse, Response, StatusCode, header};
 use std::fmt;
 
 /// Why the server did not do it.
@@ -57,6 +57,13 @@ impl fmt::Display for SearchError {
             }
             SearchError::Form(what) => write!(f, "search: {what}"),
         }
+    }
+}
+
+/// For `main`, which can return a `BoxError`.
+impl From<SearchError> for BoxError {
+    fn from(error: SearchError) -> BoxError {
+        error.to_string().into()
     }
 }
 

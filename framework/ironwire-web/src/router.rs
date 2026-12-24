@@ -338,7 +338,8 @@ fn check_pattern(pattern: &str) {
     assert!(pattern.starts_with('/'), "the pattern {pattern:?} does not start with a slash");
     assert!(
         pattern.bytes().all(|it| it.is_ascii_graphic() && !b"?#{}*".contains(&it)),
-        "the pattern {pattern:?} has a character that it cannot have; a parameter is written `:name`"
+        "the pattern {pattern:?} has a character that it cannot have; a parameter is one whole part between slashes, \
+         and is written `/users/:id`; there is no pattern for the rest of a path"
     );
     let mut names: Vec<&str> = pattern.split('/').filter_map(|it| it.strip_prefix(':')).collect();
     let is_name = |it: &&str| !it.is_empty() && it.bytes().all(|it| it.is_ascii_alphanumeric() || it == b'_');

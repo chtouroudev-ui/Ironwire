@@ -40,9 +40,20 @@ use std::sync::Arc;
 /// let app = Router::new().route("/", get(hello)).with_state(());
 /// # let _ = app;
 /// ```
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be an argument of a handler here",
+    label = "a request does not give this",
+    note = "`T` in `Json<T>`, `Form<T>`, `Path<T>` and `Query<T>` needs `#[derive(serde::Deserialize)]`",
+    note = "`T` in `State<T>` is the state that `with_state` gets, or a part of it with `impl FromRef<TheState> for T`",
+    note = "`T` in `Valid<Json<T>>` and `Valid<Form<T>>` needs `impl Validate for T` too"
+)]
 pub trait FromRequest<S>: Sized {
     /// The response if it cannot be read.
     type Rejection: IntoResponse;
+
+    /// Whether it takes the body. A body is there once, so a handler with two such arguments does
+    /// not compile. An argument of your own that takes the body has to say so.
+    const TAKES_BODY: bool = false;
 
     fn from_request(
         request: &mut Request,
@@ -53,6 +64,8 @@ pub trait FromRequest<S>: Sized {
 /// Gives a handler its error, instead of answering with it.
 impl<S: Sync, T: FromRequest<S>> FromRequest<S> for Result<T, T::Rejection> {
     type Rejection = Infallible;
+
+    const TAKES_BODY: bool = T::TAKES_BODY;
 
     async fn from_request(request: &mut Request, state: &S) -> Result<Self, Infallible> {
         Ok(T::from_request(request, state).await)
@@ -70,6 +83,30 @@ impl IntoResponse for Infallible {
 pub struct State<T>(pub T);
 
 /// How to get a part of a state.
+///
+/// ```
+/// # use ironwire_web::FromRef;
+/// #[derive(Clone)]
+/// struct Shop {
+///     name: &'static str,
+///     page_size: u32,
+/// }
+///
+/// #[derive(Clone)]
+/// struct PageSize(u32);
+///
+/// // Now a handler of an application with a `Shop` can take `State<PageSize>`.
+/// impl FromRef<Shop> for PageSize {
+///     fn from_ref(shop: &Shop) -> PageSize {
+///         PageSize(shop.page_size)
+///     }
+/// }
+/// ```
+#[diagnostic::on_unimplemented(
+    message = "the state `{S}` has no `{Self}` in it",
+    label = "not the state, nor a part of it",
+    note = "give `with_state` a `{Self}`, or write `impl FromRef<{S}> for {Self}`"
+)]
 pub trait FromRef<S> {
     fn from_ref(state: &S) -> Self;
 }
@@ -137,6 +174,8 @@ async fn whole_body(request: &mut Request) -> Result<Bytes, AppError> {
 impl<S: Sync> FromRequest<S> for Bytes {
     type Rejection = AppError;
 
+    const TAKES_BODY: bool = true;
+
     async fn from_request(request: &mut Request, _: &S) -> Result<Self, AppError> {
         whole_body(request).await
     }
@@ -145,6 +184,8 @@ impl<S: Sync> FromRequest<S> for Bytes {
 /// 400 if it is not UTF-8.
 impl<S: Sync> FromRequest<S> for String {
     type Rejection = AppError;
+
+    const TAKES_BODY: bool = true;
 
     async fn from_request(request: &mut Request, _: &S) -> Result<Self, AppError> {
         let bytes = Vec::from(whole_body(request).await?);
@@ -166,6 +207,8 @@ pub struct Form<T>(pub T);
 
 impl<S: Sync, T: DeserializeOwned> FromRequest<S> for Form<T> {
     type Rejection = AppError;
+
+    const TAKES_BODY: bool = true;
 
     async fn from_request(request: &mut Request, _: &S) -> Result<Self, AppError> {
         let kind = request.headers().get(header::CONTENT_TYPE).and_then(|it| it.to_str().ok());
@@ -237,6 +280,8 @@ fn json_field(error: &serde_path_to_error::Error<serde_json::Error>) -> InvalidF
 impl<S: Sync, T: DeserializeOwned> FromRequest<S> for Json<T> {
     type Rejection = AppError;
 
+    const TAKES_BODY: bool = true;
+
     async fn from_request(request: &mut Request, _: &S) -> Result<Self, AppError> {
         if !is_json(request.headers()) {
             let error = AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE);
@@ -297,9 +342,11 @@ impl<S: Sync> FromRequest<S> for HeaderMap {
     }
 }
 
-/// The whole request. The arguments after it find it empty.
+/// The whole request, with its body. The arguments after it find it empty.
 impl<S: Sync> FromRequest<S> for Request {
     type Rejection = Infallible;
+
+    const TAKES_BODY: bool = true;
 
     async fn from_request(request: &mut Request, _: &S) -> Result<Self, Infallible> {
         Ok(std::mem::replace(request, Request::new(Body::default())))

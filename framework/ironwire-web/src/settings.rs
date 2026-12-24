@@ -37,7 +37,7 @@ where
 
 /// The value of a variable, which has to have one.
 pub fn required(variable: &impl Fn(&str) -> Option<String>, name: &str) -> io::Result<String> {
-    optional(variable, name)?.ok_or_else(|| invalid(format!("the variable {name} is not set")))
+    optional(variable, name)?.ok_or_else(|| invalid(format!("the variable {name} is not set, or is empty")))
 }
 
 /// Values with commas between them.

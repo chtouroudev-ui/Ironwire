@@ -89,7 +89,7 @@ fn how_values_are_written() {
     let settings = Files::new(&[("config.toml", text)]).read(&[]).unwrap();
     let all = ["A", "B", "C", "D", "E", "F", "G"].map(|it| settings.get(it).unwrap());
     assert_eq!(all, ["x y", "1.5", "true", "2026-12-22T10:00:00Z", "a,b,3", "", "q\""]);
-    assert_eq!(settings.required("F").unwrap_err().to_string(), "the variable F is not set");
+    assert_eq!(settings.required("F").unwrap_err().to_string(), "the variable F is not set, or is empty");
 }
 
 #[test]

@@ -34,6 +34,8 @@ pub fn ironwire_redis::RedisError::driver(&self) -> core::option::Option<&redis:
 pub fn ironwire_redis::RedisError::is_temporary(&self) -> bool
 impl core::convert::From<ironwire_redis::RedisError> for ironwire_web::error::AppError
 pub fn ironwire_web::error::AppError::from(ironwire_redis::RedisError) -> ironwire_web::error::AppError
+impl core::convert::From<ironwire_redis::RedisError> for ironwire_web::error::BoxError
+pub fn ironwire_web::error::BoxError::from(ironwire_redis::RedisError) -> ironwire_web::error::BoxError
 impl core::convert::From<redis::errors::redis_error::RedisError> for ironwire_redis::RedisError
 pub fn ironwire_redis::RedisError::from(redis::errors::redis_error::RedisError) -> ironwire_redis::RedisError
 impl core::fmt::Display for ironwire_redis::RedisError

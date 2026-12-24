@@ -52,6 +52,8 @@ module was tested, and what it relies on: [docs/trust.md](../docs/trust.md).
 Beside the modules:
 
 - `starter`: what `scripts/new-app.sh` makes a new application of.
+- [`examples/recipes`](examples/recipes/README.md): **one small, whole, tested application for each task, to copy
+  from.** Language models find them through [`llms.txt`](../llms.txt).
 - `examples/crud`: a sample application, see [below](#the-sample-application).
   `examples/soak`: an application and its clients that run for weeks, see
   [docs/soak.md](../docs/soak.md).
@@ -104,7 +106,7 @@ async fn main() -> std::io::Result<()> {
 
   ```rust
   .before_body(async |auth: Auth, request: Request<()>| {
-      auth.authenticate(request.method(), request.headers()).await.map(drop)
+      auth.authenticate(request.method(), request.headers(), request.extensions()).await.map(drop)
   })
   ```
 - **Slow clients**: a new connection has `FIRST_REQUEST_TIMEOUT_SECONDS` to begin a

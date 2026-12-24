@@ -9,6 +9,12 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 
 ### Added
 
+- For language models that write applications: [`llms.txt`](llms.txt), an `AGENTS.md` in each new application, and
+  [a small tested application for each task](framework/examples/recipes/README.md).
+- `ironwire-web`: the compiler says more about what is wrong with a handler, its arguments and its result, and
+  the server at its start which address it cannot have.
+- `FromRequest::TAKES_BODY`. An argument of your own that takes the body should set it.
+- `?` turns an `AppError`, `DataError`, `MongoError` and so on into a `BoxError`, so that `main` can use it.
 - The template for an application can put HTTPS in front of it (`docker compose --profile https`), and
   `docs/getting-started.md` goes on to a server.
 - `scripts/fuzz-framework.sh` fuzzes what reads bytes from outside, with eight targets.
@@ -16,6 +22,9 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 
 ### Changed
 
+- `ironwire-test`: a `Host` that a test sends takes the place of `Host: test`, and is no second one.
+- `ironwire-web`: a handler with two arguments that take the body does not compile. Before, the second one always
+  found it empty.
 - The template for an application uses PostgreSQL 17.12 instead of 17.6 (#139).
 - Not shown in the documents any more, and no promise: `log_layer`, `upgrade::is_https` and
   `trace::{Tracer, set_tracer, adopt, inject}` of `ironwire-web`, and `testing` of `ironwire-messaging`. They
@@ -23,6 +32,7 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 
 ### Fixed
 
+- `ironwire-graphql`: its documents did not say that an application needs `async-graphql` as a dependency of its own.
 - The container image of an application from the template builds again. It did not since 0.13.0:
   [what to change](docs/upgrading.md#from-012-to-013) in one that you have.
 - `ironwire-web`: whether a request line with a version such as `HTTP/2.0` got 505 or 400 could depend on how

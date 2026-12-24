@@ -16,7 +16,7 @@ impl TestDatabase {
     /// If there is no such server.
     pub async fn create() -> TestDatabase {
         static COUNT: AtomicU32 = AtomicU32::new(0);
-        let server = std::env::var("TEST_MONGODB_URL").expect("TEST_MONGODB_URL is not set");
+        let server = std::env::var("TEST_MONGODB_URL").expect("TEST_MONGODB_URL is not set: it is a MongoDB server whose user can make databases");
         let name = format!("test_{}_{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
         // `mongodb://user:password@host/?authSource=admin`
         let (start, options) = server.split_once("/?").expect("TEST_MONGODB_URL has no `/?`");

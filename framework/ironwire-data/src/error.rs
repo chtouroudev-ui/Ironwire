@@ -1,6 +1,6 @@
 //! Errors of the database as responses.
 
-use ironwire_web::{AppError, HeaderValue, IntoResponse, Response, StatusCode, header};
+use ironwire_web::{AppError, BoxError, HeaderValue, IntoResponse, Response, StatusCode, header};
 use sea_orm::{DbErr, RuntimeErr, SqlErr};
 use std::fmt;
 use std::sync::Arc;
@@ -69,6 +69,13 @@ impl From<DbErr> for DataError {
 impl From<sqlx::Error> for DataError {
     fn from(error: sqlx::Error) -> DataError {
         DataError(DbErr::Query(RuntimeErr::SqlxError(Arc::new(error))))
+    }
+}
+
+/// For `main`, which can return a `BoxError`.
+impl From<DataError> for BoxError {
+    fn from(error: DataError) -> BoxError {
+        error.0.into()
     }
 }
 

@@ -3,8 +3,11 @@
 //!
 //! UNPROVEN: this crate is Rust. See `docs/trust.md`.
 //!
+//! An application needs `async-graphql = { version = "7.2", default-features = false }` among its own
+//! dependencies too: what `#[Object]` and the others write asks for a crate of that name.
+//!
 //! ```no_run
-//! use ironwire_graphql::async_graphql::{self, Context, EmptyMutation, Object};
+//! use async_graphql::{Context, EmptyMutation, Object};
 //! use ironwire_graphql::{Answer, Graph, GraphRequest};
 //! use ironwire_web::{AppError, Router, State, post};
 //!

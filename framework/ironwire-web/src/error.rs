@@ -158,6 +158,16 @@ impl<E: std::error::Error + Send + Sync + 'static> From<E> for AppError {
     }
 }
 
+/// For `main`, which can return a `BoxError`: the text has the cause too.
+impl From<AppError> for BoxError {
+    fn from(error: AppError) -> BoxError {
+        match error.causes() {
+            causes if causes.is_empty() => error.to_string().into(),
+            causes => format!("{error}: {causes}").into(),
+        }
+    }
+}
+
 impl Serialize for InvalidField {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut out = serializer.serialize_struct("InvalidField", 2)?;

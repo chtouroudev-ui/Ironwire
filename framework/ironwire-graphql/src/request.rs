@@ -34,6 +34,8 @@ impl GraphRequest {
 impl<S: Sync> FromRequest<S> for GraphRequest {
     type Rejection = AppError;
 
+    const TAKES_BODY: bool = true;
+
     async fn from_request(
         request: &mut ironwire_web::Request,
         state: &S,

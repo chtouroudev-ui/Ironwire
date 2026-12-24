@@ -10,7 +10,7 @@
 # the library here either.
 #
 # What needs a database or another server is not run here, but for a new application and its own
-# database: scripts/README.md says how to.
+# database, and for the examples to copy from: scripts/README.md says how to.
 name: framework
 
 on:
@@ -101,6 +101,26 @@ jobs:
         run: rustup component add clippy
       - name: Each command of the guide that needs no server
         run: scripts/test-guide.sh
+
+  # The examples to copy from, on real servers, and the code in the documents for language models.
+  recipes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The proven core, prebuilt and checked
+        run: scripts/fetch-core.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: framework
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Each example, with its servers in containers
+        run: scripts/test-recipes.sh
 
   advisories:
     runs-on: ubuntu-24.04

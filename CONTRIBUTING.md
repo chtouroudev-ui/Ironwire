@@ -24,7 +24,13 @@ claim in this repository honest.
    `docs/trust.md`, and a module of the framework to the table in
    `framework/README.md`. A change in `ffi/` or `framework/ironwire-core`
    also checks the rules in `ffi/README.md`.
-7. **English only** in code, comments, docs, issues and commit messages.
+7. **A module of the framework comes with what a newcomer copies**, in the same
+   pull request: a small, whole, tested application in
+   `framework/examples/recipes`, and its line in the `README.md` there and in
+   `llms.txt`. What does not exist any more, or exists now, changes in
+   `framework/starter/AGENTS.md` too. Many applications are written by a
+   language model, which has nothing but these files.
+8. **English only** in code, comments, docs, issues and commit messages.
 
 ## Workflow
 

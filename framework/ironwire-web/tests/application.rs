@@ -270,7 +270,7 @@ fn bad_routes_panic_at_the_start() {
         ("items", "does not start"),
         ("/a b", "cannot have"),
         ("/a\nGET /b", "cannot have"),
-        ("/{id}", "`:name`"),
+        ("/{id}", "`/users/:id`"),
         ("/:", "no valid name"),
         ("/:a/:a", "same name"),
     ] {
@@ -480,4 +480,19 @@ async fn streamed_bodies() {
     // A client can tell that a body is cut: the last chunk is missing.
     let answer = client.raw(b"GET /bad HTTP/1.1\r\nHost: a\r\n\r\n").await;
     assert!(answer.ends_with(b"\r\n\r\n2\r\nab\r\n"), "{}", String::from_utf8_lossy(&answer));
+}
+
+/// What `main` prints when it returns the error.
+#[tokio::test]
+async fn errors_at_the_start_say_what_to_change() {
+    let taken = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = taken.local_addr().unwrap();
+    let config = Config { address, ..Config::default() };
+    let error = Server::new(Router::new().with_state(()), config).run().await.unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::AddrInUse);
+    assert!(error.to_string().starts_with(&format!("cannot listen on {address}, which HOST and PORT say: ")), "{error}");
+
+    let error = AppError::conflict("There is one.").with_cause("the second try");
+    assert_eq!(BoxError::from(error).to_string(), "409 Conflict: There is one.: the second try");
+    assert_eq!(BoxError::from(AppError::not_found()).to_string(), "404 Not Found");
 }

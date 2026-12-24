@@ -18,7 +18,7 @@ impl TestDatabase {
     /// If it cannot be created.
     pub async fn create() -> TestDatabase {
         static COUNT: AtomicU32 = AtomicU32::new(0);
-        let server = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL is not set");
+        let server = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL is not set: it is a PostgreSQL server whose user can make databases");
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
         let name = format!("test_{}_{count}", std::process::id());
         let (start, _) = server.rsplit_once('/').expect("TEST_DATABASE_URL has no database");

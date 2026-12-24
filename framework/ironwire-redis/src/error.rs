@@ -1,6 +1,6 @@
 //! Errors of Redis as responses.
 
-use ironwire_web::{AppError, HeaderValue, IntoResponse, Response, StatusCode, header};
+use ironwire_web::{AppError, BoxError, HeaderValue, IntoResponse, Response, StatusCode, header};
 use redis::ErrorKind;
 use std::fmt;
 
@@ -70,6 +70,13 @@ impl From<redis::RedisError> for RedisError {
 impl From<Reason> for RedisError {
     fn from(reason: Reason) -> RedisError {
         RedisError(reason)
+    }
+}
+
+/// For `main`, which can return a `BoxError`.
+impl From<RedisError> for BoxError {
+    fn from(error: RedisError) -> BoxError {
+        error.to_string().into()
     }
 }
 

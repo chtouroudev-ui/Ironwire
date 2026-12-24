@@ -1,6 +1,6 @@
 //! Why a mail was not sent.
 
-use ironwire_web::{AppError, HeaderValue, IntoResponse, Response, StatusCode, header};
+use ironwire_web::{AppError, BoxError, HeaderValue, IntoResponse, Response, StatusCode, header};
 use std::fmt;
 
 /// Why a mail was not sent, or perhaps not.
@@ -52,6 +52,13 @@ impl fmt::Display for MailError {
             MailError::Refused(code) => write!(f, "mail: the server refused it ({code})"),
             MailError::Unsure => write!(f, "mail: the connection ended, and it may have arrived"),
         }
+    }
+}
+
+/// For `main`, which can return a `BoxError`.
+impl From<MailError> for BoxError {
+    fn from(error: MailError) -> BoxError {
+        error.to_string().into()
     }
 }
 
