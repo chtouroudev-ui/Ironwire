@@ -67,6 +67,22 @@ async fn run(collector: Collector) {
     assert!(!format!("{spans:?}").contains("hunter2") && !format!("{spans:?}").contains("hunter3"));
     assert!(find("request").is_empty());
 
+    // The line of the log about each answer is in the trace of its request, also if the server has given up.
+    let logs = collector.logs();
+    for (path, status, span) in [
+        ("/outer/ada", "200", outer),
+        ("/inner", "200", inner),
+        ("/broken", "500", &find("GET /broken")[0]),
+        ("/nowhere/hunter4", "404", nowhere.unwrap()),
+        ("/slow", "503", slow),
+    ] {
+        let line = logs.iter().find(|it| it.text == "answered" && it.attributes["path"] == path).unwrap();
+        assert_eq!((line.attributes["status"].as_str(), &line.trace), (status, &span.trace), "{path}");
+    }
+    let errors: Vec<_> = logs.iter().filter(|it| it.level == "ERROR").collect();
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert!([&find("GET /broken")[0], slow].iter().all(|span| errors.iter().any(|it| it.trace == span.trace)), "{errors:?}");
+
     let metrics = collector.metrics();
     let mut counted: Vec<_> = metrics.iter().filter(|it| it.name == "http.server.request.duration").collect();
     counted.sort_by_key(|it| it.attributes.get("http.route").cloned());
@@ -86,6 +102,9 @@ fn traces_and_metrics() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let collector = runtime.block_on(Collector::start());
     // SAFETY: the other threads are idle, and none reads a variable.
-    unsafe { std::env::set_var("OTEL_EXPORTER_OTLP_ENDPOINT", &collector.url) };
+    unsafe {
+        std::env::set_var("OTEL_EXPORTER_OTLP_ENDPOINT", &collector.url);
+        std::env::set_var("OTEL_LOGS_EXPORTER", "otlp");
+    }
     runtime.block_on(run(collector));
 }

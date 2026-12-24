@@ -2,7 +2,7 @@
 
 use http::StatusCode;
 use ironwire_web::measure::method as method_name;
-use ironwire_web::trace::{RouteName, adopt};
+use ironwire_web::trace::{AnswerSpan, RouteName, adopt};
 use ironwire_web::{Request, Response};
 use opentelemetry::metrics::Histogram;
 use opentelemetry::trace::TraceContextExt;
@@ -120,6 +120,9 @@ where
         let context = span.context();
         if context.span().span_context().is_valid() {
             span.record("trace_id", display(context.span().span_context().trace_id()));
+        }
+        if let Some(place) = request.extensions().get::<AnswerSpan>() {
+            place.set(&span);
         }
         let route = RouteName::default();
         request.extensions_mut().insert(route.clone());

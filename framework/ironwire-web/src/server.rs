@@ -5,6 +5,7 @@ use crate::error::Raised;
 use crate::extract::{PeerAddr, RequestId};
 use crate::measure::{self, Apart, Reading, Source};
 use crate::router::{App, BeforeBody};
+use crate::trace::AnswerSpan;
 use crate::{AppError, Config, IntoResponse, Request, Response};
 #[cfg(feature = "tls")]
 use crate::{
@@ -715,6 +716,11 @@ pub(crate) async fn answer(mut request: Request, peer: Option<SocketAddr>, share
     let context = Context { shared: shared.clone(), id: id.clone(), peer };
     request.extensions_mut().insert(context.clone());
     let span = tracing::info_span!("request", id = &*id.0);
+    let inner = AnswerSpan::wanted();
+    if let Some(inner) = &inner {
+        request.extensions_mut().insert(inner.clone());
+    }
+    let answer_span = || inner.as_ref().and_then(AnswerSpan::get).unwrap_or(&span);
     let line = shared.config.access_log.then(|| (request.method().clone(), request.uri().path().to_string()));
 
     let mut response = async {
@@ -740,14 +746,14 @@ pub(crate) async fn answer(mut request: Request, peer: Option<SocketAddr>, share
             Ok(Err(error)) => error,
             Err(elapsed) => AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause(elapsed),
         };
-        settle(error.into_response(), Some(&context))
+        answer_span().in_scope(|| settle(error.into_response(), Some(&context)))
     }
     .instrument(span.clone())
     .await;
 
     shared.finish(&mut response, &id);
     if let Some((method, path)) = line {
-        let _entered = span.enter();
+        let _entered = answer_span().enter();
         let milliseconds = start.elapsed().as_micros() as f64 / 1000.0;
         tracing::info!(method = method.as_str(), path, status = response.status().as_u16(), milliseconds, "answered");
     }
