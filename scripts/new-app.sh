@@ -38,7 +38,7 @@ cp "$framework/Cargo.lock" "$framework/rust-toolchain.toml" "$directory/"
 cd "$directory"
 sed -i "s|\"\\.\\./ironwire-|\"$framework/ironwire-|" Cargo.toml
 sed -i "s|\"\\.\\./core-lib\", relative = true|\"$framework/core-lib\"|" .cargo/config.toml
-sed -i "s|\"\\.\\./\"|\"$framework\"|g" compose.yaml
+sed -i "s|\"\\.\\./\"|\"$framework\"|g; s|\"\\.\\./\\.\\./ffi\"|\"${framework%/framework}/ffi\"|" compose.yaml
 sed -i "s/starter/$name/g" Cargo.toml Dockerfile README.md compose.yaml
 sed -i "s/starter/${name//-/_}/g" src/main.rs tests/api.rs
 # PostgreSQL reads it as a user of its own.

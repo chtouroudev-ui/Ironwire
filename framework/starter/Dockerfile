@@ -1,6 +1,6 @@
 # The application in an image of its own, without a shell, run by a user that is
-# not root. `docker compose` builds it, since it needs the folder `framework` of
-# Ironwire as a second context: see compose.yaml.
+# not root. `docker compose` builds it, since it needs the folders `framework` and
+# `ffi` of Ironwire besides: see compose.yaml.
 #
 # The two images below are tags that get security fixes: build again, with
 # `docker compose build --pull`, to have them. To pin one by its digest is safer
@@ -10,6 +10,8 @@ FROM rust:1-slim-trixie AS build
 ARG IRONWIRE
 WORKDIR /app
 COPY --from=ironwire . ${IRONWIRE}/
+# `ironwire-core` checks that the library was built from it.
+COPY --from=interface src/lib.rt ${IRONWIRE}/../ffi/src/lib.rt
 COPY . .
 RUN cargo build --release --locked \
  && mkdir /out \

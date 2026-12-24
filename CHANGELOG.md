@@ -9,6 +9,8 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 
 ### Added
 
+- The template for an application can put HTTPS in front of it (`docker compose --profile https`), and
+  `docs/getting-started.md` goes on to a server.
 - `scripts/fuzz-framework.sh` fuzzes what reads bytes from outside, with eight targets.
 - The public items of each crate, in `framework/api/`, and the rules for versions (`docs/stability.md`).
 
@@ -21,6 +23,8 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 
 ### Fixed
 
+- The container image of an application from the template builds again. It did not since 0.13.0:
+  [what to change](docs/upgrading.md#from-012-to-013) in one that you have.
 - `ironwire-web`: whether a request line with a version such as `HTTP/2.0` got 505 or 400 could depend on how
   its bytes arrived.
 

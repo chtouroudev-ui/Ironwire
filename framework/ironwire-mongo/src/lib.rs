@@ -1,5 +1,39 @@
 //! MongoDB for `ironwire-web` applications, with the official driver.
 //!
+//! ```no_run
+//! use ironwire_mongo::{Entity, Filter, Mongo, MongoConfig, ObjectId, Page, Repository};
+//! use ironwire_web::{AppError, BoxError, Config, Json, Path, Router, Server, State, get};
+//! use serde::{Deserialize, Serialize};
+//!
+//! #[derive(Serialize, Deserialize)]
+//! struct Item {
+//!     #[serde(rename = "_id")]
+//!     id: ObjectId,
+//!     name: String,
+//!     stock: i64,
+//! }
+//!
+//! impl Entity for Item {
+//!     const COLLECTION: &'static str = "items";
+//!     type Id = ObjectId;
+//! }
+//!
+//! const ITEMS: Repository<Item> = Repository::new();
+//!
+//! async fn named(State(db): State<Mongo>, Path(name): Path<String>) -> Result<Json<Vec<Item>>, AppError> {
+//!     let filter = Filter::new().eq("name", name).gt("stock", 0);
+//!     Ok(Json(ITEMS.find(&db, filter, Page::of(20).sort_by("_id")).await?))
+//! }
+//!
+//! #[tokio::main]
+//! async fn main() -> Result<(), BoxError> {
+//!     // `MONGODB_URL` says where it is.
+//!     let db = Mongo::connect(&MongoConfig::from_env()?).await?;
+//!     let app = Router::new().route("/items/:name", get(named)).with_state(db);
+//!     Ok(Server::new(app, Config::from_env()?).run().await?)
+//! }
+//! ```
+//!
 //! - `Mongo`: a pool of connections, which goes in the state of an application.
 //! - `Repository`: find, insert, save and delete the documents of one collection.
 //! - `Filter`: what to look for. A value in it is only ever a value, also if a

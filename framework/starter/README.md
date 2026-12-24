@@ -10,6 +10,7 @@ created, read, changed and deleted.
     cargo run                         # on http://127.0.0.1:8080
 
     docker compose up --build --wait app    # or in a container
+    docker compose --profile https up --build --wait    # and with HTTPS, on port 8443
 
 - `src/note.rs`: the table, its migration, and what each route does.
 - `src/lib.rs`: the routes.
