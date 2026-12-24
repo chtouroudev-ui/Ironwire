@@ -7,7 +7,7 @@ use ironwire_web::*;
 use std::path::{Path as FsPath, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -637,6 +637,111 @@ async fn a_bucket_of_others() {
     }
     // No half of a file can be read.
     assert!(matches!(store.head(&half).await, Err(object_store::Error::NotFound { .. })));
+}
+
+/// A bucket as Amazon has it, with names that the store of the other tests changes: any text, in the order of its bytes.
+struct Bucket {
+    names: Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
+    asked: Arc<AtomicUsize>,
+    begins_anywhere: Arc<AtomicBool>,
+    files: Files,
+}
+
+async fn bucket(names: impl IntoIterator<Item = String>) -> Bucket {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut config = ironwire_files::S3Config::new("b", "a", "s");
+    config.endpoint = Some(format!("http://{}", listener.local_addr().unwrap()));
+    let files = Files::new(FilesConfig::S3(config)).unwrap();
+    let bucket = Bucket { names: Arc::new(std::sync::Mutex::new(names.into_iter().collect())), asked: Arc::default(), begins_anywhere: Arc::new(true.into()), files };
+    let (names, asked, begins_anywhere) = (bucket.names.clone(), bucket.asked.clone(), bucket.begins_anywhere.clone());
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut request = Vec::new();
+            let mut part = [0; 4096];
+            // The body, if there is one, is short and ends with this.
+            while !request.ends_with(b"\r\n\r\n") && !request.ends_with(b"</Delete>") {
+                match stream.read(&mut part).await.unwrap_or_default() {
+                    0 => break,
+                    count => request.extend_from_slice(&part[..count]),
+                }
+                if request.starts_with(b"POST") && request.ends_with(b"\r\n\r\n") {
+                    request.extend_from_slice(b" ");
+                }
+            }
+            let request = String::from_utf8(request).unwrap();
+            let line = request.lines().next().unwrap_or_default().to_string();
+            let query = line.split(['?', ' ']).nth(2).unwrap_or_default().to_string();
+            let of = |name: &str| {
+                let value = query.split('&').find_map(|it| it.strip_prefix(&format!("{name}=")))?;
+                Some(value.replace("%2F", "/").replace("%23", "#").replace('+', " "))
+            };
+            let body = match names.lock().unwrap() {
+                names if line.starts_with("GET") => {
+                    asked.fetch_add(1, Ordering::SeqCst);
+                    // The token is the last name of the page before.
+                    let after = of("continuation-token").or_else(|| of("start-after").filter(|_| begins_anywhere.load(Ordering::SeqCst))).unwrap_or_default();
+                    let prefix = of("prefix").unwrap_or_default();
+                    let most: usize = of("max-keys").map_or(1000, |it| it.parse().unwrap());
+                    let found: Vec<_> = names.iter().filter(|it| **it > after && it.starts_with(&prefix)).collect();
+                    let more = match found.get(most) {
+                        Some(_) => format!("<NextContinuationToken>{}</NextContinuationToken>", found[most - 1]),
+                        None => String::new(),
+                    };
+                    let one = |it: &&String| format!("<Contents><Key>{it}</Key><Size>1</Size><LastModified>2020-01-01T00:00:00Z</LastModified></Contents>");
+                    let found: String = found.iter().take(most).map(one).collect();
+                    format!("<ListBucketResult>{found}{more}</ListBucketResult>")
+                }
+                mut names if line.starts_with("POST") => {
+                    let keys = request.split("<Key>").skip(1).map(|it| it.split("</Key>").next().unwrap().to_string());
+                    let gone: String = keys.map(|it| { names.remove(&it); format!("<Deleted><Key>{it}</Key></Deleted>") }).collect();
+                    format!("<DeleteResult>{gone}</DeleteResult>")
+                }
+                mut names => {
+                    names.remove(line.split([' ', '?']).nth(1).unwrap().trim_start_matches("/b/"));
+                    String::new()
+                }
+            };
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = stream.write_all(format!("{head}{body}").as_bytes()).await;
+        }
+    });
+    bucket
+}
+
+/// Names that no file can have here, wherever they are in the list, and many of them.
+#[tokio::test]
+async fn names_that_are_none() {
+    let ours: Vec<String> = (0..2500u128).map(|it| format!("{:032x}", it << 116)).collect();
+    let foreign = ["/zz", "/zz/", "!//b", "-//b", "-", "//b", "a//b", "a//b/", "a///", "0//x", "00/../x", "./x", "e/", "e//", "f//", "zz//z", "~/x", "folder/", "folder//"];
+    let many = (0..300).map(|it| format!("{:03x}5//{it}", it * 7));
+    let foreign: std::collections::BTreeSet<_> = foreign.iter().map(|it| it.to_string()).chain(many).chain((0..1000).map(|it| format!("zz//{it}"))).collect();
+    let deep = [format!("folder/{:032x}", 1), format!("folder/-a/{:032x}", 1), format!("folder/z//{:032x}", 1), format!("folder//{:032x}", 1)];
+    let bucket = bucket(ours.iter().chain(&foreign).chain(&deep).cloned()).await;
+    let seen = std::sync::Mutex::new(Vec::new());
+    let known = async |keys: &[String]| {
+        seen.lock().unwrap().extend_from_slice(keys);
+        Ok(vec![ours[7].clone(), ours[2499].clone()])
+    };
+    // Only what is in the folder.
+    assert_eq!(bucket.files.folder("folder").sweep(LONG, async |_| Ok(Vec::new())).await.unwrap(), 2);
+    assert!(deep[..2].iter().all(|it| !bucket.names.lock().unwrap().contains(it)));
+    assert_eq!(bucket.files.sweep(LONG, known).await.unwrap(), 2498);
+    let mut seen = seen.into_inner().unwrap();
+    seen.sort();
+    assert_eq!(seen, ours, "each once");
+    let left = foreign.iter().chain(&deep[2..]).chain([&ours[7], &ours[2499]]).cloned().collect();
+    assert_eq!(*bucket.names.lock().unwrap(), left);
+    let asked = bucket.asked.load(Ordering::SeqCst);
+    assert!(asked < 2000, "{asked}");
+    // Without a name in the way, no more than it has pages.
+    let plain = self::bucket(ours.iter().cloned()).await;
+    assert_eq!(plain.files.sweep(LONG, async |keys| Ok(keys.to_vec())).await.unwrap(), 0);
+    assert_eq!(plain.asked.load(Ordering::SeqCst), 4);
+    // A store that always begins at the front: an error, and no search without end.
+    plain.names.lock().unwrap().insert("5//x".into());
+    plain.begins_anywhere.store(false, Ordering::SeqCst);
+    let end = tokio::time::timeout(Duration::from_secs(20), plain.files.sweep(LONG, async |keys| Ok(keys.to_vec()))).await;
+    assert!(end.unwrap().is_err());
 }
 
 #[tokio::test]

@@ -1574,8 +1574,7 @@ Router::new()
 
 **Give the bucket a rule that ends multipart uploads that are not complete after a day**: a killed process leaves its own
 there, up to the size of the file, and they cost money. No list of files shows them, and `sweep` does not see them. On a disk,
-`sweep` removes them. It is best if the bucket is only for these files: a name of somebody
-else with an empty part, such as `a//b`, ends the list, and with it the `sweep`, with an error.
+`sweep` removes them.
 
 What it does not do: parts of a file (`Range`), so a film cannot be wound forward from a disk; uploads that go on after a break;
 uploads from the browser right into the bucket; a search for viruses; smaller pictures; encryption on a disk; the roles of
