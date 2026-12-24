@@ -38,6 +38,9 @@ No warning is no proof. It does not see what grows by less than `GROWTH_MEMORY_M
 `GROWTH_WINDOW_HOURS` (72), what grows by less than a tenth of what it was in that time, or what kills the program before it has seen enough: with the settings as they are, that
 takes about an hour.
 
+The dashboard "Memory and leaks" of [the kit with Grafana](../framework/README.md#to-look-at-it) shows the same numbers over days, with
+the growth per hour.
+
 ## 2. Say what you know
 
 Only you know your own maps and channels. Give each that has no limit to `watch`:

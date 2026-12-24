@@ -1,0 +1,25 @@
+# Takes what the applications send over OTLP, and gives it to the three stores.
+
+receivers:
+  otlp:
+    protocols:
+      http: { endpoint: "0.0.0.0:4318" }
+
+processors:
+  # Before all others: it says no when there is too much, instead of ending.
+  memory_limiter: { check_interval: 1s, limit_mib: 200, spike_limit_mib: 50 }
+
+exporters:
+  # While a store is away, this much waits in memory. What is more is lost.
+  otlp_http/metrics: { endpoint: "http://prometheus:9090/api/v1/otlp", tls: { insecure: true }, sending_queue: &queue { queue_size: 1000, batch: { flush_timeout: 2s, min_size: 2000, max_size: 4000, sizer: items } } }
+  otlp_http/traces: { endpoint: "http://tempo:4318", tls: { insecure: true }, sending_queue: *queue }
+  otlp_http/logs: { endpoint: "http://loki:3100/otlp", tls: { insecure: true }, sending_queue: *queue }
+
+service:
+  telemetry:
+    logs: { level: warn }
+    metrics: { level: none }
+  pipelines:
+    metrics: { receivers: [otlp], processors: [memory_limiter], exporters: [otlp_http/metrics] }
+    traces: { receivers: [otlp], processors: [memory_limiter], exporters: [otlp_http/traces] }
+    logs: { receivers: [otlp], processors: [memory_limiter], exporters: [otlp_http/logs] }

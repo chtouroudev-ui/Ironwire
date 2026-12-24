@@ -1,0 +1,82 @@
+# What somebody has to look at. Grafana shows them, on the page Overview and under Alerting. To be told by
+# mail or chat, add an Alertmanager to prometheus.yaml: that needs an address of yours.
+#
+# scripts/check-dashboards.py checks that each metric here exists.
+
+groups:
+  - name: ironwire
+    rules:
+      - alert: ErrorsOfServer
+        expr: |
+          sum by (job) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))
+            / sum by (job) (rate(http_server_request_duration_seconds_count[5m])) > 0.05
+          and sum by (job) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m])) > 0.05
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.job }}: {{ $value | humanizePercentage }} of the answers are errors" }
+
+      - alert: SlowAnswers
+        expr: |
+          histogram_quantile(0.95, sum by (job, le) (rate(http_server_request_duration_seconds_bucket[10m]))) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.job }}: one answer of twenty takes longer than {{ $value | humanizeDuration }}" }
+
+      - alert: PoolIsFull
+        expr: max by (job, instance) (db_client_connection_pending_requests) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.job }} on {{ $labels.instance }}: requests have waited for a connection of the database for 5 minutes" }
+
+      - alert: PoolTimeouts
+        expr: sum by (job) (increase(db_client_connection_timeouts_total[5m])) > 0
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.job }}: requests got no connection of the database" }
+
+      - alert: EventsNotSent
+        expr: max by (job) (ironwire_outbox_age_seconds) > 300
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.job }}: the oldest event has waited in the outbox for {{ $value | humanizeDuration }}" }
+
+      - alert: ConsumerIsBehind
+        expr: |
+          max by (job, messaging_consumer_group_name) (ironwire_events_lag) > 1000
+          and max by (job, messaging_consumer_group_name) (deriv(ironwire_events_lag[15m])) > 0
+        for: 15m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.job }}: {{ $value }} events wait for {{ $labels.messaging_consumer_group_name }}, and they get more" }
+
+      - alert: EventsGivenUp
+        expr: sum by (job, messaging_consumer_group_name) (increase(ironwire_events_given_up_total[10m])) > 0
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.job }}: {{ $labels.messaging_consumer_group_name }} has put events aside. Somebody has to look at them" }
+
+      - alert: ServiceIsLeftAlone
+        # A service is tried again now and then, and is not left alone in that moment.
+        expr: max by (job, server_address) (max_over_time(ironwire_client_circuits_open[2m])) > 0
+        for: 2m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.job }} does not call {{ $labels.server_address }} any more, since that does not work" }
+
+      - alert: MayLeak
+        expr: max by (job, instance, what) (ironwire_growing) > 0
+        for: 1m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.job }} on {{ $labels.instance }}: {{ $labels.what }} keeps growing, and may be a leak"
+          description: "docs/memory.md says what to do."
+
+      - alert: FewDescriptorsLeft
+        expr: max by (job, instance) (process_unix_file_descriptor_count / ironwire_process_descriptors_limit) > 0.8
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.job }} on {{ $labels.instance }} has {{ $value | humanizePercentage }} of the files and sockets that it may have" }
+
+      - alert: RestartsOften
+        # Those that keep their name, and those that get a new one.
+        expr: |
+          sum by (job) (resets(process_uptime_seconds[30m]))
+            + (count by (job) (count_over_time(process_uptime_seconds[30m])) - count by (job) (process_uptime_seconds)) > 2
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.job }} has started {{ $value }} times in 30 minutes" }

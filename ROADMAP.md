@@ -611,14 +611,14 @@ will be tested and not proven. From number 3 on, a module comes with its recipe 
    task](framework/examples/recipes/README.md), and compiler errors that say what to do.
    - Gate: a model with only the published documents writes a small service, with sign-in, database, events
      and tests, without help. [What was tried, and what that does not show](docs/llm-trial.md).
-2. **To see what an application does, and memory that grows.** Metrics of SQL, calls, events, jobs, caches,
+2. **To see what an application does, and memory that grows** (done). Metrics of SQL, calls, events, jobs, caches,
    connections and refusals, with labels that are bounded; traces of SQL without its values; the log over
    OTLP too; memory, descriptors, threads and tasks of the process. A watcher that says, in one clear
    warning, that something may be growing without end, and what; profiles of the heap, if asked for. Then a
    kit with Grafana that starts with one command, with dashboards and alerts.
    - Gate: programs that leak on purpose (a map, tasks, sockets, a channel that nobody reads) are each found
      and named, and healthy ones raise no warning. CI checks that the dashboards name metrics that exist.
-     The first half is done ([how to use it](docs/memory.md)); the kit with Grafana is next.
+     [How to use it](docs/memory.md), and [the kit](framework/README.md#to-look-at-it).
 3. **Limits for each client, and protection against doubles.** A rate limit by
    user, key or address, in memory or in Redis (429 with `Retry-After`); and
    `Idempotency-Key`, whose answer is kept in PostgreSQL in the transaction of

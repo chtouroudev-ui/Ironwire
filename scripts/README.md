@@ -53,8 +53,12 @@
   container image. Needs docker.
 - `browser-web.sh [FOLDER]`: asks that demo over HTTP/2 from Chromium, Firefox and WebKit, and over
   HTTP/3 from the first two, in the image of Playwright. Needs docker.
-- `soak.sh start|status|stop|remove`: an application that runs for weeks, with clients that check
+- `soak.sh start|status|heap|stop|remove`: an application that runs for weeks, with clients that check
   its answers, in containers with small limits: [docs/soak.md](../docs/soak.md).
+- `observability.sh start|stop|remove`: Grafana with metrics, traces, logs and alerts of applications, on 127.0.0.1
+  only: [framework/README.md](../framework/README.md#to-look-at-it). `check-dashboards.py` compares its dashboards
+  with the metrics that the code has, and CI runs it. `test-observability.sh` starts both it and `soak.sh`, and checks that each
+  query, the alerts and the links have an answer.
 - `bench-data.py BEFORE AFTER OUT`: compares two builds of
   `framework/examples/bench-crud` in turn, with the requests and the database
   of `bench/crud/run.py`.

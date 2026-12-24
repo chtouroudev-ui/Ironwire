@@ -1,0 +1,14 @@
+# It asks nobody: the collector sends. An application that is only asked (`/metrics` of ironwire-manage)
+# can be added under `scrape_configs`, with its token.
+
+global: { scrape_interval: 15s, evaluation_interval: 15s }
+
+rule_files: [alerts.yaml]
+
+otlp:
+  # So that they are labels of each number, and not only of `target_info`.
+  promote_resource_attributes: [service.version]
+
+storage:
+  # Two instances may send a little out of order.
+  tsdb: { out_of_order_time_window: 5m }

@@ -12,9 +12,10 @@ mod wire;
 
 use ironwire_web::BoxError;
 
+ironwire_heap::use_it!();
+
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<(), BoxError> {
-    ironwire_web::init_logging();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["certificate", folder] => {
@@ -24,7 +25,10 @@ async fn main() -> Result<(), BoxError> {
             Ok(())
         }
         ["app"] => app::run().await,
-        ["load", folder, results] => load::run(folder, results).await,
+        ["load", folder, results] => {
+            ironwire_web::init_logging();
+            load::run(folder, results).await
+        }
         _ => Err("see the first lines of examples/soak/src/main.rs".into()),
     }
 }

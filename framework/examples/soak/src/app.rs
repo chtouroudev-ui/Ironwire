@@ -4,6 +4,8 @@ use ironwire_cache::Cache;
 use ironwire_data::sea_orm_migration::prelude::*;
 use ironwire_data::{DataConfig, DataError, Database, sqlx};
 use ironwire_jobs::{Job, JobTables, Jobs, Schedule};
+use ironwire_manage::{Manage, ManageConfig};
+use ironwire_telemetry::{HttpLayer, Telemetry};
 use ironwire_web::{
     AppError, BoxError, Bytes, Config, Json, Path, Response, Router, SafeHeaders, Server, State, StatusCode, TlsConfig,
     get, post,
@@ -163,6 +165,8 @@ async fn itself(State(soak): State<Soak>) -> Result<Json<Itself>, AppError> {
 }
 
 pub async fn run() -> Result<(), BoxError> {
+    let telemetry = Telemetry::start("soak")?;
+    ironwire_heap::measure()?;
     let config = Config::from_env()?;
     let tls = TlsConfig::from_env()?.ok_or("TLS_CERT_FILE and TLS_KEY_FILE are not set")?;
     let mut secure = config.clone();
@@ -183,7 +187,7 @@ pub async fn run() -> Result<(), BoxError> {
     });
     let jobs = Jobs::new(db.clone()).add(prune).start();
 
-    let items = Cache::new(500, Duration::from_secs(60));
+    let items = Cache::new(500, Duration::from_secs(60)).named("items");
     let router = Router::new()
         .route("/items/:id", get(show).put(change))
         .route("/entries", post(add))
@@ -193,14 +197,19 @@ pub async fn run() -> Result<(), BoxError> {
         .route("/talk", get(talk))
         .route("/itself", get(itself))
         .ready_check(|soak: Soak| async move { soak.db.ping().await })
+        .layer(HttpLayer::new())
         .layer(SafeHeaders);
     let app = router.with_state(Soak { db: db.clone(), items, started: now() });
 
+    let manage = Manage::new("soak", env!("CARGO_PKG_VERSION")).heap(ironwire_heap::profile);
+    let manage = manage.start(ManageConfig::from_env()?).await?;
     let http = Server::new(app.clone(), config);
     let https = Server::with_tls(app, secure, &tls)?;
     let (one, two) = tokio::join!(http.run(), https.run());
     jobs.stop().await;
     db.close().await;
+    manage.stop().await;
+    telemetry.stop().await;
     one?;
     Ok(two?)
 }

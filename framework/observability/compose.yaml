@@ -1,0 +1,107 @@
+# Grafana with everything behind it, for one machine: metrics, traces, logs and alerts of the applications
+# that send them. scripts/observability.sh starts it, and makes the password.
+#
+# Only this machine reaches it: 127.0.0.1:3000 is Grafana, and 127.0.0.1:4318 where applications send to.
+# An application in a container joins the network `ironwire-observability`, and sends to http://collector:4318.
+
+name: ironwire-observability
+
+x-every: &every
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  # The log of each, or it could fill the disk.
+  logging: { driver: json-file, options: { max-size: 5m, max-file: "2" } }
+
+services:
+  collector:
+    <<: *every
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    container_name: ironwire-obs-collector
+    command: ["--config=/etc/collector.yaml"]
+    volumes: ["./collector.yaml:/etc/collector.yaml:ro"]
+    ports: ["127.0.0.1:${OTLP_PORT:-4318}:4318"]
+    networks: [apps, inside]
+    mem_limit: 256m
+    cpus: 1
+
+  prometheus:
+    <<: *every
+    image: prom/prometheus:v3.17.0
+    container_name: ironwire-obs-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yaml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=${METRICS_DISK:-2GB}
+      - --web.enable-otlp-receiver
+    volumes: ["./prometheus.yaml:/etc/prometheus/prometheus.yaml:ro", "./alerts.yaml:/etc/prometheus/alerts.yaml:ro", "metrics:/prometheus"]
+    networks: [inside]
+    mem_limit: 512m
+    cpus: 1
+
+  tempo:
+    <<: *every
+    image: grafana/tempo:2.10.11
+    container_name: ironwire-obs-tempo
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes: ["./tempo.yaml:/etc/tempo.yaml:ro", "traces:/var/tempo"]
+    networks: [inside]
+    mem_limit: 512m
+    cpus: 1
+
+  loki:
+    <<: *every
+    image: grafana/loki:3.6.24
+    container_name: ironwire-obs-loki
+    command: ["-config.file=/etc/loki.yaml"]
+    volumes: ["./loki.yaml:/etc/loki.yaml:ro", "logs:/loki"]
+    networks: [inside]
+    mem_limit: 512m
+    cpus: 1
+
+  grafana:
+    <<: *every
+    image: grafana/grafana:13.4.1
+    container_name: ironwire-obs-grafana
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/overview.json
+      GF_LOG_LEVEL: warn
+    secrets: [grafana_password]
+    volumes:
+      - ./grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./grafana/providers:/etc/grafana/provisioning/dashboards:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+    # It keeps nothing: what it shows is in the files above and in the three stores. A disk that is slow
+    # to write made its first start take minutes.
+    tmpfs: ["/tmp:size=64m", "/var/lib/grafana:size=128m,uid=472,gid=0,mode=0750"]
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
+    networks: [inside, outside]
+    mem_limit: 512m
+    cpus: 1
+
+networks:
+  # The applications see the collector and nothing else.
+  apps: { name: ironwire-observability }
+  # Without a way out: nothing here needs one.
+  inside: { internal: true }
+  # Only so that Docker can publish the port of Grafana.
+  outside: {}
+
+volumes:
+  metrics: {}
+  traces: {}
+  logs: {}
+
+secrets:
+  grafana_password: { file: ./.secrets/password }
