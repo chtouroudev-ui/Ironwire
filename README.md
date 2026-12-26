@@ -33,7 +33,7 @@ cover all of them, at the speed of hand-tuned Rust.
 
 | Part | Proven | Only tested | Assumed |
 |---|---|---|---|
-| **Reading requests**: `request_line`, `headers`, `body`, `request` | never panics, stays inside the buffer, gives exactly the answer of its specification, and a decided head never changes when more bytes come; **a body length is accepted only with exactly one framing field** | 205 request lines and 120 heads with their prefixes, hand-written inputs | the specs match RFC 9112 and RFC 9110 |
+| **Reading requests**: `request_line`, `headers`, `body`, `request` | never panics, stays inside the buffer, gives exactly the answer of its specification, and a decided head never changes when more bytes come; **a body length is accepted only with exactly one framing field** | 213 request lines and 120 heads with their prefixes, hand-written inputs | the specs match RFC 9112 and RFC 9110 |
 | **Routing**: `router` | equal to its spec; the index gives the same answer as the plain table; bad escapes, NUL and a hidden `/` in a parameter are refused | 92 inputs | the spec says what a route should match |
 | **Writing responses**: `response` | a header field that is written is read back as the same name and value, so **no header can be injected**; lengths read back as written | 51 inputs | the specs of `headers` and `body` |
 | **The connection**: `connection`, `lifecycle` | when it stays open; an answer only for a complete request; a time limit always ends it | sequences of events | the server reports what really happened |

@@ -11,7 +11,7 @@ _Written by `scripts/cards.py` from the sources and the build's outputs; do not 
 | Axioms | none: no verdict lists one (`*.verdict.axioms`) |
 | Admitted or postulated | none in `src/`, `specs/` or `proofs/` |
 | IO | `specs/Allows.antt`, proven by the build: `tests`: `unrestricted`; every other function: `no_more` |
-| Tests | 38 `#[test]` functions, proven like the rest |
+| Tests | 39 `#[test]` functions, proven like the rest |
 
 ## Public functions
 

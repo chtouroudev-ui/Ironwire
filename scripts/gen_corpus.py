@@ -18,7 +18,7 @@ import os
 MAX_LINE = 8192
 TCHAR = set(b"!#$%&'*+-.^_`|~0123456789"
             b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
-ENDINGS = {b"HTTP/1.1\r\n": "Http11", b"HTTP/1.0\r\n": "Http10"}
+ENDINGS = {b"HTTP/1.%d\r\n" % n: "Http10" if n == 0 else "Http11" for n in range(10)}
 
 
 def is_target_byte(c):
@@ -89,6 +89,7 @@ def valid_cases():
     cases.append(b"GET / HTTP/1.1\r\nHost: a\r\n\r\n")
     cases.append(b"POST /x HTTP/1.0\r\nContent-Length: 0\r\n\r\n")
     cases.append(b"GET / HTTP/1.1\r\n\x00\xff")
+    cases.extend(b"GET / HTTP/1.%d\r\n" % n for n in range(2, 10))
     return cases
 
 
@@ -106,7 +107,7 @@ def invalid_cases():
         b"GET  / HTTP/1.1\r\n", b"GET /a\tb HTTP/1.1\r\n", b"GET /a\x00 HTTP/1.1\r\n",
         b"GET /a\x7f HTTP/1.1\r\n", b"GET /caf\xc3\xa9 HTTP/1.1\r\n", b"GET /\r\n",
         b"GET /\n", b"GET /a\rb HTTP/1.1\r\n", b"GET /a\nb HTTP/1.1\r\n",
-        b"GET / HTTP/2.0\r\n", b"GET / HTTP/1.2\r\n", b"GET / HTTP/0.9\r\n",
+        b"GET / HTTP/2.0\r\n", b"GET / HTTP/1.10\r\n", b"GET / HTTP/0.9\r\n",
         b"GET / http/1.1\r\n", b"GET / HTTP/1.1\n", b"GET / HTTP/1.1 \r\n",
         b"GET / HTTP/1.1\r\r", b"GET / HTTP/11\r\n", b"GET / HTTP/1.x\r\n",
         b"GET / HTTP /1.1\r\n", b"GET /  HTTP/1.1\r\n", b"GET / HTTP/1.1\t\r\n",

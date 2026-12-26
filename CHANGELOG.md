@@ -55,6 +55,7 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 
 ### Fixed
 
+- The request-line parser reads HTTP/1.2 through HTTP/1.9 as HTTP/1.1 (#122).
 - `ironwire-graphql`: its documents did not say that an application needs `async-graphql` as a dependency of its own.
 - The container image of an application from the template builds again. It did not since 0.13.0:
   [what to change](docs/upgrading.md#from-012-to-013) in one that you have.

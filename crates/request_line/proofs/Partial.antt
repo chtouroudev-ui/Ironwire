@@ -10,9 +10,10 @@ from native.List use
 from std.Logic use inl, inr, ◌⊎◌
 from std.List use append_assoc
 from std.Path use ap, ◌∙◌
-from Rattle.request_line.specs.Stable use against-append, until_space-append, until_space-bound
+from Rattle.request_line.specs.Stable use until_space-append, until_space-bound
 from Rattle.request_line.specs use
-    against, http10_line_end, http11_line_end, is_tchar, is_target_byte, max_line,
+    against, crlf, http1_prefix, is_minor, minor_version, parse_minor, version_after,
+    http11_line_end, is_tchar, is_target_byte, max_line,
     parse_request_line, parse_unlimited, parse_version, until_space
 from Rattle.request_line.types use
     Piece, Complete, Invalid, Partial, Match, Matched, NeedMore, Mismatch, Ending, Line,
@@ -54,26 +55,44 @@ against-partial (q ∷ qs) (c ∷ cs) h =
     step true e ih = rw e (ih (rw e at h))
     step false e ih = absurd (cc (rw e at h))
 
+minor-complete : (r : List ℕ) → parse_minor r ≡ Ending.Partial
+  → (more : List ℕ) × (v : Version) × (parse_minor (r ++ more) ≡ Ending.Complete v)
+minor-complete [] h = (49 ∷ crlf, Http11, refl)
+minor-complete (c ∷ cs) h = go (is_minor c) refl
+  where
+    go : (b : Bool) → is_minor c ≡ b
+      → (more : List ℕ) × (v : Version) × (parse_minor ((c ∷ cs) ++ more) ≡ Ending.Complete v)
+    go false e = absurd (cc (rw e at h))
+    go true e = finish (against crlf cs) refl
+      where
+        finish : (a : Match) → against crlf cs ≡ a
+          → (more : List ℕ) × (v : Version) × (parse_minor ((c ∷ cs) ++ more) ≡ Ending.Complete v)
+        finish Matched r = absurd (cc (rw (e, r) at h))
+        finish NeedMore r = (drop (length cs) crlf, minor_version c, rw (e, against-partial crlf cs r) refl)
+        finish Mismatch r = absurd (cc (rw (e, r) at h))
+
+version-self : (pat : List ℕ) → version_after pat (pat ++ (49 ∷ crlf)) ≡ Ending.Complete Http11
+version-self [] = refl
+version-self (q ∷ qs) = grind (version-self qs)
+
+version-after-complete : (pat r : List ℕ) → version_after pat r ≡ Ending.Partial
+  → (more : List ℕ) × (v : Version) × (version_after pat (r ++ more) ≡ Ending.Complete v)
+version-after-complete [] r h = minor-complete r h
+version-after-complete (q ∷ qs) [] h = ((q ∷ qs) ++ (49 ∷ crlf), Http11, version-self (q ∷ qs))
+version-after-complete (q ∷ qs) (c ∷ cs) h =
+  step (eqb c q) refl (version-after-complete qs cs)
+  where
+    step : (b : Bool) → eqb c q ≡ b
+      → (version_after qs cs ≡ Ending.Partial
+         → (more : List ℕ) × (v : Version) × (version_after qs (cs ++ more) ≡ Ending.Complete v))
+      → (more : List ℕ) × (v : Version) × (version_after (q ∷ qs) ((c ∷ cs) ++ more) ≡ Ending.Complete v)
+    step true e ih = let done = ih (rw e at h) in (done.0, done.1, rw e done.2)
+    step false e ih = absurd (cc (rw e at h))
+
 -- A partial version and CRLF can be finished.
 pub version-complete : (r : List ℕ) → parse_version r ≡ Ending.Partial
   → (more : List ℕ) × (v : Version) × (parse_version (r ++ more) ≡ Ending.Complete v)
-version-complete r h = go (against http11_line_end r) refl
-  where
-    go : (a : Match) → against http11_line_end r ≡ a
-      → (more : List ℕ) × (v : Version) × (parse_version (r ++ more) ≡ Ending.Complete v)
-    go Matched e = absurd (cc (rw e at h))
-    go NeedMore e =
-      (drop (length r) http11_line_end, Http11, rw (against-partial http11_line_end r e) refl)
-    go Mismatch e = go10 (against http10_line_end r) refl
-      where
-        go10 : (a : Match) → against http10_line_end r ≡ a
-          → (more : List ℕ) × (v : Version) × (parse_version (r ++ more) ≡ Ending.Complete v)
-        go10 Matched e2 = absurd (cc (rw (e, e2) at h))
-        go10 NeedMore e2 =
-          (drop (length r) http10_line_end, Http10,
-           rw (against-append http11_line_end r (drop (length r) http10_line_end) (λ x. cc (e, x)), e,
-               against-partial http10_line_end r e2) refl)
-        go10 Mismatch e2 = absurd (cc (rw (e, e2) at h))
+version-complete r h = version-after-complete http1_prefix r h
 
 method-tail : (k : ℕ) (rest : List ℕ) → until_space is_tchar k (65 ∷ 32 ∷ rest) ≡ Complete (suc k)
 method-tail k rest = grind

@@ -96,6 +96,13 @@ async fn cuts_do_not_matter() {
 }
 
 #[tokio::test]
+async fn higher_minor_versions_use_http11() {
+    let client = client();
+    assert_eq!(answers(&client, "GET /hello HTTP/1.2\r\nHost: a\r\n\r\n").await, ok(&["hello"]));
+    assert_eq!(answers(&client, "GET /hello HTTP/1.9\r\nHost: a\r\n\r\n").await, ok(&["hello"]));
+}
+
+#[tokio::test]
 async fn requests_that_are_refused() {
     let client = client();
     let host = "Host: a\r\n";
