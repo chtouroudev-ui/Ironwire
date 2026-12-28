@@ -44,11 +44,11 @@ const TABLES: &str = "SELECT n.nspname || '.' || c.relname, c.relkind IN ('r', '
 
 /// Foreign keys by which one customer can reach the rows of another, since PostgreSQL does not ask the rules there: into a table
 /// with the rule, from one without it or without the column `tenant` on both sides; and out of one, if a change of the shared
-/// row changes those that point at it.
+/// row changes those that point at it. PostgreSQL repeats that of a table for each partition, which says nothing new.
 const REFERENCES: &str = "SELECT f.conrelid::regclass::text || ' (' || f.conname || ')' FROM pg_catalog.pg_constraint f
     LEFT JOIN pg_catalog.pg_policy a ON a.polrelid = f.conrelid AND a.polname = 'ironwire_tenant'
     LEFT JOIN pg_catalog.pg_policy b ON b.polrelid = f.confrelid AND b.polname = 'ironwire_tenant'
-    WHERE f.contype = 'f' AND CASE
+    WHERE f.contype = 'f' AND f.conparentid = 0 AND CASE
         WHEN b.oid IS NULL THEN a.oid IS NOT NULL AND (f.confdeltype NOT IN ('a', 'r') OR f.confupdtype NOT IN ('a', 'r'))
         ELSE a.oid IS NULL OR NOT EXISTS (
             SELECT FROM unnest(f.conkey, f.confkey) AS pair (here, there)

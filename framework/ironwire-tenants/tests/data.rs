@@ -316,6 +316,23 @@ async fn the_start_finds_what_is_open() {
         sql("DROP TABLE z".into()).await;
     }
 
+    // Partitions, which nobody reaches but through their tables.
+    sql(format!(
+        "CREATE TABLE big (id bigint, {TENANT_COLUMN}, PRIMARY KEY (tenant, id)) PARTITION BY LIST (tenant);
+        CREATE TABLE big_rest PARTITION OF big DEFAULT;
+        CREATE TABLE small (id bigint, {TENANT_COLUMN}, FOREIGN KEY (tenant, id) REFERENCES big (tenant, id) ON DELETE CASCADE)
+            PARTITION BY LIST (tenant);
+        CREATE TABLE small_rest PARTITION OF small DEFAULT; GRANT SELECT ON big, small TO {role}"
+    ))
+    .await;
+    let transaction = owner.begin().await.unwrap();
+    for table in ["big", "small"] {
+        protect(&SchemaManager::new(&transaction), table).await.unwrap();
+    }
+    transaction.commit().await.unwrap();
+    assert_eq!(check(&SHARED).await, "");
+    sql("DROP TABLE small, big".into()).await;
+
     // A column that takes `Acme` for `acme`.
     sql("CREATE COLLATION loose (provider = icu, locale = 'und-u-ks-level2', deterministic = false)".into()).await;
     sql("CREATE TABLE z (tenant text COLLATE loose NOT NULL)".into()).await;

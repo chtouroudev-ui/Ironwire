@@ -1725,7 +1725,8 @@ async fn orders(tenant: Tenant, State(shop): State<Shop>) -> Result<Json<Vec<Ord
   without the rule or a view that shows all, and you have not named it as shared, or if a foreign key reaches the rows of another
   customer: without `tenant` between two such tables, from a shared table to one of them, or with `CASCADE` to a shared one. So it needs a role of its own, which is not that of the migrations.
 - What the rules do not cover: SQL of somebody else (an injection can name another customer), `TRUNCATE`, functions with `SECURITY DEFINER`, and
-  that a `UNIQUE (email)` tells one customer that another has it. Say `UNIQUE (tenant, email)`. An `IDENTITY` counts for all: whoever gets the
+  that a `UNIQUE (email)` tells one customer that another has it. Say `UNIQUE (tenant, email)`. A shared row that a customer
+  cannot delete, because another one uses it, tells that too. An `IDENTITY` counts for all: whoever gets the
   orders 1 and 7 knows of five others. If that matters, take a random number or a UUID.
 - **Everywhere else, the key has to have the customer in it, and nothing checks that it does**:
 
