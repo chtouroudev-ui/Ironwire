@@ -109,6 +109,7 @@ service with Go, Node, Spring Boot and Python.
   has had no outside security review ([how to report a weakness](SECURITY.md)). Its modules are in
   [framework/README.md](framework/README.md#modules), and
   [docs/getting-started.md](docs/getting-started.md) starts a service with it.
+  [`examples/expenses`](framework/examples/expenses/README.md) is a whole application built with it, for friends who share expenses.
   [`llms.txt`](llms.txt) is for language models that write one.
 
 There is also `server/`, the experimental server in Rattle, whose I/O is not
