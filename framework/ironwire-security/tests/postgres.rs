@@ -4,7 +4,7 @@
 mod browser;
 mod common;
 
-use browser::{Browser, ORIGIN, application_with, config};
+use browser::{Browser, ORIGIN, application_with, config, signs_out_at};
 use common::{CLIENT, Provider, now};
 use ironwire_data::sea_orm_migration::prelude::*;
 use ironwire_data::testing::TestDatabase;
@@ -118,7 +118,7 @@ async fn instances_share_sessions() {
     // A sign-out at one is one at the other, at once.
     let mut copy = Browser { app: fourth, cookies: browser.cookies.clone() };
     assert_eq!(copy.get("/me").await.status(), 200);
-    assert_eq!(log_out(&mut browser).await, 303);
+    assert_eq!(log_out(&mut browser).await, 200);
     assert_eq!(copy.get("/me").await.status(), 401);
     world.end().await;
 }
@@ -260,7 +260,7 @@ async fn the_provider_ends_a_session_everywhere() {
     // The provider gets the ID token back from an instance that did not get it.
     other.app = first;
     let response = other.send("POST", "/logout", &[("Origin", ORIGIN)]).await;
-    assert!(response.header("location").contains("&id_token_hint=ey"), "{}", response.header("location"));
+    assert!(signs_out_at(&response).contains("&id_token_hint=ey"), "{}", signs_out_at(&response));
     world.end().await;
 }
 
@@ -352,7 +352,7 @@ async fn the_database_goes_away() {
     admin.admin(&format!("ALTER DATABASE {name} ALLOW_CONNECTIONS true")).await;
     assert_eq!(browser.get("/me").await.status(), 200);
     assert_eq!(late.get(&back).await.status(), 303);
-    assert_eq!(log_out(&mut browser).await, 303);
+    assert_eq!(log_out(&mut browser).await, 200);
     assert_eq!(browser.get("/me").await.status(), 401);
     admin.remove().await;
     world.end().await;

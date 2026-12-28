@@ -459,6 +459,40 @@ fn redirect(to: &str, cookies: impl IntoIterator<Item = HeaderValue>) -> Result<
     Ok(response)
 }
 
+/// A page that goes on to the provider by itself. A form of a page with `form-action 'self'` may lead to a page of
+/// this site, and no redirect from there to another one.
+fn go_on_to(url: &Url, cookie: HeaderValue) -> Response {
+    let mut to = String::new();
+    for it in url.as_str().chars() {
+        match it {
+            '&' => to.push_str("&amp;"),
+            '"' => to.push_str("&quot;"),
+            '\'' => to.push_str("&#39;"),
+            '<' => to.push_str("&lt;"),
+            '>' => to.push_str("&gt;"),
+            it => to.push(it),
+        }
+    }
+    let page = format!(
+        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Signing out</title>\
+         <meta http-equiv=\"refresh\" content=\"0;url={to}\"><p><a href=\"{to}\">Go on to sign out</a></p></html>"
+    );
+    let mut response = Response::new(page.into());
+    let headers = response.headers_mut();
+    let policy = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+    for (name, value) in [
+        (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+        (header::CONTENT_SECURITY_POLICY, policy),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::CACHE_CONTROL, "no-store"),
+        (header::REFERRER_POLICY, "no-referrer"),
+    ] {
+        headers.insert(name, HeaderValue::from_static(value));
+    }
+    headers.append(header::SET_COOKIE, cookie);
+    response
+}
+
 /// What to keep of new tokens. If there is no new refresh token, the old one
 /// stays good.
 fn kept_tokens(tokens: &Tokens, old_refresh: Option<String>) -> UserTokens {
@@ -614,7 +648,10 @@ impl Oidc {
         let record = record.as_ref();
         let provider = record.and_then(|it| self.providers.iter().find(|one| one.0.config.name == it.provider));
         let to = provider.zip(record).and_then(|(provider, record)| provider.logout_url(record));
-        redirect(to.as_ref().map_or("/", |it| it.as_str()), [cookie])
+        match to {
+            Some(url) => Ok(go_on_to(&url, cookie)),
+            None => redirect("/", [cookie]),
+        }
     }
 }
 
