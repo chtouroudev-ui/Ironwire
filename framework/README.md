@@ -1596,21 +1596,31 @@ audit.verify(&db, "", None).await?;                  // in a job each night: is 
 
 - `changed` keeps only the fields that are not the same, `created` and `deleted` all of them, `with` one more. A text of more
   than 2 KiB is kept as its length and hash. An entry with more than 256 KiB is an error, and undoes the change.
-- **Secrets are left out** by the name of the field: `password`, `secret`, `token`, `cookie` and so on, and what `hide("iban")`
-  names. The entry says only that they changed. A secret in a field with another name is written.
+  An item, an actor or another text of more than 512 bytes is a 422, and undoes it too.
+- **Secrets are left out** by the name of the field: `password`, `secret`, `token`, `cookie`, `pin` and so on, and what `hide("iban")`
+  names, which is `iban_number` and `customerIBAN` too. So is the value beside such a name, as in `{"name": "password", "value": "..."}`.
+  The entry says only that they changed. A secret in a field with another name is written, and so is one inside of a text.
 - **The application can add to the log, and cannot change it**, if it has a role of its own in the database:
   `AuditTables::new().for_role("shop_app")`, with migrations by another role. Without that it can, and says so at its start.
 - **A chain shows what somebody else changed.** Each entry gets a hash (HMAC-SHA-256 with `AUDIT_KEY`) of itself and of the one
-  before, within a second or so. `verify` finds one that was changed, moved, put in or taken out.
-- `find` reads the log by person, item, action and time. `export` streams it as lines of JSON, and `verify_export` checks
-  those without the database.
-- `keep(...)` deletes entries that are older, from the beginning of the chain on, and remembers where it began again.
+  before, within a second or so. `verify` finds one that was changed, moved or taken out, also at the beginning. If somebody
+  spoils the chain of one customer, those of the others go on, and an error is in the log of the application.
+- `find` reads the log by person, item, action and time, 4 MiB at a time; `Filter::before` gives the next ones. `export`
+  streams it as lines of JSON, four at a time for each instance, and `verify_export` checks those without the database.
+- Entries that are older go if both sides say so: `AuditTables::new().keep(two_years)`, for the database, which then lets the
+  application delete nothing that is younger, and `audit.keep(two_years)`, for the application, which reads what goes, stops at an entry
+  that is not what was written, and signs with the key where the chain begins from now on.
 - An entry can belong to a customer (`tenant`), who then has a chain of their own.
 
 What it does not say:
 
 - **Who has `AUDIT_KEY` can write a new chain**, so whoever controls the application can. It protects from who has the database.
 - Entries that are not chained yet, of the last second or so, can go without a trace.
+- **Who can write to the tables can add an entry**, and it is chained as any other. `Record::chained` says when that was, by the clock of
+  the application, and `Checked::late` counts those with a time that is ten minutes away from it. There are some
+  after a time in which nothing ran, too.
+- Whoever may connect to the database can hold the lock with which the instances take turns. Then nothing is chained, and the log
+  of the application and the alert `AuditIsNotChained` say so.
 - A chain that ends early is still a chain. `verify` sees that only with a `Head` that was kept somewhere else: the log of the
   application has one each hour.
 - Only what goes through `record` is in it. Nobody notices a change without one, or one that was made by hand.

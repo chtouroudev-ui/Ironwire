@@ -12,6 +12,7 @@ use serde_json::json;
 use std::time::Duration;
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
+const HOUR: Duration = Duration::from_secs(3600);
 const LOG_IN: &str = "audit_test_app";
 
 struct Migrator;
@@ -19,7 +20,7 @@ struct Migrator;
 #[async_trait::async_trait]
 impl MigratorTrait for Migrator {
     fn migrations() -> Vec<Box<dyn MigrationTrait>> {
-        vec![Box::new(AuditTables::new().keep(Duration::from_secs(3600)).for_role(LOG_IN))]
+        vec![Box::new(AuditTables::new().keep(HOUR).for_role(LOG_IN))]
     }
 }
 
@@ -64,6 +65,20 @@ impl World {
     async fn check(&self, tenant: &str, known: Option<&Head>) -> Result<(i64, Option<i64>, i64), Broken> {
         let checked = audit().verify(&self.app, tenant, known).await.unwrap()?;
         Ok((checked.first, checked.head.map(|it| it.position), checked.waiting))
+    }
+
+    /// Entries that were written and chained two hours ago.
+    async fn write_old(&self, tenant: &str, items: std::ops::Range<i64>) {
+        self.write(tenant, items).await;
+        self.attack("UPDATE audit_log SET at = at - interval '2 hours' WHERE id IN (SELECT id FROM audit_waiting)").await;
+        audit().clock_behind(2 * HOUR).chain(&self.app).await.unwrap();
+    }
+
+    /// Lets go what is older than an hour, as `start` does.
+    async fn forget(&self) {
+        let running = audit().keep(HOUR).start(self.app.clone());
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        running.stop().await;
     }
 
     /// As somebody who has all rights in the database, but not the key.
@@ -116,23 +131,56 @@ async fn the_application_can_only_add() {
     let world = World::new().await;
     world.write("", 0..3).await;
     audit().chain(&world.app).await.unwrap();
-    for table in ["audit_log", "audit_chain", "audit_forgotten"] {
-        for sql in [format!("DELETE FROM {table}"), format!("UPDATE {table} SET tenant = 'x'"), format!("TRUNCATE {table}")] {
+    for (table, column) in [("audit_log", "at"), ("audit_chain", "hash"), ("audit_waiting", "id"), ("audit_forgotten", "mac")] {
+        for sql in [format!("DELETE FROM {table}"), format!("UPDATE {table} SET {column} = NULL"), format!("TRUNCATE {table}")] {
             let error = world.app.pool().execute(AssertSqlSafe(&*sql)).await.expect_err(&sql);
             assert_eq!(error.as_database_error().unwrap().code().unwrap(), "42501", "{sql}: {error}");
         }
     }
-    // Nor can it say when.
-    let sql = "INSERT INTO audit_log (at, issuer, actor, via, action, kind, item, request, changes)
-        VALUES ('2001-01-01', '', '', '', '', '', '', '', '{}') RETURNING at > now() - interval '1 minute'";
-    assert!(sqlx::query_scalar::<_, bool>(sql).fetch_one(world.app.pool()).await.unwrap());
+    // Nor can it say when, or with which number.
+    let columns = "issuer, actor, via, action, kind, item, request, changes) VALUES ('', '', '', '', '', '', '', '{}'";
+    let hash = "decode(repeat('00', 32), 'hex')";
+    for sql in [
+        format!("INSERT INTO audit_log (at, {})", columns.replace("VALUES (", "VALUES (now(), ")),
+        format!("INSERT INTO audit_log (id, {})", columns.replace("VALUES (", "OVERRIDING SYSTEM VALUE VALUES (-7, ")),
+        "INSERT INTO audit_waiting VALUES (1)".into(),
+        format!("INSERT INTO audit_chain VALUES ('', 9223372036854775807, -1, now(), {hash})"),
+        format!("INSERT INTO audit_forgotten VALUES ('', 1, {hash}, now(), {hash})"),
+    ] {
+        let error = world.app.pool().execute(AssertSqlSafe(&*sql)).await.expect_err(&sql);
+        assert_eq!(error.as_database_error().unwrap().code().unwrap(), "42501", "{sql}: {error}");
+    }
     // Nor have a function with more rights take its own table for the log.
-    let sql = "CREATE TEMP TABLE audit_chain (tenant text, position bigint, entry bigint, hash bytea);
-        CREATE TEMP TABLE audit_waiting (id bigint); SELECT audit_forget();
-        INSERT INTO public.audit_log (issuer, actor, via, action, kind, item, request, changes) VALUES ('', '', '', '', '', '', '', '{}')";
-    world.app.pool().execute(sql).await.unwrap();
-    let waiting = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM public.audit_waiting");
-    assert_eq!(waiting.fetch_one(world.owner.pool()).await.unwrap(), 2);
+    let sql = format!("CREATE TEMP TABLE audit_chain (tenant text, position bigint, entry bigint, chained timestamptz, hash bytea);
+        CREATE TEMP TABLE audit_waiting (id bigint); SELECT audit_forget('', 3, now(), {hash});");
+    let error = world.app.pool().execute(AssertSqlSafe(&*sql)).await.unwrap_err();
+    assert!(error.to_string().contains("younger than 3600 seconds"), "{error}");
+    let sql = format!("CREATE TEMP TABLE audit_waiting (id bigint); INSERT INTO public.audit_log ({columns}), ({})", &columns[columns.find("'").unwrap()..]);
+    world.app.pool().execute(AssertSqlSafe(sql)).await.unwrap();
+    let waiting: Vec<i64> = sqlx::query_scalar("SELECT id FROM public.audit_waiting ORDER BY id").fetch_all(world.owner.pool()).await.unwrap();
+    let [first, second] = waiting[..] else { panic!("{waiting:?}") };
+
+    // Only the next places, for entries that wait, each in the chain of its tenant.
+    let link = async |tenants: &str, positions: &str, entries: &str| {
+        let sql = format!("SELECT public.audit_link('{tenants}', '{positions}', '{entries}', ARRAY[now(), now()], ARRAY[{hash}, {hash}])");
+        world.app.pool().execute(AssertSqlSafe(sql)).await.map_err(|it| it.to_string())
+    };
+    let both = format!("{{{first},{second}}}");
+    for positions in ["{4,6}", "{5,6}", "{3,4}", "{4,4}", "{9223372036854775806,9223372036854775807}", "{-1,0}"] {
+        let error = link("{\"\",\"\"}", positions, &both).await.unwrap_err();
+        assert!(error.contains("not the next places of a chain"), "{positions}: {error}");
+    }
+    let doubled = format!("{{{first},{first}}}");
+    for (tenants, positions, entries) in [
+        ("{\"\",\"shop\"}", "{4,1}", &both),
+        ("{\"\",\"\"}", "{4,5}", &format!("{{1,{first}}}")),
+        ("{\"\",\"\"}", "{4,5}", &doubled),
+    ] {
+        assert!(link(tenants, positions, entries).await.is_err(), "{tenants} {entries}");
+    }
+    // The hashes are for `verify` to see.
+    link("{\"\",\"\"}", "{4,5}", &both).await.unwrap();
+    assert_eq!(world.check("", None).await, Err(Broken::Changed { position: 4 }));
 
     // The owner of the tables is told, and may, with some effort.
     for sql in ["DELETE FROM audit_log", "UPDATE audit_chain SET position = 9", "TRUNCATE audit_log"] {
@@ -162,7 +210,7 @@ async fn what_was_changed_is_found() {
 
     let save = "CREATE TABLE a AS TABLE audit_log; CREATE TABLE c AS TABLE audit_chain";
     world.attack(save).await;
-    let restore = "DELETE FROM audit_log; DELETE FROM audit_chain; DELETE FROM audit_waiting;
+    let restore = "DELETE FROM audit_log; DELETE FROM audit_chain; DELETE FROM audit_waiting; DELETE FROM audit_forgotten;
         INSERT INTO audit_log OVERRIDING SYSTEM VALUE SELECT * FROM a; INSERT INTO audit_chain SELECT * FROM c";
     let entry_of = |position: i64| format!("(SELECT entry FROM audit_chain WHERE tenant = '' AND position = {position})");
     for (sql, broken) in [
@@ -172,8 +220,17 @@ async fn what_was_changed_is_found() {
         ("DELETE FROM audit_chain WHERE tenant = '' AND position = 1".into(), Broken::Missing { position: 1 }),
         // It moves the others up, so that there is no hole.
         ("DELETE FROM audit_chain WHERE tenant = '' AND position = 5;
-          UPDATE audit_chain SET position = -position WHERE tenant = '' AND position > 5;
-          UPDATE audit_chain SET position = -position - 1 WHERE tenant = '' AND position < 0".into(), Broken::Changed { position: 5 }),
+          UPDATE audit_chain SET position = position + 10000 WHERE tenant = '' AND position > 5;
+          UPDATE audit_chain SET position = position - 10001 WHERE tenant = '' AND position > 10000".into(), Broken::Changed { position: 5 }),
+        // The same letters, but before Christ, for whom nothing is old enough. And no time at all.
+        (format!("UPDATE audit_log SET at = (to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '+00 BC')::timestamptz WHERE id = {}", entry_of(8)),
+         Broken::Changed { position: 8 }),
+        (format!("UPDATE audit_log SET at = 'infinity' WHERE id = {}", entry_of(8)), Broken::Changed { position: 8 }),
+        ("UPDATE audit_chain SET chained = chained + interval '1 microsecond' WHERE tenant = '' AND position = 8".into(), Broken::Changed { position: 8 }),
+        // The beginning, as if it had been too old. All that this needs but the key is in the tables.
+        ("INSERT INTO audit_forgotten SELECT tenant, position, hash, now(), hash FROM audit_chain WHERE tenant = '' AND position = 7;
+          DELETE FROM audit_log WHERE id IN (SELECT entry FROM audit_chain WHERE tenant = '' AND position <= 7);
+          DELETE FROM audit_chain WHERE tenant = '' AND position <= 7".into(), Broken::Beginning { position: 7 }),
         // Another customer's.
         (format!("UPDATE audit_log SET tenant = 'shop' WHERE id = {}", entry_of(3)), Broken::Changed { position: 3 }),
         ("DELETE FROM audit_log WHERE tenant = '' AND id > 1490; DELETE FROM audit_chain WHERE tenant = '' AND position > 1490".into(),
@@ -201,9 +258,9 @@ async fn what_was_changed_is_found() {
     assert_eq!(world.check("", None).await, Ok((1, Some(1500), 0)));
     assert_eq!(world.check("", Some(&head)).await, Err(Broken::OtherHead { position: 1500 }));
     world.attack(restore).await;
-    // One that the application has taken out before it was chained.
+    // One that somebody has taken out before it was chained.
     world.write("", 0..1).await;
-    world.app.pool().execute("DELETE FROM audit_waiting").await.unwrap();
+    world.attack("DELETE FROM audit_waiting").await;
     assert!(matches!(world.check("", None).await, Err(Broken::Unchained { .. })));
     world.end().await;
 }
@@ -233,49 +290,229 @@ async fn several_instances() {
 #[ignore = "needs PostgreSQL"]
 async fn the_old_ones_go() {
     let world = World::new().await;
-    let forget = async || sqlx::query_scalar::<_, i64>("SELECT audit_forget()").fetch_one(world.app.pool()).await.unwrap();
-    world.write("", 0..10).await;
-    world.write("shop", 0..2).await;
+    world.write_old("", 0..4).await;
+    world.write_old("shop", 0..2).await;
+    let known = audit().head(&world.app, "").await.unwrap().unwrap();
+    world.write("", 4..10).await;
     audit().chain(&world.app).await.unwrap();
-    let whole = export(&world, "", 0).await;
-    // Nobody deletes one that is not old, by asking for it.
-    assert_eq!(forget().await, 0);
-    let ids = "(SELECT entry FROM audit_chain WHERE tenant = '' AND position IN (1, 2, 3, 4, 6))";
-    // Its hashes would not be right any more, which does not matter here: only how many go.
-    world.attack(&format!("CREATE TABLE t AS SELECT id, at FROM audit_log; UPDATE audit_log SET at = at - interval '2 hours' WHERE id IN {ids}")).await;
     let old = audit().head(&world.app, "").await.unwrap().unwrap();
-    // The 6th is as old, and stays until the 5th can go.
-    assert_eq!(forget().await, 4);
-    assert_eq!(forget().await, 0);
-    world.attack("UPDATE audit_log SET at = (SELECT at FROM t WHERE t.id = audit_log.id)").await;
-    assert_eq!(world.check("", Some(&old)).await, Ok((5, Some(10), 0)));
-    assert_eq!(world.check("shop", None).await, Ok((1, Some(2), 0)));
-    // The start of the chain is bound to what is gone.
-    world.attack("UPDATE audit_forgotten SET position = 3").await;
-    assert_eq!(world.check("", None).await, Err(Broken::Missing { position: 4 }));
-    world.attack("UPDATE audit_forgotten SET position = 4").await;
+    let whole = export(&world, "", 0).await;
+    let early = audit().verify(&world.app, "", Some(&known)).await.unwrap().unwrap();
+    assert_eq!((early.first, early.late, early.known_is_deleted), (1, 0, false));
+    // Without `Audit::keep` all stay.
+    audit().start(world.app.clone()).stop().await;
+    assert_eq!(world.check("", Some(&old)).await, Ok((1, Some(10), 0)));
+    // Somebody who changes times to have entries deleted does not get that far.
+    world.attack("CREATE TABLE a AS TABLE audit_log; CREATE TABLE c AS TABLE audit_chain;
+        UPDATE audit_log SET at = at - interval '2 hours' WHERE item = '4' AND tenant = '';
+        UPDATE audit_chain SET chained = chained - interval '2 hours' WHERE position = 5").await;
+    world.forget().await;
+    assert_eq!(world.check("", Some(&old)).await, Err(Broken::Changed { position: 5 }));
+    world.attack("DELETE FROM audit_log; DELETE FROM audit_chain;
+        INSERT INTO audit_log OVERRIDING SYSTEM VALUE SELECT * FROM a; INSERT INTO audit_chain SELECT * FROM c").await;
 
-    // All of it, and it goes on where it was.
-    world.attack("UPDATE audit_log SET at = at - interval '2 hours'").await;
-    assert_eq!(forget().await, 8);
-    assert_eq!(world.check("", Some(&old)).await, Ok((11, Some(10), 0)));
-    let other: Head = format!(" 10 {}", "ab".repeat(32)).parse().unwrap();
-    assert_eq!(world.check("", Some(&other)).await, Err(Broken::OtherHead { position: 10 }));
-    world.write("", 0..1).await;
+    world.forget().await;
+    assert_eq!(world.check("", Some(&old)).await, Ok((5, Some(10), 0)));
+    assert_eq!(world.check("shop", None).await, Ok((3, Some(2), 0)));
+    // The very end of what is gone can be compared, and nothing before it.
+    assert!(!audit().verify(&world.app, "", Some(&known)).await.unwrap().unwrap().known_is_deleted);
+    let earlier: Head = format!(" 3 {}", "ab".repeat(32)).parse().unwrap();
+    let checked = audit().verify(&world.app, "", Some(&earlier)).await.unwrap().unwrap();
+    assert!(checked.known_is_deleted, "{checked:?}");
+    // The start of the chain is bound to what is gone, and to its tenant.
+    for change in ["position = 3", "hash = mac", "at = at + interval '1 second'", "mac = hash"] {
+        world.attack(&format!("CREATE TABLE f AS TABLE audit_forgotten; UPDATE audit_forgotten SET {change} WHERE tenant = ''")).await;
+        assert!(matches!(world.check("", None).await, Err(Broken::Beginning { .. })), "{change}");
+        world.attack("DELETE FROM audit_forgotten; INSERT INTO audit_forgotten SELECT * FROM f; DROP TABLE f").await;
+    }
+    assert_eq!(world.check("", Some(&old)).await, Ok((5, Some(10), 0)));
+
+    // A chain of which nothing is left goes on where it was.
+    world.write("shop", 0..1).await;
     audit().chain(&world.app).await.unwrap();
-    assert_eq!(world.check("", Some(&old)).await, Ok((11, Some(11), 0)));
+    assert_eq!(world.check("shop", None).await, Ok((3, Some(3), 0)));
 
     // What was exported before is still good, and so is what goes on from there.
     let checked = audit().verify_export(&*whole, None, Some(&old)).unwrap().unwrap();
     assert_eq!((checked.first, checked.head.as_ref()), (1, Some(&old)));
-    let rest = export(&world, "", 10).await;
-    let checked = audit().verify_export(&*rest, checked.head.as_ref(), None).unwrap().unwrap();
-    assert_eq!((checked.first, checked.head.unwrap().position), (11, 11));
+    let rest = export(&world, "", 4).await;
+    let checked = audit().verify_export(&*rest, Some(&known), Some(&old)).unwrap().unwrap();
+    assert_eq!((checked.first, checked.head.unwrap().position), (5, 10));
+    world.end().await;
+}
+
+/// More than go with one transaction.
+#[tokio::test]
+#[ignore = "needs PostgreSQL"]
+async fn many_old_ones_go() {
+    let world = World::new().await;
+    let sql = "INSERT INTO audit_log (issuer, actor, via, action, kind, item, request, changes)
+        SELECT '', '', '', '', '', n, '', '{}' FROM generate_series(1, 12000) n";
+    world.app.pool().execute(sql).await.unwrap();
+    world.write_old("", 0..1).await;
+    assert_eq!(world.check("", None).await, Ok((1, Some(12001), 0)));
+    let running = audit().keep(HOUR).start(world.app.clone());
+    let start = std::time::Instant::now();
+    while world.check("", None).await != Ok((12002, Some(12001), 0)) {
+        assert!(start.elapsed() < Duration::from_secs(60), "{:?}", world.check("", None).await);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    running.stop().await;
+    world.end().await;
+}
+
+/// Entries that somebody has put into the tables are in the chain, and it says when they came there.
+#[tokio::test]
+#[ignore = "needs PostgreSQL"]
+async fn an_old_entry_that_is_new() {
+    let world = World::new().await;
+    world.write("", 0..5).await;
+    // A change that was not committed leaves a number free.
+    let transaction = world.app.begin().await.unwrap();
+    audit().record(&transaction, Entry::by_itself("x", "x")).await.unwrap();
+    transaction.rollback().await.unwrap();
+    world.write("", 5..10).await;
+    audit().chain(&world.app).await.unwrap();
+    world.attack("INSERT INTO audit_log (id, at, issuer, actor, via, action, kind, item, request, changes) OVERRIDING SYSTEM VALUE
+        VALUES (6, '2025-01-01', '', 'bob', 'http', 'note.deleted', 'note', 'forged', '', '{}'); INSERT INTO audit_waiting VALUES (6)").await;
+    audit().chain(&world.app).await.unwrap();
+    let checked = audit().verify(&world.app, "", None).await.unwrap().unwrap();
+    assert_eq!((checked.head.unwrap().position, checked.late), (11, 1));
+    let found = audit().find(&world.app, &Filter { item: Some("forged".into()), ..Filter::default() }).await.unwrap();
+    assert_eq!((found[0].position, &found[0].at[..4]), (Some(11), "2025"));
+    assert!(found[0].chained.as_ref().unwrap() > &"2026".to_string(), "{found:?}");
+    // It does not go as an old one either: it has not been there for long.
+    world.write("shop", 0..1).await;
+    world.attack("UPDATE audit_log SET at = '2025-01-01' WHERE tenant = 'shop'").await;
+    audit().chain(&world.app).await.unwrap();
+    world.forget().await;
+    assert_eq!(world.check("shop", None).await, Ok((1, Some(1), 0)));
+    assert_eq!(world.check("", None).await, Ok((1, Some(11), 0)));
+    world.end().await;
+}
+
+/// Somebody with all rights spoils the chain of one tenant. Those of the others go on.
+#[tokio::test]
+#[ignore = "needs PostgreSQL"]
+async fn one_chain_does_not_stop_the_others() {
+    let world = World::new().await;
+    let spoil = [
+        // An index has no order between these, so each is alone at the end of its chain.
+        "ALTER TABLE audit_chain DROP CONSTRAINT audit_chain_hash_check; UPDATE audit_chain SET hash = '\\x00' WHERE tenant = 'a'",
+        "UPDATE audit_chain SET position = 9223372036854775807 WHERE tenant = 'b'",
+        "INSERT INTO audit_forgotten SELECT tenant, position, hash, now(), hash FROM audit_chain WHERE tenant = 'c'; DELETE FROM audit_chain WHERE tenant = 'c'",
+        // One that is chained, and waits all the same.
+        "INSERT INTO audit_waiting SELECT entry FROM audit_chain WHERE tenant = 'd'",
+    ];
+    for tenant in ["a", "b", "c", "d", "shop"] {
+        world.write(tenant, 0..1).await;
+    }
+    audit().chain(&world.app).await.unwrap();
+    for sql in spoil {
+        world.attack(sql).await;
+    }
+    for tenant in ["a", "b", "c", "d", "shop"] {
+        // More than one batch, so that those that cannot go on are before the others.
+        world.write(tenant, 1..700).await;
+    }
+    let error = audit().chain(&world.app).await.unwrap_err().to_string();
+    assert!(error.contains("of 3 tenants cannot go on, the first is \"a\""), "{error}");
+    assert_eq!(world.check("shop", None).await, Ok((1, Some(700), 0)));
+    assert_eq!(world.check("d", None).await, Ok((1, Some(700), 1)));
+    // Nor does it end what runs.
+    let running = audit().keep(HOUR).start(world.app.clone());
+    world.write("shop", 0..1).await;
+    let start = std::time::Instant::now();
+    while world.check("shop", None).await != Ok((1, Some(701), 0)) {
+        assert!(start.elapsed() < Duration::from_secs(60), "{:?}", world.check("shop", None).await);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    running.stop().await;
+    world.end().await;
+}
+
+fn memory(what: &str) -> usize {
+    let text = std::fs::read_to_string("/proc/self/status").unwrap();
+    let line = text.lines().find(|it| it.starts_with(what)).unwrap();
+    line.split_whitespace().nth(1).unwrap().parse::<usize>().unwrap() / 1024
+}
+
+/// Long entries are read a few at a time. Alone in its process: the others need memory too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL"]
+async fn long_entries() {
+    if std::env::var_os("ALONE").is_none() {
+        let itself = std::env::current_exe().unwrap();
+        let args = ["long_entries", "--exact", "--include-ignored", "--nocapture"];
+        let status = std::process::Command::new(itself).args(args).env("ALONE", "1").status().unwrap();
+        assert!(status.success());
+        return;
+    }
+    let world = World::new().await;
+    // 400 entries of 200 KB.
+    let sql = "INSERT INTO audit_log (issuer, actor, via, action, kind, item, request, changes)
+        SELECT '', '', '', '', '', n, '', jsonb_build_object('a', repeat('x', 200000)) FROM generate_series(1, 400) n";
+    world.app.pool().execute(sql).await.unwrap();
+    let before = memory("VmRSS");
+    audit().chain(&world.app).await.unwrap();
+    assert_eq!(world.check("", None).await, Ok((1, Some(400), 0)));
+    let one = audit();
+    let all: Vec<_> = (0..4).map(|_| one.export(world.app.clone(), "", 0).unwrap()).collect();
+    // The fifth has to wait, and comes once one of them is gone.
+    let error = one.export(world.app.clone(), "", 0).unwrap_err();
+    assert_eq!((error.status().as_u16(), all.len()), (503, 4));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let found = one.find(&world.app, &Filter { most: Some(1000), ..Filter::default() }).await.unwrap();
+    assert!((15..25).contains(&found.len()), "{}", found.len());
+    let more = memory("VmHWM") - before;
+    assert!(more < 60, "{more} MiB");
+    let mut all = all.into_iter();
+    let whole = all.next().unwrap().collect().await.unwrap().to_bytes();
+    assert_eq!(audit().verify_export(&*whole, None, None).unwrap().unwrap().head.unwrap().position, 400);
+    drop(all);
+    let start = std::time::Instant::now();
+    while one.export(world.app.clone(), "", 0).is_err() {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    world.end().await;
+}
+
+/// What a client can choose is its own mistake.
+#[tokio::test]
+#[ignore = "needs PostgreSQL"]
+async fn odd_texts_and_times() {
+    let world = World::new().await;
+    // No two letters of it can be packed, as those of a text that is repeated.
+    let letters = |count: u64| (0..count).map(|it| char::from(33 + (it.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) as u8 % 90)).collect::<String>();
+    let long = letters(512);
+    let transaction = world.app.begin().await.unwrap();
+    let entry = Entry::by_id(&long, &long, &long).on(&long, &long).tenant(&long).via(&long);
+    audit().record(&transaction, entry).await.unwrap();
+    let error = audit().record(&transaction, Entry::by_itself("x", "x").on("note", letters(513))).await.unwrap_err();
+    assert_eq!(error.status().as_u16(), 422);
+    // Which does not undo the change that is there already.
+    transaction.commit().await.unwrap();
+    // Nor does the database take it from somebody who does not ask `record`.
+    for columns in ["'', '', '', '', '', repeat('x', 513), '', '{}'", "'', '', '', '', '', '', '', repeat('x', 262145)"] {
+        let sql = format!("INSERT INTO audit_log (issuer, actor, via, action, kind, item, request, changes) VALUES ({columns})");
+        assert!(world.app.pool().execute(AssertSqlSafe(sql)).await.unwrap_err().to_string().contains("audit_log_is_short"));
+    }
+    for (time, status) in [("nonsense", 400), ("", 400), ("2026-13-01", 400), ("2026-12-01 00:00 Moon/Base", 400), ("\0", 422)] {
+        for filter in [
+            Filter { from: Some(time.into()), ..Filter::default() },
+            Filter { to: Some(time.into()), ..Filter::default() },
+        ] {
+            let error = audit().find(&world.app, &filter).await.unwrap_err();
+            assert_eq!(error.status().as_u16(), status, "{time:?}: {error:?}");
+        }
+    }
+    assert!(audit().find(&world.app, &Filter { from: Some("infinity".into()), ..Filter::default() }).await.unwrap().is_empty());
     world.end().await;
 }
 
 async fn export(world: &World, tenant: &str, after: i64) -> Vec<u8> {
-    audit().export(world.app.clone(), tenant, after).collect().await.unwrap().to_bytes().to_vec()
+    audit().export(world.app.clone(), tenant, after).unwrap().collect().await.unwrap().to_bytes().to_vec()
 }
 
 #[tokio::test]
@@ -332,11 +569,8 @@ async fn checked_while_it_changes() {
     let world = World::new().await;
     let change = async {
         for _ in 0..60 {
-            world.write("", 0..20).await;
-            // As if they had been there for long, before they are chained.
-            world.attack("UPDATE audit_log SET at = at - interval '2 hours' WHERE at > now() - interval '1 hour'").await;
-            audit().chain(&world.app).await.unwrap();
-            sqlx::query("SELECT audit_forget()").execute(world.app.pool()).await.unwrap();
+            world.write_old("", 0..20).await;
+            audit().keep(HOUR).start(world.app.clone()).stop().await;
         }
     };
     let check = async {

@@ -1,5 +1,7 @@
 pub mod ironwire_audit
 pub enum ironwire_audit::Broken
+pub ironwire_audit::Broken::Beginning
+pub ironwire_audit::Broken::Beginning::position: i64
 pub ironwire_audit::Broken::Changed
 pub ironwire_audit::Broken::Changed::position: i64
 pub ironwire_audit::Broken::Missing
@@ -14,15 +16,17 @@ pub fn ironwire_audit::Broken::fmt(&self, &mut core::fmt::Formatter<'_>) -> core
 pub struct ironwire_audit::Audit
 impl ironwire_audit::Audit
 pub async fn ironwire_audit::Audit::chain(&self, &ironwire_data::database::Database) -> core::result::Result<(), sqlx_core::error::Error>
+pub fn ironwire_audit::Audit::clock_behind(self, core::time::Duration) -> ironwire_audit::Audit
 pub async fn ironwire_audit::Audit::head(&self, &ironwire_data::database::Database, &str) -> core::result::Result<core::option::Option<ironwire_audit::Head>, ironwire_web::error::AppError>
 pub fn ironwire_audit::Audit::hide(self, &str) -> ironwire_audit::Audit
+pub fn ironwire_audit::Audit::keep(self, core::time::Duration) -> ironwire_audit::Audit
 pub fn ironwire_audit::Audit::new(ironwire_audit::AuditConfig) -> core::io::error::Result<ironwire_audit::Audit>
 pub async fn ironwire_audit::Audit::record(&self, &sea_orm::database::transaction::DatabaseTransaction, ironwire_audit::Entry) -> core::result::Result<(), ironwire_web::error::AppError>
 pub fn ironwire_audit::Audit::show(self, &str) -> ironwire_audit::Audit
 pub fn ironwire_audit::Audit::start(&self, ironwire_data::database::Database) -> ironwire_audit::Running
 pub async fn ironwire_audit::Audit::verify(&self, &ironwire_data::database::Database, &str, core::option::Option<&ironwire_audit::Head>) -> core::result::Result<core::result::Result<ironwire_audit::Checked, ironwire_audit::Broken>, ironwire_web::error::AppError>
 impl ironwire_audit::Audit
-pub fn ironwire_audit::Audit::export(&self, ironwire_data::database::Database, &str, i64) -> ironwire_web::body::Body
+pub fn ironwire_audit::Audit::export(&self, ironwire_data::database::Database, &str, i64) -> core::result::Result<ironwire_web::body::Body, ironwire_web::error::AppError>
 pub async fn ironwire_audit::Audit::find(&self, &ironwire_data::database::Database, &ironwire_audit::Filter) -> core::result::Result<alloc::vec::Vec<ironwire_audit::Record>, ironwire_web::error::AppError>
 pub fn ironwire_audit::Audit::verify_export(&self, impl alloc::io::buf_read::BufRead, core::option::Option<&ironwire_audit::Head>, core::option::Option<&ironwire_audit::Head>) -> core::io::error::Result<core::result::Result<ironwire_audit::Checked, ironwire_audit::Broken>>
 impl core::fmt::Debug for ironwire_audit::Audit
@@ -48,6 +52,8 @@ pub fn ironwire_audit::AuditTables::up<'life0, 'life1, 'async_trait>(&'life0 sel
 pub struct ironwire_audit::Checked
 pub ironwire_audit::Checked::first: i64
 pub ironwire_audit::Checked::head: core::option::Option<ironwire_audit::Head>
+pub ironwire_audit::Checked::known_is_deleted: bool
+pub ironwire_audit::Checked::late: i64
 pub ironwire_audit::Checked::waiting: i64
 pub struct ironwire_audit::Entry
 impl ironwire_audit::Entry
@@ -85,11 +91,13 @@ pub struct ironwire_audit::Record
 pub ironwire_audit::Record::action: alloc::string::String
 pub ironwire_audit::Record::actor: alloc::string::String
 pub ironwire_audit::Record::at: alloc::string::String
+pub ironwire_audit::Record::chained: core::option::Option<alloc::string::String>
 pub ironwire_audit::Record::changes: alloc::string::String
 pub ironwire_audit::Record::id: i64
 pub ironwire_audit::Record::issuer: alloc::string::String
 pub ironwire_audit::Record::item: alloc::string::String
 pub ironwire_audit::Record::kind: alloc::string::String
+pub ironwire_audit::Record::position: core::option::Option<i64>
 pub ironwire_audit::Record::request: alloc::string::String
 pub ironwire_audit::Record::tenant: alloc::string::String
 pub ironwire_audit::Record::via: alloc::string::String

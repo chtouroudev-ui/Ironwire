@@ -36,13 +36,16 @@ impl MigrationTrait for Notes {
     }
 }
 
+/// Entries are deleted after two years.
+const KEEP: Duration = Duration::from_secs(2 * 366 * 86_400);
+
 struct Migrator;
 
 #[async_trait::async_trait]
 impl MigratorTrait for Migrator {
     fn migrations() -> Vec<Box<dyn MigrationTrait>> {
-        // The application can add to the log and read it. Entries are deleted after two years.
-        let log = AuditTables::new().keep(Duration::from_secs(2 * 366 * 86_400)).for_role("notes_app");
+        // The application can add to the log and read it, and have entries deleted that are old enough.
+        let log = AuditTables::new().keep(KEEP).for_role("notes_app");
         vec![Box::new(Notes), Box::new(log)]
     }
 }
@@ -100,7 +103,7 @@ async fn history(user: AuthUser, State(desk): State<Desk>, Path(id): Path<i64>) 
 /// All of it, a line of JSON for each entry, with the hashes that `Audit::verify_export` checks.
 async fn export(user: AuthUser, State(desk): State<Desk>) -> Result<Body, AppError> {
     user.require_role("auditor")?;
-    Ok(desk.audit.export(desk.db.clone(), "", 0))
+    desk.audit.export(desk.db.clone(), "", 0)
 }
 
 fn app(desk: Desk) -> App {
@@ -119,11 +122,11 @@ async fn main() -> Result<(), BoxError> {
     owner.migrate::<Migrator>().await?;
     owner.close().await;
     let db = Database::connect(&DataConfig::from_env()?).await?;
-    let audit = Audit::new(AuditConfig::from_env()?)?;
+    let audit = Audit::new(AuditConfig::from_env()?)?.keep(KEEP);
     let auth = Auth::new().with_jwt(JwtVerifier::new(JwtConfig::from_env()?)?);
     // Chains new entries each second, and says each hour in the log where the chain is: keep that log somewhere else.
     let chaining = audit.start(db.clone());
-    // For a job each night: `audit.verify(&db, "", None)` says whether the log is what was written.
+    // For a job each night: `audit.verify(&db, "", known)` says whether the log is what was written, with one of those as `known`.
     Server::new(app(Desk { db: db.clone(), audit, auth }), Config::from_env()?).run().await?;
     chaining.stop().await;
     db.close().await;
