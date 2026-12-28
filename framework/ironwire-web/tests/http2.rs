@@ -653,7 +653,8 @@ async fn slow_bodies() {
 /// See `a_server_that_stands_still` in `bodies.rs`.
 #[tokio::test]
 async fn a_server_that_stands_still() {
-    let server = start(Config { upload_grace: SHORT, min_upload_rate: 1000, read_timeout: SHORT * 50, ..quiet() }).await;
+    let server =
+        start(Config { upload_grace: SHORT, min_upload_rate: 1000, read_timeout: SHORT * 50, ..quiet() }).await;
     let mut wire = server.wire().await;
     for (stream, rest, expected) in [(1, true, 200), (3, false, 408)] {
         wire.send(&frame(HEADERS, END_HEADERS, stream, &post_block(&[]))).await;
@@ -1058,6 +1059,73 @@ async fn a_thousand_requests() {
         }
     }
     assert!((1000..1300).contains(&count), "{count}");
+}
+
+/// Reads the last answer of a connection as slowly as `pause` says, and sends a WINDOW_UPDATE for each frame, as
+/// clients do. The server has written all of it long before the client has read it.
+async fn last_answer(server: &Running, pause: Duration) -> usize {
+    // So much may come that the server never has to wait for the client.
+    let mut wire = server.wire_with(&[(4, 4_000_000)]).await;
+    wire.send(&frame(WINDOW_UPDATE, 0, 0, &4_000_000_u32.to_be_bytes())).await;
+    for stream in (0..999).map(|it| 2 * it + 1) {
+        wire.send(&frame(HEADERS, WHOLE, stream, &get_block("/none"))).await;
+        wire.find(|it| it.stream == stream && it.kind == HEADERS).await;
+    }
+    wire.send(&frame(HEADERS, WHOLE, 1999, &get_block("/big"))).await;
+    goodbye(&mut wire).await;
+    let mut count = 0;
+    while let Some(it) = wire.next().await {
+        if it.kind == DATA {
+            count += it.payload.len();
+            wire.send(&frame(WINDOW_UPDATE, 0, 0, &(it.payload.len() as u32).to_be_bytes())).await;
+            sleep(pause).await;
+        }
+    }
+    count
+}
+
+#[tokio::test]
+async fn the_last_answer_is_whole() {
+    let server = start(quiet()).await;
+    for _ in 0..5 {
+        assert_eq!(last_answer(&server, Duration::ZERO).await, 3_000_000);
+    }
+    // Longer than the server waits for a client that says nothing.
+    assert_eq!(last_answer(&server, Duration::from_millis(10)).await, 3_000_000);
+}
+
+/// After the last answer, a client that does not hang up keeps its place for a short time, whatever it sends.
+#[tokio::test]
+async fn a_client_that_does_not_hang_up() {
+    let config = Config { write_timeout: Duration::from_secs(3), max_connections: 1, ..quiet() };
+    let talk = Some(Duration::from_millis(100));
+    // If a client that waits gets the place of one that has nothing to do, that is so here too.
+    for (make_room, pause, least, most) in [(false, None, 0.9, 2.0), (false, talk, 2.5, 4.5), (true, talk, 0.9, 2.0)] {
+        let server = start(Config { make_room, ..config.clone() }).await;
+        let mut wire = server.wire().await;
+        for stream in (0..999).map(|it| 2 * it + 1) {
+            wire.send(&frame(HEADERS, WHOLE, stream, &get_block("/none"))).await;
+            wire.find(|it| it.stream == stream && it.kind == HEADERS).await;
+        }
+        wire.send(&frame(HEADERS, WHOLE, 1999, &get_block("/none"))).await;
+        goodbye(&mut wire).await;
+        while wire.next().await.is_some() {}
+        let begin = Instant::now();
+        let (_, mut writer) = tokio::io::split(wire.0);
+        let talk = async {
+            loop {
+                sleep(pause.unwrap_or(PATIENCE)).await;
+                let _ = writer.write_all(&frame(WINDOW_UPDATE, 0, 0, &1_u32.to_be_bytes())).await;
+                let _ = writer.flush().await;
+            }
+        };
+        tokio::select! {
+            () = server.is_well() => {}
+            () = talk => {}
+        }
+        let took = begin.elapsed().as_secs_f64();
+        assert!((least..most).contains(&took), "{pause:?} {took}");
+    }
 }
 
 /// The place of a connection that waits goes to one that does not.

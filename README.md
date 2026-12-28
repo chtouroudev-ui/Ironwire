@@ -88,7 +88,7 @@ does its half by refusing what could be read in two ways.
    is still unproven.
 
 The evidence and its limits: [docs/findings.md](docs/findings.md),
-[docs/soak.md](docs/soak.md) (an application that runs for weeks) and
+[docs/soak.md](docs/soak.md) (two applications that have run for five days) and
 [docs/benchmarks.md](docs/benchmarks.md), which also compares a small CRUD
 service with Go, Node, Spring Boot and Python.
 
