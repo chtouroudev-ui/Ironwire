@@ -17,6 +17,7 @@ lines which crates and settings it needs. CI runs all tests, on real servers. Un
 | limit how much one client can ask | [limits.rs](src/bin/limits.rs) |
 | do something once, however often it is sent | [once.rs](src/bin/once.rs) |
 | write down who changed what | [audit.rs](src/bin/audit.rs) |
+| keep the data of several customers apart | [tenants.rs](src/bin/tenants.rs) |
 | offer tools to AI assistants (MCP) | [mcp.rs](src/bin/mcp.rs) |
 | take files from clients, and give them back | [files.rs](src/bin/files.rs) |
 | call another service | [client.rs](src/bin/client.rs) |

@@ -414,6 +414,7 @@ does; `framework/README.md` says what it does not do. None of it is proven.
 | `mail` | `ironwire-mail`: over SMTP, encrypted | done, without DKIM and OAuth2 |
 | `websocket` | `ironwire-websocket` | done, without compression and STOMP |
 | none: `SseEmitter` of Spring MVC | `ironwire-sse`: server-sent events that a client which comes back does not miss, in memory or through Redis | done |
+| none: `@TenantId` of Hibernate | `ironwire-tenants`: row-level security in PostgreSQL, and the customer in the keys of the other modules | done |
 | `kafka`, `rabbitmq`, `amqp`, `amqp-rabbitmq` | `ironwire-messaging`, with NATS JetStream, RabbitMQ or Kafka | done |
 | `batch`, `batch-jdbc` | `ironwire-batch`: long work in parts that goes on where it stopped, with PostgreSQL | done, without steps at the same time |
 | `graphql` | `ironwire-graphql`: with limits on depth, cost, length and time | done, without subscriptions |
@@ -650,7 +651,7 @@ will be tested and not proven. From number 3 on, a module comes with its recipe 
 10. **An audit log** (done, before number 7, which writes into it). Who changed what and when, in the transaction of the change, in a table to which the
     application can only add, with a chain of hashes.
     - Gate: a line that was changed or taken away by the application's own user is refused, or found.
-11. **Several customers in one application.** The customer comes from who is signed in, never from a header
+11. **Several customers in one application** (done, [`ironwire-tenants`](framework/README.md#several-customers-in-one-application)). The customer comes from who is signed in, never from a header
     that anyone can send. Row-level security in PostgreSQL, and the customer in the keys of all else: cache,
     Redis, jobs, events, files, search, limits.
     - Gate: tests that try to read the data of another customer, through each module.

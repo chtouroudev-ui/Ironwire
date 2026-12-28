@@ -33,6 +33,7 @@ short, from the repository root, once the core is built (`scripts/build-core.sh`
 | `ironwire-limits` | so many requests for each address, user or key, counted by one instance or by all in Redis |
 | `ironwire-idempotency` | requests that count once however often they are sent, with PostgreSQL |
 | `ironwire-audit` | who changed what and when, in the transaction of the change, in a log that shows whether somebody has changed it |
+| `ironwire-tenants` | several customers in one application: PostgreSQL itself leaves out the rows of others, and each customer has keys of its own in the other modules; **no outside security review** |
 | `ironwire-mcp` | handlers as tools for AI assistants (MCP), with the rights of the user who signed in and limits; tools that change something are off unless you turn them on; **no outside security review** |
 | `ironwire-messaging` | events between services with NATS JetStream, RabbitMQ or Kafka: none lost, none applied twice, and one that is too long does not hold up the others |
 | `ironwire-files` | files that clients send: read as they arrive, with limits, checked by their content, on a disk or in S3, with links that end |
@@ -1695,6 +1696,57 @@ What it does not say:
 - Only what goes through `record` is in it. Nobody notices a change without one, or one that was made by hand.
 - Keep the key as long as the log: another key cannot verify what is there. It cannot be changed for a new one yet.
 - What is in the log stays for as long as `keep` says, also about a person who wants to be forgotten: write an ID, and not a name.
+
+## Several customers in one application
+
+`ironwire-tenants` keeps the data of customers apart that share an application, its database and its other servers.
+[`tenants.rs`](examples/recipes/src/bin/tenants.rs) is a whole application.
+
+```rust
+let sql = format!("CREATE TABLE orders (id bigint ..., item text NOT NULL, {TENANT_COLUMN}, PRIMARY KEY (tenant, id))");
+protect(manager, "orders").await?;                                                    // in the migration
+
+let db = TenantDatabase::new(&db, &["public.countries", "public.seaql_migrations"]).await?;    // at the start
+let tenants = Tenants::by_claim(&auth, "org_id");
+
+async fn orders(tenant: Tenant, State(shop): State<Shop>) -> Result<Json<Vec<Order>>, AppError> {
+    let db = shop.db.begin(&tenant).await?;                                           // sees the orders of this customer only
+    ...
+}
+```
+
+- **The customer comes from who is signed in**, by a claim of the token or by a function of yours, and never from a header, a host name or
+  the path. `Tenant` cannot be read from JSON. Take a claim that the identity provider sets, not one that users can change in their profile.
+  Who is signed in and has no customer gets a 403.
+  Who changes to another customer, or leaves one, has the old one until their token or session is over.
+- **In PostgreSQL, a statement that forgets the customer finds nothing.** The table has row-level security, for its owner too, and
+  a transaction says once whose it is, until it ends. Without a customer there are no rows, and none can be added.
+- **The application does not start if something is open**: if its role goes past the rules (a superuser, `BYPASSRLS`), if it can reach a table
+  without the rule or a view that shows all, and you have not named it as shared, or if a foreign key reaches the rows of another
+  customer: without `tenant` between two such tables, from a shared table to one of them, or with `CASCADE` to a shared one. So it needs a role of its own, which is not that of the migrations.
+- What the rules do not cover: SQL of somebody else (an injection can name another customer), `TRUNCATE`, functions with `SECURITY DEFINER`, and
+  that a `UNIQUE (email)` tells one customer that another has it. Say `UNIQUE (tenant, email)`. A shared row that a customer
+  cannot delete, because another one uses it, tells that too. An `IDENTITY` counts for all: whoever gets the
+  orders 1 and 7 knows of five others. If that matters, take a random number or a UUID.
+- **Everywhere else, the key has to have the customer in it, and nothing checks that it does**:
+
+| Where | How |
+|---|---|
+| a transaction that a module has begun (`once`, a step of a saga, an event) | `tenant.enter(work.db())` |
+| `ironwire-cache` | `Cache<(Tenant, u64), Order>` |
+| `ironwire-redis`: values, locks, `SharedCache` | `tenant.key(id)` |
+| `ironwire-files` | `files.folder("tenants").folder(&tenant.folder())` |
+| `ironwire-search` | `TenantIndex`, with the feature `search` |
+| `ironwire-messaging` | `tenant.publish(...)` and `Tenant::receive(...)`, with the feature `messaging`; they believe who can write to the broker |
+| `ironwire-limits` | `limit.by(\|it\| Tenant::of(it).map(\|it\| it.key("")))`, and then `route_layer(tenants.require())` around it |
+| `ironwire-idempotency` | `Idempotency::new(&db, Tenant::with_user)`, with `tenants.require()` around it too: the same user can have two customers |
+| `ironwire-sse` | the channel `tenant.key("orders")` |
+| `ironwire-audit` | `entry.tenant(tenant.name())` |
+| a job, a command | `Tenant::known(&name)`, with a name from a table of your own |
+
+- A transaction costs one round trip more than without a customer, and an index should begin with `tenant`.
+- Work for all customers at once, such as a bill for each, is one transaction for each (`tenants.rs`), or a program of its own with another role.
+- All customers share the pool, the memory and the servers. A limit for each keeps one from taking it all.
 
 ## Tools for AI assistants
 

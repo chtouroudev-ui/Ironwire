@@ -89,6 +89,7 @@ ironwire/
 │   ├── ironwire-search/     # full text search, with OpenSearch or Elasticsearch
 │   ├── ironwire-security/   # sign-in: access tokens, OpenID Connect, roles, CORS
 │   ├── ironwire-telemetry/  # traces, metrics and logs with OpenTelemetry, and what may leak
+│   ├── ironwire-tenants/    # several customers in one application, each with its own data only
 │   ├── ironwire-web/        # the web framework: server, router, arguments, errors
 │   ├── ironwire-test/       # a client that tests an application without a network
 │   └── starter/             # what scripts/new-app.sh copies for a new application

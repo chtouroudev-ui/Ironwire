@@ -345,7 +345,8 @@ impl Feed {
         if let Some(shared) = &self.0.shared {
             return shared.send(&self.0, channel, &lines).await.map_err(SendError::Redis);
         }
-        let state = &mut *self.0.state();
+        let mut guard = self.0.state();
+        let state = &mut *guard;
         let time = now();
         // The clock can go back.
         let place = match state.last {
@@ -353,9 +354,14 @@ impl Feed {
             last => Place { number: last.number + 1, ..last },
         };
         state.add(channel, place, lines, &self.0.config);
-        if !state.is_swept {
+        // Without a runtime, the next one who sends in one begins it.
+        if !state.is_swept
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+        {
             state.is_swept = true;
-            tokio::spawn(sweep(Arc::downgrade(&self.0)));
+            // A runtime that ends drops the task right here, and that needs the state.
+            drop(guard);
+            runtime.spawn(sweep(Sweeping(Arc::downgrade(&self.0))));
         }
         Ok(())
     }
@@ -365,6 +371,12 @@ impl Feed {
     pub fn position(&self) -> String {
         let state = self.0.state();
         Position { life: state.life, place: state.last }.to_string()
+    }
+
+    /// How many events there are, for tests.
+    #[doc(hidden)]
+    pub fn kept(&self) -> usize {
+        self.0.state().order.len()
     }
 
     /// From now on: what is sent after this is not lost, however long the answer takes to begin.
@@ -386,11 +398,22 @@ impl Feed {
     }
 }
 
+/// Lets another task begin when this one is gone, also with its runtime.
+struct Sweeping(Weak<Inner>);
+
+impl Drop for Sweeping {
+    fn drop(&mut self) {
+        if let Some(feed) = self.0.upgrade() {
+            feed.state().is_swept = false;
+        }
+    }
+}
+
 /// Forgets what is too old, also if nobody sends or follows any more, until there is nothing left.
-async fn sweep(feed: Weak<Inner>) {
+async fn sweep(mut sweeping: Sweeping) {
     loop {
         let next = {
-            let Some(feed) = feed.upgrade() else { return };
+            let Some(feed) = sweeping.0.upgrade() else { return };
             let state = &mut *feed.state();
             state.forget_old(&feed.config);
             match state.order.front() {
@@ -398,7 +421,9 @@ async fn sweep(feed: Weak<Inner>) {
                     feed.config.keep.saturating_add(Duration::from_millis(1)).saturating_sub(since.elapsed())
                 }
                 None => {
+                    // Now, and not when `sweeping` is dropped: somebody could send in between.
                     state.is_swept = false;
+                    sweeping.0 = Weak::new();
                     state.order.shrink_to_fit();
                     state.channels.shrink_to_fit();
                     return;

@@ -1,0 +1,58 @@
+pub mod ironwire_tenants
+pub struct ironwire_tenants::OfTenant<S>
+impl<S> tower_service::Service<http::request::Request<ironwire_web::body::Body>> for ironwire_tenants::OfTenant<S> where S: tower_service::Service<ironwire_web::Request, Response = ironwire_web::Response> + core::clone::Clone + core::marker::Send + 'static, <S as tower_service::Service>::Future: core::marker::Send
+pub type ironwire_tenants::OfTenant<S>::Error = <S as tower_service::Service<http::request::Request<ironwire_web::body::Body>>>::Error
+pub type ironwire_tenants::OfTenant<S>::Future = core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<http::response::Response<ironwire_web::body::Body>, <S as tower_service::Service<http::request::Request<ironwire_web::body::Body>>>::Error>> + core::marker::Send)>>
+pub type ironwire_tenants::OfTenant<S>::Response = http::response::Response<ironwire_web::body::Body>
+pub fn ironwire_tenants::OfTenant<S>::call(&mut self, ironwire_web::Request) -> Self::Future
+pub fn ironwire_tenants::OfTenant<S>::poll_ready(&mut self, &mut core::task::wake::Context<'_>) -> core::task::poll::Poll<core::result::Result<(), <S as tower_service::Service>::Error>>
+pub struct ironwire_tenants::RequireTenant(_)
+impl<S> tower_layer::Layer<S> for ironwire_tenants::RequireTenant
+pub type ironwire_tenants::RequireTenant::Service = ironwire_tenants::OfTenant<S>
+pub fn ironwire_tenants::RequireTenant::layer(&self, S) -> ironwire_tenants::OfTenant<S>
+pub struct ironwire_tenants::Tenant(_)
+impl ironwire_tenants::Tenant
+pub async fn ironwire_tenants::Tenant::enter(&self, &sea_orm::database::transaction::DatabaseTransaction) -> core::result::Result<(), ironwire_web::error::AppError>
+impl ironwire_tenants::Tenant
+pub fn ironwire_tenants::Tenant::folder(&self) -> alloc::string::String
+pub fn ironwire_tenants::Tenant::key(&self, impl core::fmt::Display) -> alloc::string::String
+pub fn ironwire_tenants::Tenant::known(&str) -> core::result::Result<ironwire_tenants::Tenant, ironwire_web::error::AppError>
+pub fn ironwire_tenants::Tenant::name(&self) -> &str
+pub fn ironwire_tenants::Tenant::of(&ironwire_web::Request) -> core::option::Option<&ironwire_tenants::Tenant>
+pub fn ironwire_tenants::Tenant::with_user(&ironwire_web::Request) -> core::option::Option<alloc::string::String>
+impl ironwire_tenants::Tenant
+pub async fn ironwire_tenants::Tenant::publish(&self, &sea_orm::database::transaction::DatabaseTransaction, &str, &impl serde_core::ser::Serialize) -> core::result::Result<alloc::string::String, ironwire_web::error::AppError>
+pub async fn ironwire_tenants::Tenant::receive<T: serde_core::de::DeserializeOwned>(&ironwire_messaging::event::Event, &sea_orm::database::transaction::DatabaseTransaction) -> core::result::Result<(ironwire_tenants::Tenant, T), ironwire_web::error::AppError>
+impl core::fmt::Debug for ironwire_tenants::Tenant
+pub fn ironwire_tenants::Tenant::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<S: core::marker::Sync> ironwire_web::extract::FromRequest<S> for ironwire_tenants::Tenant where ironwire_tenants::Tenants: ironwire_web::extract::FromRef<S>
+pub type ironwire_tenants::Tenant::Rejection = ironwire_web::error::AppError
+pub async fn ironwire_tenants::Tenant::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<ironwire_tenants::Tenant, ironwire_web::error::AppError>
+pub struct ironwire_tenants::TenantDatabase(_)
+impl ironwire_tenants::TenantDatabase
+pub async fn ironwire_tenants::TenantDatabase::begin(&self, &ironwire_tenants::Tenant) -> core::result::Result<sea_orm::database::transaction::DatabaseTransaction, ironwire_web::error::AppError>
+pub async fn ironwire_tenants::TenantDatabase::begin_sqlx(&self, &ironwire_tenants::Tenant) -> core::result::Result<sqlx_core::transaction::Transaction<'static, sqlx_postgres::database::Postgres>, ironwire_web::error::AppError>
+pub async fn ironwire_tenants::TenantDatabase::new(&ironwire_data::database::Database, &[&str]) -> core::result::Result<ironwire_tenants::TenantDatabase, ironwire_web::error::BoxError>
+pub fn ironwire_tenants::TenantDatabase::without_tenant(&self) -> &ironwire_data::database::Database
+pub struct ironwire_tenants::TenantIndex<T>(_)
+impl<T: ironwire_search::index::Document> ironwire_tenants::TenantIndex<T>
+pub async fn ironwire_tenants::TenantIndex<T>::create(&self, &ironwire_search::search::Search, serde_json::value::Value) -> core::result::Result<bool, ironwire_search::error::SearchError>
+pub async fn ironwire_tenants::TenantIndex<T>::delete(&self, &ironwire_search::search::Search, &ironwire_tenants::Tenant, &str) -> core::result::Result<bool, ironwire_search::error::SearchError>
+pub async fn ironwire_tenants::TenantIndex<T>::find(&self, &ironwire_search::search::Search, &ironwire_tenants::Tenant, ironwire_search::query::Query, ironwire_search::query::Page) -> core::result::Result<ironwire_search::index::Found<T>, ironwire_search::error::SearchError>
+pub async fn ironwire_tenants::TenantIndex<T>::get(&self, &ironwire_search::search::Search, &ironwire_tenants::Tenant, &str) -> core::result::Result<core::option::Option<T>, ironwire_search::error::SearchError>
+pub const fn ironwire_tenants::TenantIndex<T>::new() -> ironwire_tenants::TenantIndex<T>
+pub async fn ironwire_tenants::TenantIndex<T>::refresh(&self, &ironwire_search::search::Search) -> core::result::Result<(), ironwire_search::error::SearchError>
+pub async fn ironwire_tenants::TenantIndex<T>::save(&self, &ironwire_search::search::Search, &ironwire_tenants::Tenant, &T) -> core::result::Result<bool, ironwire_search::error::SearchError>
+pub async fn ironwire_tenants::TenantIndex<T>::save_all(&self, &ironwire_search::search::Search, &ironwire_tenants::Tenant, &[T]) -> core::result::Result<(), ironwire_search::error::SearchError>
+pub async fn ironwire_tenants::TenantIndex<T>::save_and_wait(&self, &ironwire_search::search::Search, &ironwire_tenants::Tenant, &T) -> core::result::Result<bool, ironwire_search::error::SearchError>
+impl<T: ironwire_search::index::Document> core::default::Default for ironwire_tenants::TenantIndex<T>
+pub fn ironwire_tenants::TenantIndex<T>::default() -> Self
+pub struct ironwire_tenants::Tenants
+impl ironwire_tenants::Tenants
+pub fn ironwire_tenants::Tenants::by(&ironwire_security::user::Auth, impl core::ops::function::Fn(&ironwire_security::user::AuthUser) -> core::option::Option<alloc::string::String> + core::marker::Send + core::marker::Sync + 'static) -> ironwire_tenants::Tenants
+pub fn ironwire_tenants::Tenants::by_claim(&ironwire_security::user::Auth, &str) -> ironwire_tenants::Tenants
+pub fn ironwire_tenants::Tenants::require(&self) -> ironwire_tenants::RequireTenant
+impl core::fmt::Debug for ironwire_tenants::Tenants
+pub fn ironwire_tenants::Tenants::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub const ironwire_tenants::TENANT_COLUMN: &str
+pub async fn ironwire_tenants::protect(&sea_orm_migration::manager::SchemaManager<'_>, &str) -> core::result::Result<(), sea_orm::error::DbErr>

@@ -35,6 +35,10 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 - `ironwire-client`: `never_proxy`, for calls that no `HTTP_PROXY` may see.
 - `ironwire-sse`: server-sent events. A page that has lost its connection goes on where it was, at any instance if the events go through
   Redis, and one that was away for too long hears that it has missed some.
+- `ironwire-tenants`: several customers in one application. The customer comes from who is signed in; PostgreSQL leaves out the rows of
+  others by itself (row-level security), and the application does not start if a table is open to all. Keys for caches, Redis, files, limits
+  and feeds, one search index for all, and events that say whose they are.
+- `ironwire-data`: `TestDatabase::connect_bound`, a user who is bound by row-level security.
 - `ironwire-redis`: `Redis::connect_to_block`, a connection for commands that block.
 - `ironwire-web`: over HTTP/1.1, what the stream of an answer gave before it failed is still sent, as it was over HTTP/2 and HTTP/3.
 - `ironwire-files`: forms with files, read while they arrive and checked by their content, on a disk or in S3, with links that end.

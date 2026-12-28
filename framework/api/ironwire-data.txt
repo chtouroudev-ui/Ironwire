@@ -30,6 +30,7 @@ pub ironwire_data::testing::TestDatabase::name: alloc::string::String
 impl ironwire_data::testing::TestDatabase
 pub async fn ironwire_data::testing::TestDatabase::admin(&self, &str)
 pub async fn ironwire_data::testing::TestDatabase::connect(&self) -> ironwire_data::Database
+pub async fn ironwire_data::testing::TestDatabase::connect_bound(&self) -> ironwire_data::Database
 pub async fn ironwire_data::testing::TestDatabase::create() -> ironwire_data::testing::TestDatabase
 pub async fn ironwire_data::testing::TestDatabase::remove(self)
 pub struct ironwire_data::DataConfig
