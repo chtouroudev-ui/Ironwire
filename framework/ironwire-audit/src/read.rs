@@ -1,11 +1,11 @@
 //! Reads the log.
 
 use crate::chain::{Broken, Checked, Head, Walk, from_hex, hex};
-use crate::log::{Audit, BATCH};
+use crate::log::{Audit, BATCH, BYTES};
 use http_body::Frame;
 use ironwire_data::sqlx::{self, AssertSqlSafe, FromRow, Row};
 use ironwire_data::{DataError, Database};
-use ironwire_web::{AppError, Body, Bytes};
+use ironwire_web::{AppError, Body, Bytes, HeaderValue, StatusCode, header};
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead};
 use std::pin::Pin;
@@ -28,11 +28,35 @@ pub struct Record {
     pub request: String,
     /// JSON: a field that has changed has a `from` and a `to`.
     pub changes: String,
+    /// Its place in the chain of the tenant. None if it is not chained yet.
+    pub position: Option<i64>,
+    /// When it came there, by the clock of the application that chained it: a second or so after `at`. If it is much
+    /// later, nothing chained entries in between, or somebody has put this one in with a wrong time.
+    pub chained: Option<String>,
 }
 
-/// Without the table: these names are only in `audit_log`, or are the same.
-pub(crate) const COLUMNS: &str = "id, audit_log.tenant,
-    to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS at, issuer, actor, via, action, kind, item, request, changes";
+/// A time as a text that no other time has: one before Christ says so, and so does `infinity`.
+macro_rules! time {
+    ($column:literal) => {
+        concat!(
+            "CASE WHEN isfinite(", $column, ") THEN to_char(", $column, " AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
+                || CASE WHEN ", $column, " < '0001-01-01 00:00:00+00' THEN ' BC' ELSE '' END ELSE ", $column, "::text END"
+        )
+    };
+}
+pub(crate) use time;
+
+/// Those of `audit_log`. Without the table: these names are only there, or are the same.
+pub(crate) const COLUMNS: &str =
+    concat!("id, audit_log.tenant, ", time!("audit_log.at"), " AS at, issuer, actor, via, action, kind, item, request, changes");
+/// Those of `audit_chain`.
+pub(crate) const PLACE: &str = concat!("position, ", time!("chained"), " AS chained");
+/// How much of the memory an entry takes. The other texts are short.
+pub(crate) const SIZE: &str = "(octet_length(changes) + 1000)";
+/// The longest answer of `find`.
+const MOST_FOUND: i64 = 4 << 20;
+/// How many exports can run at a time, for each `Audit`.
+pub(crate) const EXPORTS: usize = 4;
 
 impl FromRow<'_, sqlx::postgres::PgRow> for Record {
     fn from_row(row: &sqlx::postgres::PgRow) -> Result<Record, sqlx::Error> {
@@ -48,6 +72,8 @@ impl FromRow<'_, sqlx::postgres::PgRow> for Record {
             item: row.try_get("item")?,
             request: row.try_get("request")?,
             changes: row.try_get("changes")?,
+            position: row.try_get("position")?,
+            chained: row.try_get("chained")?,
         })
     }
 }
@@ -69,7 +95,7 @@ pub struct Filter {
     pub to: Option<String>,
     /// Only older ones than this `id`: that of the last one of the page before.
     pub before: Option<i64>,
-    /// 100, and at most 1000.
+    /// 100, and at most 1000. There can be fewer if they are long, but never none if there is one.
     pub most: Option<i64>,
 }
 
@@ -81,13 +107,19 @@ pub(crate) struct Line {
 }
 
 impl Line {
-    pub async fn read(db: &mut sqlx::PgConnection, tenant: &str, after: i64, most: i64) -> Result<Vec<Line>, sqlx::Error> {
+    /// The next ones after a position: at most `BATCH`, and not many more than `BYTES`. None if there are no more.
+    pub async fn read(db: &mut sqlx::PgConnection, tenant: &str, after: i64) -> Result<Vec<Line>, sqlx::Error> {
         let sql = format!(
-            "SELECT position, hash, {COLUMNS} FROM audit_chain LEFT JOIN audit_log ON id = entry
-            WHERE audit_chain.tenant = $1 AND position > $2 ORDER BY position LIMIT $3"
+            "SELECT hash, {PLACE}, {COLUMNS} FROM (
+                SELECT position, chained, hash, entry, sum({SIZE}) OVER (ORDER BY position) - {SIZE} AS before_it FROM (
+                    SELECT position, chained, hash, entry, coalesce(changes, '') AS changes FROM audit_chain
+                    LEFT JOIN audit_log ON id = entry WHERE audit_chain.tenant = $1 AND position > $2 ORDER BY position LIMIT {BATCH}
+                ) AS next
+            ) AS few LEFT JOIN audit_log ON id = entry WHERE before_it < {BYTES} ORDER BY position"
         );
-        // The columns are a constant.
-        let rows = sqlx::query(AssertSqlSafe(sql)).bind(tenant).bind(after).bind(most).fetch_all(db).await?;
+        // The columns are constants.
+        let query = sqlx::query(AssertSqlSafe(sql)).bind(tenant).bind(after);
+        let rows = query.fetch_all(db).await?;
         let read = |row: sqlx::postgres::PgRow| {
             let is_there = row.try_get::<Option<i64>, _>("id")?.is_some();
             let entry = if is_there { Some(Record::from_row(&row)?) } else { None };
@@ -100,35 +132,53 @@ impl Line {
 /// A line of an export.
 #[derive(Serialize, Deserialize)]
 struct Exported {
-    position: i64,
     hash: String,
     #[serde(flatten)]
     entry: Record,
 }
 
 impl Audit {
-    /// The newest entries first.
+    /// The newest entries first, by their `id`. It reads what the table has: `verify` says whether that was changed.
     pub async fn find(&self, db: &Database, filter: &Filter) -> Result<Vec<Record>, AppError> {
         let sql = format!(
-            "SELECT {COLUMNS} FROM audit_log WHERE tenant = $1 AND ($2::text IS NULL OR issuer = $2)
+            "SELECT {COLUMNS}, {PLACE} FROM (
+                SELECT id, sum({SIZE}) OVER (ORDER BY id DESC) - {SIZE} AS before_it FROM (
+            SELECT id, changes FROM audit_log WHERE tenant = $1 AND ($2::text IS NULL OR issuer = $2)
             AND ($3::text IS NULL OR actor = $3) AND ($4::text IS NULL OR action = $4) AND ($5::text IS NULL OR kind = $5)
             AND ($6::text IS NULL OR item = $6) AND ($7::text IS NULL OR at >= $7::timestamptz)
-            AND ($8::text IS NULL OR at < $8::timestamptz) AND ($9::bigint IS NULL OR id < $9) ORDER BY id DESC LIMIT $10"
+            AND ($8::text IS NULL OR at < $8::timestamptz) AND ($9::bigint IS NULL OR id < $9) ORDER BY id DESC LIMIT $10
+                ) AS found
+            ) AS few JOIN audit_log USING (id) LEFT JOIN audit_chain ON entry = id WHERE before_it < $11 ORDER BY id DESC"
         );
-        // The columns are a constant.
+        // The columns are constants.
         let query = sqlx::query_as::<_, Record>(AssertSqlSafe(sql)).bind(&filter.tenant).bind(&filter.issuer);
         let query = query.bind(&filter.actor).bind(&filter.action).bind(&filter.kind).bind(&filter.item);
         let query = query.bind(&filter.from).bind(&filter.to).bind(filter.before);
-        let query = query.bind(filter.most.unwrap_or(100).clamp(1, 1000));
-        Ok(query.fetch_all(db.pool()).await.map_err(DataError::from)?)
+        let query = query.bind(filter.most.unwrap_or(100).clamp(1, 1000)).bind(MOST_FOUND);
+        query.fetch_all(db.pool()).await.map_err(|error| {
+            // `from` and `to` often come from a client: no such time, or no such time zone.
+            let code = error.as_database_error().and_then(|it| it.code());
+            match code.as_deref() {
+                Some("22007" | "22008" | "22009" | "22023") => {
+                    AppError::bad_request("`from` or `to` is no time, such as 2026-12-01T00:00:00Z.").with_cause(error)
+                }
+                _ => DataError::from(error).into(),
+            }
+        })
     }
 
     /// The chain of a tenant after a position (0 for all), as lines of JSON, the oldest first, for a body or a file. It
     /// is read while it is sent, and never whole in memory. `verify_export` can check it later, without the database.
-    pub fn export(&self, db: Database, tenant: &str, after: i64) -> Body {
+    /// Four can run at a time: one more is a 503, since each has some of the memory for as long as its client takes.
+    pub fn export(&self, db: Database, tenant: &str, after: i64) -> Result<Body, AppError> {
+        let turn = self.exports.clone().try_acquire_owned().map_err(|_| {
+            let error = AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_detail("Too many exports run.");
+            error.with_header(header::RETRY_AFTER, HeaderValue::from_static("10"))
+        })?;
         let (sender, lines) = mpsc::channel(1);
         let tenant = tenant.to_string();
         tokio::spawn(async move {
+            let _turn = turn;
             let mut after = after;
             loop {
                 let page = page(&db, &tenant, after).await;
@@ -142,6 +192,7 @@ impl Audit {
                 if let Ok((_, Some(last))) = &page {
                     after = *last;
                 }
+                // A page can be empty and not the last one, if somebody has deleted its entries.
                 let is_empty = page.as_ref().is_ok_and(|it| it.0.is_empty());
                 // An error means that the client is gone.
                 if (!is_empty && sender.send(page.map(|it| it.0)).await.is_err()) || is_last {
@@ -149,7 +200,7 @@ impl Audit {
                 }
             }
         });
-        Body::new(Lines(lines))
+        Ok(Body::new(Lines(lines)))
     }
 
     /// Checks what `export` gave. `after` is the head before its first line, or `None` if it begins at the first entry
@@ -171,7 +222,7 @@ impl Audit {
                 Walk::new(&self.key, &it.entry.tenant, after.map(|it| (it.position, it.hash)), known)
             });
             let hash = from_hex(&it.hash).unwrap_or_default();
-            if let Err(broken) = walk.step(it.position, Some(&it.entry), &hash) {
+            if let Err(broken) = walk.step(it.entry.position.unwrap_or_default(), Some(&it.entry), &hash) {
                 return Ok(Err(broken));
             }
         }
@@ -181,16 +232,16 @@ impl Audit {
     }
 }
 
-/// Some lines, and the last position if there may be more.
+/// Some lines, and the last position, or none after the last one.
 async fn page(db: &Database, tenant: &str, after: i64) -> Result<(Bytes, Option<i64>), sqlx::Error> {
     let mut connection = db.pool().acquire().await?;
-    let lines = Line::read(&mut connection, tenant, after, BATCH).await?;
-    let last = lines.last().filter(|_| lines.len() == BATCH as usize).map(|it| it.position);
+    let lines = Line::read(&mut connection, tenant, after).await?;
+    let last = lines.last().map(|it| it.position);
     let mut text = Vec::new();
     for it in lines {
         // One that is missing leaves a hole, which `verify_export` sees.
         if let Some(entry) = it.entry {
-            let line = Exported { position: it.position, hash: hex(&it.hash), entry };
+            let line = Exported { hash: hex(&it.hash), entry };
             serde_json::to_writer(&mut text, &line).map_err(|error| sqlx::Error::Encode(error.into()))?;
             text.push(b'\n');
         }

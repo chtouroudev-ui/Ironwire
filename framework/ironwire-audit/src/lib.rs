@@ -7,10 +7,13 @@
 //! - `Audit::start` chains the entries: each has a hash of itself and of the one before, made with a key. `verify`
 //!   finds an entry that was changed, taken out or put in between, by somebody without the key.
 //! - `find` reads it, `export` gives all of it as lines of JSON, which can be verified without the database, and
-//!   entries that are older than `AuditTables::keep` are deleted.
+//!   entries that are older than `Audit::keep` and `AuditTables::keep` say are deleted. The place where a chain begins
+//!   then is signed with the key, so that nobody else can cut it.
 //!
 //! **What the chain does not say.** Who has the key, such as whoever controls the application, can write a new
-//! one. Entries that were just written, and are not chained yet, can go without a trace: the last second or so.
+//! one. Entries that were just written, and are not chained yet, can go without a trace: the last second or so. Who can
+//! write to the tables can add an entry, which is then chained as any other: `Record::chained` says when, and
+//! `Checked::late` counts those whose own time does not fit.
 //! And a chain that ends early is still a chain: `verify` only sees that the last entries are gone if it is given a
 //! `Head` that was kept somewhere else. The log of the application has one each hour.
 //!
@@ -42,6 +45,7 @@ mod entry;
 mod log;
 mod migration;
 mod read;
+mod time;
 
 pub use chain::{Broken, Checked, Head};
 pub use entry::Entry;

@@ -27,7 +27,8 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 - `ironwire-limits`: so many requests for each address, user or key, counted by one instance or by all in Redis.
 - `ironwire-idempotency`: requests with an `Idempotency-Key` count once, and a repeat gets the same answer.
 - `ironwire-audit`: who changed what and when, in the transaction of the change, in a log to which the application can only add, and
-  whose chain of hashes shows a change.
+  whose chain of hashes shows a change. (Its tables are not those of the commits before 28 December 2026: who tried one of those
+  deletes them, and migrates again.)
 - `ironwire-files`: forms with files, read while they arrive and checked by their content, on a disk or in S3, with links that end.
 - `ironwire-saga`: work of several steps in several services, with an undo for each step, that goes on after a kill.
 - `ironwire-grpc`: gRPC services on the HTTP/2 of `ironwire-web`, with limits, deadlines, sign-in and health; and calls to others.

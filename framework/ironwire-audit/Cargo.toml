@@ -9,6 +9,8 @@ license = "Apache-2.0"
 [features]
 # `Entry::by`, with the users of `ironwire-security`.
 security = ["dep:ironwire-security"]
+# A clock that is behind, for tests with old entries.
+testing = []
 
 [dependencies]
 async-trait = "0.1"
@@ -25,7 +27,7 @@ tracing = "0.1"
 
 [[test]]
 name = "audit"
-required-features = ["security"]
+required-features = ["security", "testing"]
 
 [dev-dependencies]
 http-body-util = "0.1"
