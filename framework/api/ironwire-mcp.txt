@@ -1,0 +1,82 @@
+pub mod ironwire_mcp
+pub struct ironwire_mcp::Mcp<S>
+impl<S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static> ironwire_mcp::Mcp<S>
+pub fn ironwire_mcp::Mcp<S>::audit(self, ironwire_audit::log::Audit, ironwire_data::database::Database) -> ironwire_mcp::Mcp<S>
+pub fn ironwire_mcp::Mcp<S>::instructions(self, &str) -> ironwire_mcp::Mcp<S>
+pub fn ironwire_mcp::Mcp<S>::new(&str, &str, ironwire_security::user::Auth, ironwire_mcp::McpConfig) -> core::io::error::Result<ironwire_mcp::Mcp<S>>
+pub fn ironwire_mcp::Mcp<S>::routes(self) -> ironwire_web::router::Router<S>
+pub fn ironwire_mcp::Mcp<S>::tool(self, ironwire_mcp::Tool<S>) -> ironwire_mcp::Mcp<S>
+impl<S> core::fmt::Debug for ironwire_mcp::Mcp<S>
+pub fn ironwire_mcp::Mcp<S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_mcp::McpConfig
+pub ironwire_mcp::McpConfig::allow_changes: bool
+pub ironwire_mcp::McpConfig::at_once: usize
+pub ironwire_mcp::McpConfig::at_once_per_user: usize
+pub ironwire_mcp::McpConfig::authorization_servers: alloc::vec::Vec<alloc::string::String>
+pub ironwire_mcp::McpConfig::hosts: alloc::vec::Vec<alloc::string::String>
+pub ironwire_mcp::McpConfig::max_request: usize
+pub ironwire_mcp::McpConfig::max_result: usize
+pub ironwire_mcp::McpConfig::origins: alloc::vec::Vec<alloc::string::String>
+pub ironwire_mcp::McpConfig::per_address: core::option::Option<ironwire_limits::rate::Rate>
+pub ironwire_mcp::McpConfig::per_user: ironwire_limits::rate::Rate
+pub ironwire_mcp::McpConfig::time_limit: core::time::Duration
+pub ironwire_mcp::McpConfig::url: alloc::string::String
+impl ironwire_mcp::McpConfig
+pub fn ironwire_mcp::McpConfig::from_env() -> core::io::error::Result<ironwire_mcp::McpConfig>
+pub fn ironwire_mcp::McpConfig::from_variables(impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::io::error::Result<ironwire_mcp::McpConfig>
+pub fn ironwire_mcp::McpConfig::new(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> ironwire_mcp::McpConfig
+pub struct ironwire_mcp::Tool<S>
+impl<S: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static> ironwire_mcp::Tool<S>
+pub fn ironwire_mcp::Tool<S>::change<A: 'static, H: ironwire_mcp::ToolHandler<A, S>>(&str, &str, H) -> ironwire_mcp::Tool<S>
+pub fn ironwire_mcp::Tool<S>::only_adds(self) -> ironwire_mcp::Tool<S>
+pub fn ironwire_mcp::Tool<S>::read<A: 'static, H: ironwire_mcp::ToolHandler<A, S>>(&str, &str, H) -> ironwire_mcp::Tool<S>
+pub fn ironwire_mcp::Tool<S>::role(self, &str) -> ironwire_mcp::Tool<S>
+pub fn ironwire_mcp::Tool<S>::scope(self, &str) -> ironwire_mcp::Tool<S>
+pub fn ironwire_mcp::Tool<S>::title(self, &str) -> ironwire_mcp::Tool<S>
+impl<S> core::fmt::Debug for ironwire_mcp::Tool<S>
+pub fn ironwire_mcp::Tool<S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub const ironwire_mcp::VERSIONS: [&str; 3]
+pub trait ironwire_mcp::ToolArgument<S>: ironwire_web::extract::FromRequest<S, Rejectioncore::convert::Into<ironwire_web::error::AppError>>
+pub fn ironwire_mcp::ToolArgument::schema() -> core::option::Option<schemars::schema::Schema>
+impl<S: core::marker::Sync, T: ironwire_web::extract::FromRef<S>> ironwire_mcp::ToolArgument<S> for ironwire_web::extract::State<T>
+pub fn ironwire_web::extract::State<T>::schema() -> core::option::Option<schemars::schema::Schema>
+impl<S: core::marker::Sync, T: serde_core::de::DeserializeOwned + schemars::JsonSchema + ironwire_web::validate::Validate> ironwire_mcp::ToolArgument<S> for ironwire_web::validate::Valid<ironwire_web::extract::Json<T>>
+pub fn ironwire_web::validate::Valid<ironwire_web::extract::Json<T>>::schema() -> core::option::Option<schemars::schema::Schema>
+impl<S: core::marker::Sync, T: serde_core::de::DeserializeOwned + schemars::JsonSchema> ironwire_mcp::ToolArgument<S> for ironwire_web::extract::Json<T>
+pub fn ironwire_web::extract::Json<T>::schema() -> core::option::Option<schemars::schema::Schema>
+impl<S: core::marker::Sync> ironwire_mcp::ToolArgument<S> for ironwire_security::user::AuthUser where ironwire_security::user::Auth: ironwire_web::extract::FromRef<S>
+pub fn ironwire_security::user::AuthUser::schema() -> core::option::Option<schemars::schema::Schema>
+impl<S: core::marker::Sync> ironwire_mcp::ToolArgument<S> for ironwire_web::extract::PeerAddr
+pub fn ironwire_web::extract::PeerAddr::schema() -> core::option::Option<schemars::schema::Schema>
+impl<S: core::marker::Sync> ironwire_mcp::ToolArgument<S> for ironwire_web::extract::RequestId
+pub fn ironwire_web::extract::RequestId::schema() -> core::option::Option<schemars::schema::Schema>
+pub trait ironwire_mcp::ToolHandler<A, S>: core::marker::Send + core::marker::Sync + 'static
+pub fn ironwire_mcp::ToolHandler::call(&self, ironwire_web::Request, &S) -> impl core::future::future::Future<Output = core::result::Result<serde_json::value::Value, ironwire_web::error::AppError>> + core::marker::Send
+pub fn ironwire_mcp::ToolHandler::schema() -> core::option::Option<schemars::schema::Schema>
+impl<F, R, T, S, A1, A2, A3, A4, A5, A6, A7, A8> ironwire_mcp::ToolHandler<(A1, A2, A3, A4, A5, A6, A7, A8), S> for F where F: core::ops::function::Fn(A1, A2, A3, A4, A5, A6, A7, A8) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = core::result::Result<ironwire_web::extract::Json<T>, ironwire_web::error::AppError>> + core::marker::Send, T: serde_core::ser::Serialize + core::marker::Send, S: core::marker::Send + core::marker::Sync, A1: ironwire_mcp::ToolArgument<S> + core::marker::Send, A2: ironwire_mcp::ToolArgument<S> + core::marker::Send, A3: ironwire_mcp::ToolArgument<S> + core::marker::Send, A4: ironwire_mcp::ToolArgument<S> + core::marker::Send, A5: ironwire_mcp::ToolArgument<S> + core::marker::Send, A6: ironwire_mcp::ToolArgument<S> + core::marker::Send, A7: ironwire_mcp::ToolArgument<S> + core::marker::Send, A8: ironwire_mcp::ToolArgument<S> + core::marker::Send
+pub async fn F::call(&self, ironwire_web::Request, &S) -> core::result::Result<serde_json::value::Value, ironwire_web::error::AppError>
+pub fn F::schema() -> core::option::Option<schemars::schema::Schema>
+impl<F, R, T, S, A1, A2, A3, A4, A5, A6, A7> ironwire_mcp::ToolHandler<(A1, A2, A3, A4, A5, A6, A7), S> for F where F: core::ops::function::Fn(A1, A2, A3, A4, A5, A6, A7) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = core::result::Result<ironwire_web::extract::Json<T>, ironwire_web::error::AppError>> + core::marker::Send, T: serde_core::ser::Serialize + core::marker::Send, S: core::marker::Send + core::marker::Sync, A1: ironwire_mcp::ToolArgument<S> + core::marker::Send, A2: ironwire_mcp::ToolArgument<S> + core::marker::Send, A3: ironwire_mcp::ToolArgument<S> + core::marker::Send, A4: ironwire_mcp::ToolArgument<S> + core::marker::Send, A5: ironwire_mcp::ToolArgument<S> + core::marker::Send, A6: ironwire_mcp::ToolArgument<S> + core::marker::Send, A7: ironwire_mcp::ToolArgument<S> + core::marker::Send
+pub async fn F::call(&self, ironwire_web::Request, &S) -> core::result::Result<serde_json::value::Value, ironwire_web::error::AppError>
+pub fn F::schema() -> core::option::Option<schemars::schema::Schema>
+impl<F, R, T, S, A1, A2, A3, A4, A5, A6> ironwire_mcp::ToolHandler<(A1, A2, A3, A4, A5, A6), S> for F where F: core::ops::function::Fn(A1, A2, A3, A4, A5, A6) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = core::result::Result<ironwire_web::extract::Json<T>, ironwire_web::error::AppError>> + core::marker::Send, T: serde_core::ser::Serialize + core::marker::Send, S: core::marker::Send + core::marker::Sync, A1: ironwire_mcp::ToolArgument<S> + core::marker::Send, A2: ironwire_mcp::ToolArgument<S> + core::marker::Send, A3: ironwire_mcp::ToolArgument<S> + core::marker::Send, A4: ironwire_mcp::ToolArgument<S> + core::marker::Send, A5: ironwire_mcp::ToolArgument<S> + core::marker::Send, A6: ironwire_mcp::ToolArgument<S> + core::marker::Send
+pub async fn F::call(&self, ironwire_web::Request, &S) -> core::result::Result<serde_json::value::Value, ironwire_web::error::AppError>
+pub fn F::schema() -> core::option::Option<schemars::schema::Schema>
+impl<F, R, T, S, A1, A2, A3, A4, A5> ironwire_mcp::ToolHandler<(A1, A2, A3, A4, A5), S> for F where F: core::ops::function::Fn(A1, A2, A3, A4, A5) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = core::result::Result<ironwire_web::extract::Json<T>, ironwire_web::error::AppError>> + core::marker::Send, T: serde_core::ser::Serialize + core::marker::Send, S: core::marker::Send + core::marker::Sync, A1: ironwire_mcp::ToolArgument<S> + core::marker::Send, A2: ironwire_mcp::ToolArgument<S> + core::marker::Send, A3: ironwire_mcp::ToolArgument<S> + core::marker::Send, A4: ironwire_mcp::ToolArgument<S> + core::marker::Send, A5: ironwire_mcp::ToolArgument<S> + core::marker::Send
+pub async fn F::call(&self, ironwire_web::Request, &S) -> core::result::Result<serde_json::value::Value, ironwire_web::error::AppError>
+pub fn F::schema() -> core::option::Option<schemars::schema::Schema>
+impl<F, R, T, S, A1, A2, A3, A4> ironwire_mcp::ToolHandler<(A1, A2, A3, A4), S> for F where F: core::ops::function::Fn(A1, A2, A3, A4) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = core::result::Result<ironwire_web::extract::Json<T>, ironwire_web::error::AppError>> + core::marker::Send, T: serde_core::ser::Serialize + core::marker::Send, S: core::marker::Send + core::marker::Sync, A1: ironwire_mcp::ToolArgument<S> + core::marker::Send, A2: ironwire_mcp::ToolArgument<S> + core::marker::Send, A3: ironwire_mcp::ToolArgument<S> + core::marker::Send, A4: ironwire_mcp::ToolArgument<S> + core::marker::Send
+pub async fn F::call(&self, ironwire_web::Request, &S) -> core::result::Result<serde_json::value::Value, ironwire_web::error::AppError>
+pub fn F::schema() -> core::option::Option<schemars::schema::Schema>
+impl<F, R, T, S, A1, A2, A3> ironwire_mcp::ToolHandler<(A1, A2, A3), S> for F where F: core::ops::function::Fn(A1, A2, A3) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = core::result::Result<ironwire_web::extract::Json<T>, ironwire_web::error::AppError>> + core::marker::Send, T: serde_core::ser::Serialize + core::marker::Send, S: core::marker::Send + core::marker::Sync, A1: ironwire_mcp::ToolArgument<S> + core::marker::Send, A2: ironwire_mcp::ToolArgument<S> + core::marker::Send, A3: ironwire_mcp::ToolArgument<S> + core::marker::Send
+pub async fn F::call(&self, ironwire_web::Request, &S) -> core::result::Result<serde_json::value::Value, ironwire_web::error::AppError>
+pub fn F::schema() -> core::option::Option<schemars::schema::Schema>
+impl<F, R, T, S, A1, A2> ironwire_mcp::ToolHandler<(A1, A2), S> for F where F: core::ops::function::Fn(A1, A2) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = core::result::Result<ironwire_web::extract::Json<T>, ironwire_web::error::AppError>> + core::marker::Send, T: serde_core::ser::Serialize + core::marker::Send, S: core::marker::Send + core::marker::Sync, A1: ironwire_mcp::ToolArgument<S> + core::marker::Send, A2: ironwire_mcp::ToolArgument<S> + core::marker::Send
+pub async fn F::call(&self, ironwire_web::Request, &S) -> core::result::Result<serde_json::value::Value, ironwire_web::error::AppError>
+pub fn F::schema() -> core::option::Option<schemars::schema::Schema>
+impl<F, R, T, S, A1> ironwire_mcp::ToolHandler<(A1), S> for F where F: core::ops::function::Fn(A1) -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = core::result::Result<ironwire_web::extract::Json<T>, ironwire_web::error::AppError>> + core::marker::Send, T: serde_core::ser::Serialize + core::marker::Send, S: core::marker::Send + core::marker::Sync, A1: ironwire_mcp::ToolArgument<S> + core::marker::Send
+pub async fn F::call(&self, ironwire_web::Request, &S) -> core::result::Result<serde_json::value::Value, ironwire_web::error::AppError>
+pub fn F::schema() -> core::option::Option<schemars::schema::Schema>
+impl<F, R, T, S> ironwire_mcp::ToolHandler<(), S> for F where F: core::ops::function::Fn() -> R + core::marker::Send + core::marker::Sync + 'static, R: core::future::future::Future<Output = core::result::Result<ironwire_web::extract::Json<T>, ironwire_web::error::AppError>> + core::marker::Send, T: serde_core::ser::Serialize + core::marker::Send, S: core::marker::Send + core::marker::Sync
+pub async fn F::call(&self, ironwire_web::Request, &S) -> core::result::Result<serde_json::value::Value, ironwire_web::error::AppError>
+pub fn F::schema() -> core::option::Option<schemars::schema::Schema>

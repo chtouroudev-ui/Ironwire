@@ -976,6 +976,55 @@
    }
   },
   {
+   "title": "Tools that AI assistants call",
+   "type": "timeseries",
+   "description": "Of ironwire-mcp. Many that are `not_valid` say that a model does not understand the description of a tool.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "metrics"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "metrics"
+     },
+     "expr": "sum by (job, tool, outcome) (rate(ironwire_mcp_calls_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval]))",
+     "legendFormat": "{{job}} {{tool}}: {{outcome}}",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ops",
+     "min": 0,
+     "custom": {
+      "fillOpacity": 8,
+      "showPoints": "never"
+     },
+     "noValue": "none"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 18,
+   "gridPos": {
+    "x": 0,
+    "y": 57,
+    "w": 24,
+    "h": 8
+   }
+  },
+  {
    "title": "Slow requests",
    "type": "table",
    "description": "Click on one to see it, and from there on its log.",
@@ -1003,10 +1052,10 @@
     "overrides": []
    },
    "options": {},
-   "id": 18,
+   "id": 19,
    "gridPos": {
     "x": 0,
-    "y": 57,
+    "y": 65,
     "w": 24,
     "h": 9
    }

@@ -75,6 +75,7 @@ ironwire/
 │   ├── ironwire-limits/     # so many requests for each client, in memory or in Redis
 │   ├── ironwire-audit/      # who changed what, in a chain of hashes
 │   ├── ironwire-files/      # files from clients: forms, a disk or S3, links that end
+│   ├── ironwire-mcp/        # handlers as tools for AI assistants
 │   ├── ironwire-mail/       # e-mail over SMTP
 │   ├── ironwire-websocket/  # talks with a client that go on after HTTP
 │   ├── ironwire-manage/     # health, information, metrics, on an address of their own

@@ -636,7 +636,7 @@ will be tested and not proven. From number 3 on, a module comes with its recipe 
 6. **Files** (done). Forms with files, read as a stream with limits, and storage on disk
    or in S3, with signed links that expire.
    - Gate: tested against a real server that speaks S3.
-7. **MCP**, so that an AI assistant can use chosen routes as tools, with the
+7. **MCP** (done), so that an AI assistant can use chosen routes as tools, with the
    rights of the user who signed in, limits, and a log of each call.
    - Gate: tested with a client that is not ours. The framework cannot take away
      the risk of prompt injection, and the documents say so.

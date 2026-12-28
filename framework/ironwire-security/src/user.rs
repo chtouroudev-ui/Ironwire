@@ -299,6 +299,14 @@ impl Auth {
         Err(unauthorized("Bearer", "Sign in first."))
     }
 
+    /// As the argument `AuthUser` does, but asks again, whatever a middleware has found before: for who has taken something out of
+    /// the headers. From then on, this is the user of the request.
+    #[doc(hidden)]
+    pub async fn identify_again(&self, request: &mut Request) -> Result<AuthUser, AppError> {
+        request.extensions_mut().remove::<Identified>();
+        self.identify(request).await
+    }
+
     /// As `authenticate`, once for each request.
     async fn identify(&self, request: &mut Request) -> Result<AuthUser, AppError> {
         if let Some(known) = request.extensions().get::<Identified>()

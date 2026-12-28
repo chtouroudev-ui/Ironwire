@@ -1,0 +1,43 @@
+[package]
+name = "ironwire-mcp"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Handlers of an ironwire-web application as tools for AI assistants, over the Model Context Protocol"
+license = "Apache-2.0"
+
+[features]
+# Each call of a tool in the log of `ironwire-audit`.
+audit = ["dep:ironwire-audit", "dep:ironwire-data"]
+
+[dependencies]
+base64 = "0.22"
+bytes = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+http = "1"
+ironwire-audit = { path = "../ironwire-audit", features = ["security"], optional = true }
+ironwire-data = { path = "../ironwire-data", optional = true }
+ironwire-limits = { path = "../ironwire-limits" }
+ironwire-security = { path = "../ironwire-security" }
+ironwire-web = { path = "../ironwire-web" }
+# Without its default features it cannot fetch a schema from anywhere.
+jsonschema = { version = "0.67", default-features = false }
+schemars = "1.2"
+serde = "1"
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "time"] }
+tracing = "0.1"
+
+[[test]]
+name = "audit"
+required-features = ["audit"]
+
+[dev-dependencies]
+async-trait = "0.1"
+ironwire-data = { path = "../ironwire-data", features = ["testing"] }
+ironwire-security = { path = "../ironwire-security", features = ["testing"] }
+ironwire-test = { path = "../ironwire-test" }
+# The official client, to see that somebody else understands this.
+rmcp = { version = "3.17", default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }

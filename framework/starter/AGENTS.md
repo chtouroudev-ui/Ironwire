@@ -96,6 +96,8 @@ fn routes() -> Router<Shop> {
   with `FOR UPDATE` in the same transaction (`bookings.rs`). To look first and then write lets two through at once.
 - **Tables**: a new migration at the end of the list in `src/lib.rs`. Never change one that has run.
 - **Settings**: `ironwire_web::settings::{required, optional}`, once, at the start. Secrets come from the environment.
+- **Tools for AI assistants**: `ironwire-mcp` (`mcp.rs`). A tool is a handler with one `Json<T>`, where `T` is `JsonSchema` too. It has the
+  rights of its user only as far as it checks them, and a model can call it with anything.
 - **Events**: `publish` in the transaction, `start_relay`, `start_consumer(name, subject, db, handler)`. A name has
   letters, digits, `_` and `-`; a subject is words with dots, where `*` is any word and a `>` at the end is the rest.
   `compose.yaml` has no NATS yet: add what `events.rs` says at its top.

@@ -33,6 +33,7 @@ short, from the repository root, once the core is built (`scripts/build-core.sh`
 | `ironwire-limits` | so many requests for each address, user or key, counted by one instance or by all in Redis |
 | `ironwire-idempotency` | requests that count once however often they are sent, with PostgreSQL |
 | `ironwire-audit` | who changed what and when, in the transaction of the change, in a log that shows whether somebody has changed it |
+| `ironwire-mcp` | handlers as tools for AI assistants (MCP), with the rights of the user who signed in and limits; tools that change something are off unless you turn them on; **no outside security review** |
 | `ironwire-messaging` | events between services with NATS JetStream, RabbitMQ or Kafka: none lost, none applied twice, and one that is too long does not hold up the others |
 | `ironwire-files` | files that clients send: read as they arrive, with limits, checked by their content, on a disk or in S3, with links that end |
 | `ironwire-mail` | e-mail over SMTP, encrypted; text of a client makes no other header or recipient |
@@ -1621,11 +1622,62 @@ What it does not say:
   after a time in which nothing ran, too.
 - Whoever may connect to the database can hold the lock with which the instances take turns. Then nothing is chained, and the log
   of the application and the alert `AuditIsNotChained` say so.
+- Whoever has the role of the application, and not the key, can spoil the chain of a customer for good: by adding a hash that is wrong,
+  or by letting old entries go without the right signature. `verify` says so from then on, and nothing here mends it. No younger entry
+  goes by that.
 - A chain that ends early is still a chain. `verify` sees that only with a `Head` that was kept somewhere else: the log of the
   application has one each hour.
 - Only what goes through `record` is in it. Nobody notices a change without one, or one that was made by hand.
 - Keep the key as long as the log: another key cannot verify what is there. It cannot be changed for a new one yet.
 - What is in the log stays for as long as `keep` says, also about a person who wants to be forgotten: write an ID, and not a name.
+
+## Tools for AI assistants
+
+`ironwire-mcp` lets an AI assistant call handlers of the application as tools, over the Model Context Protocol (MCP), as the user
+who signed in. [`mcp.rs`](examples/recipes/src/bin/mcp.rs) is a whole application.
+
+```rust
+let mcp = Mcp::new("notes", "1.0", auth.clone(), McpConfig::from_env()?)?      // MCP_URL
+    .tool(Tool::read("search_notes", "Finds the user's notes with a word in them.", search))
+    .tool(Tool::change("add_note", "Adds one note for the user.", add).scope("notes:write"));
+let app = Router::new().merge(mcp.routes());
+```
+
+- **No tool is there but those that you name.** One made with `Tool::change` is left out until `MCP_ALLOW_CHANGES=true`.
+- A tool is an `async fn` as every handler, and can be a route too: `AuthUser`, `State`, one `Json<T>` and a
+  `Result<Json<T>, AppError>`. The model gets the schema of `T` (`schemars`), and arguments that do not fit it never reach the
+  handler; the model hears what is wrong, but not where in a type that has itself inside, or among more than 1000 values. A name
+  that is not in the schema is wrong too.
+- **Each request needs an access token**, checked by the `Auth` of the application. It has to be for `MCP_URL` (the audience), so
+  `JWT_AUDIENCE` is the same. A client without one learns from the answer where to get it (RFC 9728): `MCP_AUTHORIZATION_SERVERS`, or
+  else `JWT_ISSUER`. A cookie of a session does not count, whatever a middleware around it lets pass. `role("ADMIN")` hides a tool from all others, and `scope("...")`
+  asks for a scope.
+- **A tool does not get the token**: what could pass it on, `HeaderMap` and `Request`, does not compile as an argument.
+- `Host` has to be the one of `MCP_URL`, or one of `MCP_HOSTS` if a proxy writes another one. `Origin`, which only browsers send, has
+  to be the application's own or in `MCP_ORIGINS`.
+- Limits, all in `McpConfig`: 120 requests a minute for a user and 600 for an address, 8 tools at once for a user and 64 for all, 20 s
+  for a tool, 64 KiB for a message, 256 KiB for a result. With `MAX_CONNECTIONS_PER_ADDRESS=0` there is no limit for an address. Each
+  instance counts for itself.
+- An `AppError` with 4xx is for the model to read, with its detail. Of any other, it gets only the ID of the request.
+- With the feature `audit`, `mcp.audit(audit, db)` writes `tool.called` before a tool runs, `tool.answered` with how it ended,
+  and `tool.refused`: the user, the tool and the ID of the request, but not the arguments. If the first cannot be written,
+  the tool does not run. One without a second is that of a client which went away, or of an application that was stopped.
+
+It speaks version 2026-07-28 of the protocol, which has no sessions, and 2025-11-25 and 2025-06-18 for older clients, which get no
+session either. So any instance can answer any request. The tests use `rmcp` 3.17, the official client for Rust, with both kinds; that for Python (`mcp` 2.4.1) was tried by hand, and worked with both.
+
+What it cannot do:
+
+- **It cannot protect from prompt injection.** A model reads what a tool gives it, and a text in there, that somebody else wrote,
+  can tell the model to call another tool of the same user. A description or a hint, such as that a tool only reads, is nothing that a
+  client has to respect, and that a client asks its user before a change is up to the client. So: few tools, each with no more
+  than its task needs; no tool that reads what strangers write beside one that sends something out; scopes for changes.
+- A model can call a tool twice. If that matters, let it give a key, and write down which ones there were.
+- Nobody checks that a `Tool::read` changes nothing.
+- Who knows the name of a hidden tool can find out that there is one: with `audit`, the answer takes a little longer.
+- There are only tools: no resources, prompts, progress, questions to the user, arguments in headers (`x-mcp-header`), or notice that
+  the list has changed.
+- It is no authorization server. That has to give out tokens for `MCP_URL`, and to know the clients.
 
 ## E-mail
 
@@ -1710,6 +1762,7 @@ What is measured, without a line of code for it. The names are those of OpenTele
 | calls | `http.client.request.duration` by method, service and status; `ironwire.client.circuits.open`; `ironwire.client.refused` |
 | files | `ironwire.files.transferred` by direction, `ironwire.files.refused` by reason |
 | the audit log | `ironwire.audit.waiting`: for how long the oldest entry waits to be chained |
+| tools for assistants | `ironwire.mcp.calls` by tool and outcome |
 | sagas | `ironwire.saga.open`, `ironwire.saga.stuck`, `ironwire.saga.ended` by result |
 | events | `messaging.client.sent.messages`, `messaging.process.duration`, `ironwire.events.given_up`, `ironwire.events.lag` |
 | the outbox | `ironwire.outbox.events`, `.age`, `.aside` |

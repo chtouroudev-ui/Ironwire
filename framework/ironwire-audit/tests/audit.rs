@@ -62,6 +62,14 @@ impl World {
         transaction.commit().await.unwrap();
     }
 
+    /// How many rows of the log and of the chain the database has read so far.
+    async fn rows_read(&self) -> i64 {
+        // Each connection says it a little later.
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let sql = "SELECT sum(seq_tup_read + coalesce(idx_tup_fetch, 0))::bigint FROM pg_stat_user_tables WHERE relname LIKE 'audit%'";
+        sqlx::query_scalar(sql).fetch_one(self.owner.pool()).await.unwrap()
+    }
+
     async fn check(&self, tenant: &str, known: Option<&Head>) -> Result<(i64, Option<i64>, i64), Broken> {
         let checked = audit().verify(&self.app, tenant, known).await.unwrap()?;
         Ok((checked.first, checked.head.map(|it| it.position), checked.waiting))
@@ -589,4 +597,38 @@ fn a_key_that_is_too_short() {
     assert!(Audit::new(AuditConfig::new("short")).is_err());
     assert!(AuditConfig::from_variables(|_| None).unwrap_err().to_string().contains("AUDIT_KEY"));
     assert!(!format!("{:?}{:?}", AuditConfig::new(KEY), audit()).contains(KEY));
+}
+
+/// The database believes that the tables are small, as after a fast growth, or knows nothing of them yet.
+#[tokio::test]
+#[ignore = "needs TEST_DATABASE_URL"]
+async fn it_does_not_read_all_for_each_batch() {
+    reads_little(true).await;
+    reads_little(false).await;
+}
+
+async fn reads_little(was_counted: bool) {
+    const MANY: i64 = 40_000;
+    let world = World::new().await;
+    for table in ["audit_log", "audit_waiting", "audit_chain"] {
+        let sql = format!("ALTER TABLE {table} SET (autovacuum_enabled = false)");
+        world.owner.pool().execute(AssertSqlSafe(sql)).await.unwrap();
+    }
+    world.write("", 0..100).await;
+    audit().chain(&world.app).await.unwrap();
+    if was_counted {
+        world.owner.pool().execute("ANALYZE audit_log, audit_waiting, audit_chain").await.unwrap();
+    }
+    let sql = "INSERT INTO audit_log (issuer, actor, via, action, kind, item, request, changes)
+        SELECT 'https://login', 'ada', 'http', 'note.changed', 'note', it::text, '', '{}' FROM generate_series(1, $1) AS it";
+    sqlx::query(sql).bind(MANY).execute(world.app.pool()).await.unwrap();
+
+    let before = world.rows_read().await;
+    audit().chain(&world.app).await.unwrap();
+    let chained = world.rows_read().await;
+    assert_eq!(world.check("", None).await, Ok((1, Some(MANY + 100), 0)));
+    let verified = world.rows_read().await;
+    let (chain, verify) = ((chained - before) / MANY, (verified - chained) / MANY);
+    assert!(chain <= 15 && verify <= 15, "rows for each entry: {chain} to chain it, {verify} to verify it");
+    world.end().await;
 }
