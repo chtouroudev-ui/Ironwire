@@ -129,13 +129,13 @@ terminates and never panics).
 `Matched` if `buf` starts with all of `pat`, `NeedMore` if `buf` is a strict
 prefix of `pat`, `Mismatch` as soon as a byte differs.
 
-`specs.parse_version buf` tries `HTTP/1.1\r\n`, then `HTTP/1.0\r\n`:
+`specs.parse_version buf` reads `HTTP/1.`, one decimal digit and CRLF.
 
 | `buf` | Result |
 |---|---|
-| starts with `HTTP/1.1\r\n` | `Complete(Http11)` (10 bytes) |
+| starts with `HTTP/1.1\r\n` through `HTTP/1.9\r\n` | `Complete(Http11)` (10 bytes) |
 | starts with `HTTP/1.0\r\n` | `Complete(Http10)` (10 bytes) |
-| a strict prefix of either | `Partial` |
+| a strict prefix of any of these endings | `Partial` |
 | anything else | `Invalid` |
 
 `against` and `parse_version` in `src/lib.rt` are proven to return exactly
@@ -143,10 +143,9 @@ the spec's value, for every buffer, and to be total.
 
 ### Choices
 
-- **Only HTTP/1.0 and HTTP/1.1.** RFC 9112, section 2.3 allows any
-  `HTTP/DIGIT.DIGIT`, but this parser is for HTTP/1.x only: `HTTP/2.0`,
-  `HTTP/1.2` and `HTTP/0.9` are `Invalid`. A server may answer them with
-  505 (HTTP Version Not Supported).
+- **HTTP/1.x only.** RFC 9112, section 2.3 gives each version number one
+  digit. A higher minor version uses HTTP/1.1 rules (RFC 9110, section 6.2).
+  `HTTP/1.10`, `HTTP/2.0` and `HTTP/0.9` are `Invalid`.
 - **Case-sensitive.** RFC 9112, section 2.3 says `HTTP` is case-sensitive, so
   `http/1.1` is `Invalid`.
 - **CRLF only.** RFC 9112, section 2.2 lets a recipient accept a lone LF as a
@@ -166,7 +165,9 @@ the spec's value, for every buffer, and to be total.
 | `HTTP/1.0` | `Partial` |
 | `HTTP/1.1\r` | `Partial` |
 | `HTTP/2.0\r\n` | `Invalid` |
-| `HTTP/1.2\r\n` | `Invalid` |
+| `HTTP/1.2\r\n` | `Complete(Http11)` |
+| `HTTP/1.9\r` | `Partial` |
+| `HTTP/1.10\r\n` | `Invalid` |
 | `http/1.1\r\n` | `Invalid` |
 | `HTTP/1.1\n` | `Invalid` |
 | `HTTP/1.1 \r\n` | `Invalid` |
@@ -254,9 +255,9 @@ For the 8 KiB limit, it splits on whether `buf` already has 8192 bytes.
         parse_unlimited (buf ++ more) ≡ Complete(m, t, v)
 
 The proof builds `more` itself: `A / HTTP/1.1\r\n` if the line stops in
-the method, `/ HTTP/1.1\r\n` if it stops in the target, and the rest of
-`HTTP/1.1\r\n` or `HTTP/1.0\r\n` if it stops in the version. This is the
-`can_finish` clause of `parse_request_line`.
+the method and `/ HTTP/1.1\r\n` if it stops in the target. In the version,
+it finishes `HTTP/1.1\r\n` if the minor digit is missing. Otherwise it
+finishes just the CRLF. This is the `can_finish` clause of `parse_request_line`.
 
 ### What the 8 KiB limit changes
 

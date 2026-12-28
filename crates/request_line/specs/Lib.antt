@@ -53,21 +53,42 @@ against (_ ∷ _) [] = NeedMore
 against (p ∷ ps) (c ∷ cs) = cond (eqb c p) (against ps cs) Mismatch
 
 -- HTTP-version = "HTTP/" DIGIT "." DIGIT (RFC 9112, section 2.3), then CRLF.
--- Only HTTP/1.1 and HTTP/1.0 are accepted.
+-- Use HTTP/1.1 for a higher minor version (RFC 9110, section 6.2).
+abbrev pub http1_prefix : List ℕ
+http1_prefix = [ 72, 84, 84, 80, 47, 49, 46 ]   -- "HTTP/1."
+
+abbrev pub crlf : List ℕ
+crlf = [ 13, 10 ]
+
 abbrev pub http11_line_end : List ℕ
 http11_line_end = [ 72, 84, 84, 80, 47, 49, 46, 49, 13, 10 ]   -- "HTTP/1.1\r\n"
 
 abbrev pub http10_line_end : List ℕ
 http10_line_end = [ 72, 84, 84, 80, 47, 49, 46, 48, 13, 10 ]   -- "HTTP/1.0\r\n"
 
-abbrev pub parse_version : List ℕ → Ending
-parse_version buf = elim (against http11_line_end buf) [
-  | Matched ↦ Ending.Complete Http11
+abbrev pub is_minor : ℕ → Bool
+is_minor c = leb 48 c && leb c 57
+
+abbrev pub minor_version : ℕ → Version
+minor_version c = cond (eqb c 48) Http10 Http11
+
+abbrev pub parse_minor : List ℕ → Ending
+parse_minor [] = Ending.Partial
+parse_minor (c ∷ cs) = cond (is_minor c)
+  (elim (against crlf cs) [
+    | Matched ↦ Ending.Complete (minor_version c)
+    | NeedMore ↦ Ending.Partial
+    | Mismatch ↦ Ending.Invalid ])
+  Ending.Invalid
+
+abbrev pub version_after : List ℕ → List ℕ → Ending
+version_after pat buf = elim (against pat buf) [
+  | Matched ↦ parse_minor (drop (length pat) buf)
   | NeedMore ↦ Ending.Partial
-  | Mismatch ↦ elim (against http10_line_end buf) [
-      | Matched ↦ Ending.Complete Http10
-      | NeedMore ↦ Ending.Partial
-      | Mismatch ↦ Ending.Invalid ] ]
+  | Mismatch ↦ Ending.Invalid ]
+
+abbrev pub parse_version : List ℕ → Ending
+parse_version buf = version_after http1_prefix buf
 
 -- request-line = method SP request-target SP HTTP-version CRLF, read piece
 -- by piece. Each piece starts after the space that ends the one before.

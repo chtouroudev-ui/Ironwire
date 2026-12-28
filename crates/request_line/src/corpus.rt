@@ -283,6 +283,22 @@ fn valid_090() {
 fn valid_100() {
     check(complete_line(b"GET / HTTP/1.1\x0D\x0A\x00\xFF", 3, 1, true));
     check(prefixes_partial(b"GET / HTTP/1.1\x0D\x0A\x00\xFF", 16));
+    check(complete_line(b"GET / HTTP/1.2\x0D\x0A", 3, 1, true));
+    check(prefixes_partial(b"GET / HTTP/1.2\x0D\x0A", 16));
+    check(complete_line(b"GET / HTTP/1.3\x0D\x0A", 3, 1, true));
+    check(prefixes_partial(b"GET / HTTP/1.3\x0D\x0A", 16));
+    check(complete_line(b"GET / HTTP/1.4\x0D\x0A", 3, 1, true));
+    check(prefixes_partial(b"GET / HTTP/1.4\x0D\x0A", 16));
+    check(complete_line(b"GET / HTTP/1.5\x0D\x0A", 3, 1, true));
+    check(prefixes_partial(b"GET / HTTP/1.5\x0D\x0A", 16));
+    check(complete_line(b"GET / HTTP/1.6\x0D\x0A", 3, 1, true));
+    check(prefixes_partial(b"GET / HTTP/1.6\x0D\x0A", 16));
+    check(complete_line(b"GET / HTTP/1.7\x0D\x0A", 3, 1, true));
+    check(prefixes_partial(b"GET / HTTP/1.7\x0D\x0A", 16));
+    check(complete_line(b"GET / HTTP/1.8\x0D\x0A", 3, 1, true));
+    check(prefixes_partial(b"GET / HTTP/1.8\x0D\x0A", 16));
+    check(complete_line(b"GET / HTTP/1.9\x0D\x0A", 3, 1, true));
+    check(prefixes_partial(b"GET / HTTP/1.9\x0D\x0A", 16));
 }
 
 #[test]
@@ -336,7 +352,7 @@ fn invalid_030() {
     check(invalid_line(b"GET /a\x0Db HTTP/1.1\x0D\x0A", Reason::BadTarget));
     check(invalid_line(b"GET /a\x0Ab HTTP/1.1\x0D\x0A", Reason::BadTarget));
     check(invalid_line(b"GET / HTTP/2.0\x0D\x0A", Reason::BadVersion));
-    check(invalid_line(b"GET / HTTP/1.2\x0D\x0A", Reason::BadVersion));
+    check(invalid_line(b"GET / HTTP/1.10\x0D\x0A", Reason::BadVersion));
     check(invalid_line(b"GET / HTTP/0.9\x0D\x0A", Reason::BadVersion));
     check(invalid_line(b"GET / http/1.1\x0D\x0A", Reason::BadVersion));
 }

@@ -2,12 +2,9 @@
 # request, on main, and each day, since a weakness can become known without a change here. The
 # proofs are the work of proofs.yml.
 #
-# The tests use the proven core of the last release (scripts/fetch-core.sh, checked by its SHA-256),
-# so they need no Bazel. **A change to ffi/src/lib.rt makes them fail until there is a release with
-# it**: `ironwire-core` compares its own interface with that of the library at the first call, and
-# refuses another. That is on purpose. Such a change is tested with a core of its own, from
-# scripts/build-core.sh. A change to the proven crates that leaves the interface as it is, is not in
-# the library here either.
+# Check the interface against the last release first. The workspace tests compare every
+# corpus file with native Rattle, so build the library and its answers from this checkout.
+# The other jobs still use the prebuilt core of the last release.
 #
 # What needs a database or another server is not run here, but for a new application and its own
 # database, and for the examples to copy from: scripts/README.md says how to.
@@ -52,6 +49,16 @@ jobs:
         with:
           workspaces: framework
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: The last release still has the expected interface
+        working-directory: framework
+        run: cargo test --locked -p ironwire-core --test interface
+      - name: The core and native answers for this corpus
+        run: |
+          bash .github/setup-rattle.sh
+          scripts/build-core.sh
+          # Leave room for the workspace test binaries.
+          bazel clean --expunge
+          rm -rf "${RUNNER_TEMP:?}/rattle"
       - name: Tests of all crates
         working-directory: framework
         run: cargo test --locked --workspace

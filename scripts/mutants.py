@@ -37,7 +37,7 @@ MUTANTS = [
     ("RL1", "crates/request_line/src/lib.rt", "| b'|' | b'~')", "| b'|')", 1, "PR 3", "method: `~` no longer a token character"),
     ("RL2", "crates/request_line/src/lib.rt", "b == b' ' && n > 0", "b == b' ' && n >= 0", 1, "PR 3", "method: empty method accepted"),
     ("RL3", "crates/request_line/src/lib.rt", "b >= 0x21 && b <= 0x7E", "b >= 0x21 && b <= 0x7F", 1, "PR 4", "target: DEL accepted"),
-    ("RL4", "crates/request_line/src/lib.rt", 'b"HTTP/1.0\\r\\n"', 'b"HTTP/1.2\\r\\n"', 1, "PR 5", "version: HTTP/1.2 instead of HTTP/1.0"),
+    ("RL4", "crates/request_line/src/lib.rt", "minor == b'0'", "minor == b'2'", 1, "PR 5", "version: HTTP/1.2 instead of HTTP/1.0 uses Http10"),
     ("RL5", "crates/request_line/src/lib.rt", "if buf.len() >= MAX_LINE {", "if buf.len() > MAX_LINE {", 1, "PR 6", "line limit: > instead of >="),
     ("RL6", "crates/request_line/src/lib.rt", "&after_method[t + 1..]", "&after_method[t + 2..]", 1, "PR 6 (adapted)", "version read one byte too far"),
     ("RL7", "crates/request_line/src/lib.rt", "if b == b'?' {", "if b == b'#' {", 1, "PR 9", "path split on # instead of ?"),
