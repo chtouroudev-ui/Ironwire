@@ -8,7 +8,8 @@ from native.List use
     drop-append_of_le, length-append, take, take-append, take-append_of_le, take_of_length-le
 from std.Logic use inl, inr, ◌⊎◌
 from Rattle.request_line.specs use
-    against, http10_line_end, http11_line_end, is_tchar, is_target_byte, max_line, parse_request_line,
+    against, crlf, http1_prefix, is_minor, parse_minor, version_after,
+    is_tchar, is_target_byte, max_line, parse_request_line,
     parse_unlimited,
     parse_version, until_space
 from Rattle.request_line.types use
@@ -55,24 +56,34 @@ against-append (q ∷ qs) (c ∷ cs) more h =
     step true e ih = rw e (ih (λ r. h (rw e r)))
     step false e ih = rw e
 
+minor-append : (buf more : List ℕ)
+  → ¬ (parse_minor buf ≡ Ending.Partial)
+  → parse_minor (buf ++ more) ≡ parse_minor buf
+minor-append [] more h = absurd (h refl)
+minor-append (c ∷ cs) more h = go (is_minor c) refl
+  where
+    go : (b : Bool) → is_minor c ≡ b → parse_minor ((c ∷ cs) ++ more) ≡ parse_minor (c ∷ cs)
+    go false e = rw e
+    go true e = rw (e, against-append crlf cs more (λ r. h (rw (e, r)))) refl
+
+version-after-append : (pat buf more : List ℕ)
+  → ¬ (version_after pat buf ≡ Ending.Partial)
+  → version_after pat (buf ++ more) ≡ version_after pat buf
+version-after-append [] buf more h = minor-append buf more h
+version-after-append (q ∷ qs) [] more h = absurd (h refl)
+version-after-append (q ∷ qs) (c ∷ cs) more h =
+  step (eqb c q) refl (version-after-append qs cs more)
+  where
+    step : (b : Bool) → eqb c q ≡ b
+      → (¬ (version_after qs cs ≡ Ending.Partial) → version_after qs (cs ++ more) ≡ version_after qs cs)
+      → version_after (q ∷ qs) ((c ∷ cs) ++ more) ≡ version_after (q ∷ qs) (c ∷ cs)
+    step true e ih = rw e (ih (λ r. h (rw e r)))
+    step false e ih = rw e
+
 pub parse_version-append : (buf more : List ℕ)
   → ¬ (parse_version buf ≡ Ending.Partial)
   → parse_version (buf ++ more) ≡ parse_version buf
-parse_version-append buf more h = go (against http11_line_end buf) refl
-  where
-    go : (a : Match) → against http11_line_end buf ≡ a
-      → parse_version (buf ++ more) ≡ parse_version buf
-    go Matched e = rw (against-append http11_line_end buf more (λ r. cc (e, r)), e) refl
-    go NeedMore e = absurd (h (rw e))
-    go Mismatch e = go10 (against http10_line_end buf) refl
-      where
-        go10 : (a : Match) → against http10_line_end buf ≡ a
-          → parse_version (buf ++ more) ≡ parse_version buf
-        go10 Matched e2 = rw (against-append http11_line_end buf more (λ r. cc (e, r)), e,
-                              against-append http10_line_end buf more (λ r. cc (e2, r)), e2) refl
-        go10 NeedMore e2 = absurd (h (rw (e, e2)))
-        go10 Mismatch e2 = rw (against-append http11_line_end buf more (λ r. cc (e, r)), e,
-                               against-append http10_line_end buf more (λ r. cc (e2, r)), e2) refl
+parse_version-append buf more h = version-after-append http1_prefix buf more h
 
 pub parse_unlimited-append : (buf more : List ℕ)
   → ¬ (parse_unlimited buf ≡ Line.Partial)

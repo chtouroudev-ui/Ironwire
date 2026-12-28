@@ -128,6 +128,29 @@ pub enum Ending {
     Invalid,
 }
 
+/// Reads one minor digit and CRLF. Higher HTTP/1 minors use HTTP/1.1 rules.
+#[total]
+fn parse_minor(buf: &[u8]) -> Ending
+    ensures { result ≡ specs.parse_minor buf.now }
+    ensures in_bounds { (v : types.Version) → result ≡ types.Ending.Complete v → 3 ≤ length buf.now }
+{
+    if buf.len() == 0 {
+        return Ending::Partial;
+    }
+    let minor = buf[0];
+    if minor < b'0' || minor > b'9' {
+        return Ending::Invalid;
+    }
+    match against(b"\r\n", &buf[1..]) {
+        Match::Matched => {
+            let version = if minor == b'0' { Version::Http10 } else { Version::Http11 };
+            Ending::Complete(version)
+        }
+        Match::NeedMore => Ending::Partial,
+        Match::Mismatch => Ending::Invalid,
+    }
+}
+
 /// Reads the version and the line's CRLF at the start of `buf`, which is the
 /// first byte after the target's space.
 #[total]
@@ -135,14 +158,10 @@ pub fn parse_version(buf: &[u8]) -> Ending
     ensures { result ≡ specs.parse_version buf.now }
     ensures in_bounds { (v : types.Version) → result ≡ types.Ending.Complete v → 10 ≤ length buf.now }
 {
-    match against(b"HTTP/1.1\r\n", buf) {
-        Match::Matched => Ending::Complete(Version::Http11),
+    match against(b"HTTP/1.", buf) {
+        Match::Matched => parse_minor(&buf[7..]),
         Match::NeedMore => Ending::Partial,
-        Match::Mismatch => match against(b"HTTP/1.0\r\n", buf) {
-            Match::Matched => Ending::Complete(Version::Http10),
-            Match::NeedMore => Ending::Partial,
-            Match::Mismatch => Ending::Invalid,
-        },
+        Match::Mismatch => Ending::Invalid,
     }
 }
 

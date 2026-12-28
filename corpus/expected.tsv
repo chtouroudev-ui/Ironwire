@@ -100,6 +100,14 @@ valid/097.bin	complete 4 201 Http10
 valid/098.bin	complete 3 1 Http11
 valid/099.bin	complete 4 2 Http10
 valid/100.bin	complete 3 1 Http11
+valid/101.bin	complete 3 1 Http11
+valid/102.bin	complete 3 1 Http11
+valid/103.bin	complete 3 1 Http11
+valid/104.bin	complete 3 1 Http11
+valid/105.bin	complete 3 1 Http11
+valid/106.bin	complete 3 1 Http11
+valid/107.bin	complete 3 1 Http11
+valid/108.bin	complete 3 1 Http11
 invalid/000.bin	BadMethod
 invalid/001.bin	BadMethod
 invalid/002.bin	BadMethod

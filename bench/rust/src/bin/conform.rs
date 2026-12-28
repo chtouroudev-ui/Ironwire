@@ -57,7 +57,7 @@ const CASES: &[Case] = &[
     case("a bare CR in the request line is refused", "9112 2.2", "MUST", b"GET /health\rx HTTP/1.1\r\nHost: a\r\n\r\n", &[400], None, Some(true)),
     case("a bare LF as line end is refused (or read as CRLF)", "9112 2.2", "MAY", b"GET /health HTTP/1.1\nHost: a\n\n", &[400], None, Some(true)),
     case("two spaces in the request line are refused", "9112 3", "SHOULD", b"GET  /health HTTP/1.1\r\nHost: a\r\n\r\n", &[400], None, Some(true)),
-    case("HTTP/1.2 is answered as HTTP/1.1", "9110 2.5", "SHOULD", b"GET /health HTTP/1.2\r\nHost: a\r\n\r\n", &[200], None, None),
+    case("HTTP/1.2 is answered as HTTP/1.1", "9110 6.2", "SHOULD", b"GET /health HTTP/1.2\r\nHost: a\r\n\r\n", &[200], None, None),
     case("HTTP/2.0 in a request line gets 505", "9110 15.6.6", "MAY", b"GET /health HTTP/2.0\r\nHost: a\r\n\r\n", &[505], None, None),
     case("a request line over the limit gets 414", "9112 3", "MUST", LONG_TARGET, &[414], None, Some(true)),
     case("HTTP/1.1 without Host gets 400", "9112 3.2", "MUST", b"GET /health HTTP/1.1\r\n\r\n", &[400], None, None),
