@@ -2,8 +2,8 @@
 
 The tests of `framework/` take minutes. What shows only after days, such as memory that
 grows, files that stay open, or an answer that is wrong once in a million, needs an
-application that runs that long. This is how it is done, and what it [has shown so far](#what-it-has-shown-so-far). It has not run for
-weeks yet.
+application that runs that long. This is how it is done, and what it [has shown so far](#what-it-has-shown-so-far). It has run for
+five days, and not for weeks yet.
 
 ## What runs
 
@@ -72,6 +72,21 @@ Two of them, side by side on a machine whose disk others use too: the first of c
   at a time, or had almost no CPU, gave 60,000 answers without a wrong one.
 - On 2026-12-24 the disk with the programs, not the one of the databases, was full for some minutes until about 10:49.
   No minute is missing from the records, and no answer was wrong then.
+
+From then until 2026-12-28 20:24 both went on without a restart, for 5.4 and 4.6 days in all:
+
+- **None of 36.2 million answers was wrong, and 2 were missing**, one of each application. In the first 24 hours,
+  7 were wrong; the cause of 5 of these is still not known.
+- **Both missing answers broke off in the same way**: an answer of 1 MB over HTTP/2 (`GET /big`), whose connection was
+  reset. The server ends a connection of HTTP/2 after 1,000 requests, and closed it as soon as the last answer was with the
+  kernel. A client that still read that answer sent a WINDOW_UPDATE, which came to a closed socket, and the reset that
+  this caused took the rest of the answer away. A test that reads the last answer of a connection slowly loses it without
+  the fix. Since 0.15.0 the server waits for the client to hang up, as it did over HTTP/1.1. That this was the cause of these two is
+  what fits, not what a record of them shows; the applications still run without the change.
+- **Memory does not grow**: the medians of 6 hours fell from 17.7 to 14.6 MB in the first, and stayed at 24.6 MB in the
+  second, which also sends metrics. Neither has more open files or threads than at its start.
+- About 2,800 answers were a 503, which is right while the database is away. 9,700 took longer than a second, the slowest 34.5: the disk
+  is slow at times.
 
 ## What it does not show
 

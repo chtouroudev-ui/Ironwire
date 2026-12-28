@@ -5,7 +5,13 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 [docs/upgrading.md](docs/upgrading.md). Releases up to 0.13.0 are described on the
 [page of releases](https://github.com/chtouroudev-ui/Ironwire/releases).
 
-## Not released yet
+## 0.15.0, 2026-12-28
+
+The proven crates and the library that `framework/` calls have not changed since 0.14.0. What is new is Rust around them, tested and not
+proven, and nobody from outside has reviewed it: 11 more crates, for limits, requests that count once, files, sagas, gRPC, an audit log,
+several customers in one application, tools for AI assistants and server-sent events among them; metrics that warn of leaks, with
+dashboards; and documents for people and for language models that write applications. As before, only `ironwire-core`, `ironwire-web` and
+`ironwire-test` go to crates.io. [What to change in your program](docs/upgrading.md#from-014-to-015).
 
 ### Added
 
@@ -71,6 +77,8 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 - `ironwire-graphql`: its documents did not say that an application needs `async-graphql` as a dependency of its own.
 - The container image of an application from the template builds again. It did not since 0.13.0:
   [what to change](docs/upgrading.md#from-012-to-013) in one that you have.
+- `ironwire-web`: over HTTP/2, a client could lose the end of the last answer of a connection, which has 1,000 requests at most, if the
+  answer was long and the client read it slowly. The server hung up without waiting for it.
 - `ironwire-web`: whether a request line with a version such as `HTTP/2.0` got 505 or 400 could depend on how
   its bytes arrived.
 

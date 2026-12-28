@@ -88,7 +88,7 @@ does its half by refusing what could be read in two ways.
    is still unproven.
 
 The evidence and its limits: [docs/findings.md](docs/findings.md),
-[docs/soak.md](docs/soak.md) (an application that runs for weeks) and
+[docs/soak.md](docs/soak.md) (two applications that have run for five days) and
 [docs/benchmarks.md](docs/benchmarks.md), which also compares a small CRUD
 service with Go, Node, Spring Boot and Python.
 
@@ -129,6 +129,8 @@ without cargo needs the core's directory in its rpath or in `LD_LIBRARY_PATH`
 around the proven core, like the rest of `framework/`.
 On another system, build the core yourself and set `IRONWIRE_CORE_LIB_DIR`
 ([docs/publishing.md](docs/publishing.md)).
+What is new in each version is in [CHANGELOG.md](CHANGELOG.md), and what to change in
+your program in [docs/upgrading.md](docs/upgrading.md).
 
 ## Build
 

@@ -2861,7 +2861,7 @@ dependencies = [
 
 [[package]]
 name = "ironwire-core"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "libc",
  "tokio",
@@ -3285,7 +3285,7 @@ dependencies = [
 
 [[package]]
 name = "ironwire-test"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "http",
  "httparse",
@@ -3297,7 +3297,7 @@ dependencies = [
 
 [[package]]
 name = "ironwire-web"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "bytes",
  "h2",

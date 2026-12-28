@@ -1,6 +1,6 @@
 [package]
 name = "ironwire-core"
-version = "0.14.0"
+version = "0.15.0"
 edition = "2024"
 links = "ironwire_core"
 description = "Safe Rust calls to Ironwire's proven HTTP core, through its shared library"

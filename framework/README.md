@@ -1107,7 +1107,8 @@ What this does not show: that the client sent what `h2` has decoded.
   can be one `Host` only.
   It is read a little more strictly than in HTTP/1.1.
 - At a stop, clients hear that they should ask no more (`GOAWAY`), and get the answers to what
-  they have asked.
+  they have asked. So they do after 1,000 requests. Then the server waits for them to hang up: a second after they
+  last sent something, and `WRITE_TIMEOUT_SECONDS` at most.
 
 It does not do: HTTP/2 without TLS (`h2c`), server push, priorities, and WebSocket over HTTP/2, for which browsers open a connection of
 HTTP/1.1 by themselves. It costs the

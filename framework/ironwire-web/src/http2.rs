@@ -24,7 +24,7 @@ use std::task::{Context, Poll, ready};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::task::JoinSet;
-use tokio::time::{Instant, sleep_until, timeout_at};
+use tokio::time::{Instant, Sleep, sleep_until, timeout_at};
 
 /// What `h2` may use to keep DATA frames of a few bytes, 256 each.
 const SMALL_FRAMES: usize = 256 << 10;
@@ -54,6 +54,8 @@ struct State {
     /// While the client does not take what is written: until when it has to take the next
     /// `WRITE` bytes, and how many of them it has taken.
     stuck: Option<(Instant, usize)>,
+    /// Since when all is written, and only the client has yet to hang up.
+    draining: Option<Instant>,
 }
 
 impl Watch {
@@ -166,6 +168,45 @@ impl Frames {
 struct Watched<I> {
     io: I,
     watch: Arc<Watch>,
+    drain: Option<Drain>,
+}
+
+/// The wait for a client to hang up, once all is written. Closing before that, with bytes of the client unread or
+/// on their way, would reset the connection, and the client could lose the end of an answer: while it reads a
+/// long one, it sends a WINDOW_UPDATE now and then.
+struct Drain {
+    /// It ends `DRAIN.0` after the last bytes of the client, but not later than this.
+    end: Instant,
+    clock: Pin<Box<Sleep>>,
+    /// How many bytes it may still send.
+    left: usize,
+}
+
+impl Drain {
+    fn new(longest: Duration) -> Drain {
+        let now = Instant::now();
+        let end = now + longest;
+        Drain { end, clock: Box::pin(sleep_until(end.min(now + DRAIN.0))), left: DRAIN.1 }
+    }
+
+    /// Reads, and throws away what it reads.
+    fn poll(&mut self, io: &mut (impl AsyncRead + Unpin), cx: &mut Context<'_>) -> Poll<()> {
+        let mut bytes = [0; 1024];
+        loop {
+            // First, so that a client that never stops sending does not hide it.
+            if self.clock.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(());
+            }
+            let mut buffer = ReadBuf::new(&mut bytes);
+            let read = ready!(Pin::new(&mut *io).poll_read(cx, &mut buffer));
+            let count = buffer.filled().len();
+            if read.is_err() || count == 0 || count > self.left {
+                return Poll::Ready(());
+            }
+            self.left -= count;
+            self.clock.as_mut().reset(self.end.min(Instant::now() + DRAIN.0));
+        }
+    }
 }
 
 impl<I: AsyncRead + Unpin> AsyncRead for Watched<I> {
@@ -204,7 +245,7 @@ impl<I> Watched<I> {
     }
 }
 
-impl<I: AsyncWrite + Unpin> AsyncWrite for Watched<I> {
+impl<I: AsyncRead + AsyncWrite + Unpin> AsyncWrite for Watched<I> {
     fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
         let poll = Pin::new(&mut self.io).poll_write(cx, bytes);
         self.wrote(poll)
@@ -233,8 +274,14 @@ impl<I: AsyncWrite + Unpin> AsyncWrite for Watched<I> {
         poll
     }
 
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.io).poll_shutdown(cx)
+    /// `h2` calls it when everything is written, and is over when this is.
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let Watched { io, watch, drain } = self.get_mut();
+        if drain.is_none() {
+            ready!(Pin::new(&mut *io).poll_shutdown(cx))?;
+            watch.state().draining = Some(Instant::now());
+        }
+        drain.get_or_insert_with(|| Drain::new(watch.write_timeout)).poll(io, cx).map(Ok)
     }
 }
 
@@ -261,7 +308,7 @@ pub(crate) async fn run<I>(
     let _open = shared.enter(2);
     let config = &shared.config;
     let frames = Frames::new();
-    let state = State { frames, spare: FREE_FRAMES, is_flooded: false, finished: 0, stuck: None };
+    let state = State { frames, spare: FREE_FRAMES, is_flooded: false, finished: 0, stuck: None, draining: None };
     let watch = Arc::new(Watch { state: Mutex::new(state), write_timeout: config.write_timeout });
     let mut stage = shared.stage.subscribe();
     let mut stopping = pin!(async { drop(stage.wait_for(|it| *it == Stage::Closing).await) });
@@ -279,8 +326,9 @@ pub(crate) async fn run<I>(
         .max_local_error_reset_streams(Some(MOST_ERRORS))
         .max_send_buffer_size(WRITE)
         .data_frame_budget(SMALL_FRAMES);
+    let watched = Watched { io, watch: watch.clone(), drain: None };
     let handshake = tokio::select! {
-        it = timeout_at(idle, builder.handshake::<_, Bytes>(Watched { io, watch: watch.clone() })) => it,
+        it = timeout_at(idle, builder.handshake::<_, Bytes>(watched)) => it,
         () = &mut stopping => return,
         () = &mut leave => return,
     };
@@ -297,6 +345,8 @@ pub(crate) async fn run<I>(
     // Since when it takes no more requests, and until when it may say goodbye.
     let mut closing: Option<Instant> = None;
     let mut cut: Option<Instant> = None;
+    // Since when somebody else needs its place.
+    let mut unwanted: Option<Instant> = None;
     loop {
         let step = poll_fn(|cx| {
             while let Poll::Ready(Some(_)) = running.poll_join_next(cx) {
@@ -324,20 +374,27 @@ pub(crate) async fn run<I>(
                 Poll::Ready(None) => return Poll::Ready(Step::Ended),
                 Poll::Pending => {}
             }
-            if closing.is_none() && (stopping.as_mut().poll(cx).is_ready() || leave.as_mut().poll(cx).is_ready()) {
+            if unwanted.is_none() && leave.as_mut().poll(cx).is_ready() {
+                unwanted = Some(Instant::now());
+            }
+            if closing.is_none() && (unwanted.is_some() || stopping.as_mut().poll(cx).is_ready()) {
                 return Poll::Ready(Step::Close);
             }
             // What it waits for, and what to do if that does not come.
-            let (since, stuck) = {
+            let (since, stuck, draining) = {
                 let state = watch.state();
-                (state.frames.since, state.stuck.map(|it| it.0))
+                (state.frames.since, state.stuck.map(|it| it.0), state.draining)
             };
             let mut next = [
                 stuck.map(|it| (it, Step::Ended)),
                 cut.map(|it| (it, Step::Ended)),
-                since.filter(|_| cut.is_none()).map(|it| (it + config.read_timeout, Step::Cut(Reason::NO_ERROR))),
+                unwanted.zip(draining).map(|it| (it.0.max(it.1) + DRAIN.0, Step::Ended)),
+                // `Drain` has a clock of its own.
+                since
+                    .filter(|_| cut.is_none() && draining.is_none())
+                    .map(|it| (it + config.read_timeout, Step::Cut(Reason::NO_ERROR))),
                 match closing {
-                    _ if cut.is_some() || !running.is_empty() => None,
+                    _ if cut.is_some() || draining.is_some() || !running.is_empty() => None,
                     None => Some((idle, Step::Close)),
                     // `idle` is later if a request was answered after that.
                     Some(at) => {
