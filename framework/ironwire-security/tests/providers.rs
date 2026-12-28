@@ -4,7 +4,7 @@
 mod browser;
 mod common;
 
-use browser::{Browser, ORIGIN, application, application_of, application_with, config};
+use browser::{Browser, ORIGIN, application, application_of, application_with, config, signs_out_at};
 use common::{CLIENT, Key, Provider, hmac_token, now};
 use ironwire_security::{MemoryStore, NewSession, Oidc, OidcConfig, SessionStore, Stored};
 use ironwire_test::{TestClient, TestResponse};
@@ -147,7 +147,7 @@ async fn signs_out_at_the_provider_too() {
     let with_logout = OidcConfig { logout_url: Some(format!("{ORIGIN}/bye")), ..config(&provider) };
     let error = Oidc::discover(with_logout.clone(), MemoryStore::default()).await.err().unwrap();
     assert!(error.to_string().contains("end_session_endpoint"), "{error}");
-    let end = json!({"end_session_endpoint": format!("{}/end?a=b", provider.url)});
+    let end = json!({"end_session_endpoint": format!("{}/end?a=b&c='\"<", provider.url)});
     provider.change(|it| it.more_metadata = end.as_object().unwrap().clone());
     let elsewhere = OidcConfig { logout_url: Some("https://other.example/".to_string()), ..with_logout.clone() };
     assert!(Oidc::discover(elsewhere, MemoryStore::default()).await.is_err());
@@ -161,11 +161,12 @@ async fn signs_out_at_the_provider_too() {
     assert!(is_signed_in(&mut browser).await);
     let stolen = browser.clone();
     let response = browser.send("POST", "/logout", &[("Origin", ORIGIN)]).await;
-    assert_eq!(response.status(), 303);
     assert_eq!(response.header("referrer-policy"), "no-referrer");
+    assert_eq!(response.header("cache-control"), "no-store");
+    assert!(response.header("content-security-policy").contains("default-src 'none'"));
     assert!(!is_signed_in(&mut stolen.clone()).await);
-    let to = Url::parse(response.header("location")).unwrap();
-    assert!(to.as_str().starts_with(&format!("{}/end?a=b&", provider.url)));
+    let to = Url::parse(&signs_out_at(&response)).unwrap();
+    assert!(to.as_str().starts_with(&format!("{}/end?a=b&c=%27%22%3C&", provider.url)), "{to}");
     let query: HashMap<String, String> = to.query_pairs().into_owned().collect();
     assert_eq!(query["client_id"], CLIENT);
     assert_eq!(query["post_logout_redirect_uri"], format!("{ORIGIN}/bye"));
@@ -184,7 +185,8 @@ async fn signs_out_at_the_provider_too() {
     });
     browser.sign_in().await;
     let response = browser.send("POST", "/logout", &[("Origin", ORIGIN)]).await;
-    assert!(response.header("location").contains("client_id=") && !response.header("location").contains("id_token_hint"));
+    let to = signs_out_at(&response);
+    assert!(to.contains("client_id=") && !to.contains("id_token_hint"));
 }
 
 #[tokio::test]

@@ -141,3 +141,12 @@ impl Browser {
         self.get(&back).await
     }
 }
+
+/// Where the page that answers a sign-out goes on to. Its link and what it does by itself have to be the same.
+pub fn signs_out_at(response: &TestResponse) -> String {
+    assert_eq!((response.status().as_u16(), response.header("content-type")), (200, "text/html; charset=utf-8"));
+    let between = |before: &str| response.text().split_once(before).unwrap().1.split_once('"').unwrap().0.to_string();
+    let to = between("content=\"0;url=");
+    assert_eq!(between("href=\""), to);
+    to.replace("&#39;", "'").replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+}
