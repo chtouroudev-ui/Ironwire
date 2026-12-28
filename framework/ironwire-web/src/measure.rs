@@ -83,6 +83,8 @@ metrics! {
     FILES_BYTES "ironwire.files.transferred" Count "By" "Bytes of files that were saved or opened, by direction";
     FILES_REFUSED "ironwire.files.refused" Count "{upload}" "Forms with files that were refused, by reason";
     TOOL_CALLS "ironwire.mcp.calls" Count "{call}" "Calls of tools by AI assistants, by tool and how they ended";
+    SSE_STREAMS "ironwire.sse.streams" Level "{stream}" "Pages and other clients that follow a feed of ironwire-sse, by feed";
+    SSE_MISSED "ironwire.sse.missed" Count "{stream}" "Those that were told that they have missed events, by feed";
     MEMORY "process.memory.usage" Level "By" "Physical memory that the process has";
     DESCRIPTORS "process.unix.file_descriptor.count" Level "{file_descriptor}" "Open files, sockets and pipes";
     DESCRIPTORS_LIMIT "ironwire.process.descriptors.limit" Level "{file_descriptor}" "How many there may be";

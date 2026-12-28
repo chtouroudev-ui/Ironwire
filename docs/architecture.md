@@ -78,6 +78,7 @@ ironwire/
 │   ├── ironwire-mcp/        # handlers as tools for AI assistants
 │   ├── ironwire-mail/       # e-mail over SMTP
 │   ├── ironwire-websocket/  # talks with a client that go on after HTTP
+│   ├── ironwire-sse/        # pages that follow what happens, and miss nothing
 │   ├── ironwire-manage/     # health, information, metrics, on an address of their own
 │   ├── ironwire-board/      # a program: all applications on one page, from their ironwire-manage
 │   ├── ironwire-saga/       # work of several steps in several services, with an undo for each

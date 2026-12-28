@@ -413,6 +413,7 @@ does; `framework/README.md` says what it does not do. None of it is proven.
 | `data-redis`, `data-redis-reactive`, `session-data-redis` | `ironwire-redis`: a connection that comes back, `SharedCache`; `RedisStore` of `ironwire-security` for sessions | done, without a cluster, Sentinel, and publish and subscribe |
 | `mail` | `ironwire-mail`: over SMTP, encrypted | done, without DKIM and OAuth2 |
 | `websocket` | `ironwire-websocket` | done, without compression and STOMP |
+| none: `SseEmitter` of Spring MVC | `ironwire-sse`: server-sent events that a client which comes back does not miss, in memory or through Redis | done |
 | `kafka`, `rabbitmq`, `amqp`, `amqp-rabbitmq` | `ironwire-messaging`, with NATS JetStream, RabbitMQ or Kafka | done |
 | `batch`, `batch-jdbc` | `ironwire-batch`: long work in parts that goes on where it stopped, with PostgreSQL | done, without steps at the same time |
 | `graphql` | `ironwire-graphql`: with limits on depth, cost, length and time | done, without subscriptions |
@@ -643,8 +644,8 @@ will be tested and not proven. From number 3 on, a module comes with its recipe 
 8. **A list of all applications** (done, [`ironwire-board`](framework/README.md#all-applications-on-one-page)), with their health, versions and links to Grafana: a program of its own,
    which only reads what `ironwire-manage` shows, and only from addresses on its list.
    - Gate: it cannot be made to ask another address, and what an application says stays text.
-9. **Server-sent events**, over HTTP/1.1, 2 and 3: a client that comes back goes on where it was, one that
-   reads too slowly is dropped, and several instances share them.
+9. **Server-sent events** (done, [`ironwire-sse`](framework/README.md#server-sent-events)), over HTTP/1.1, 2 and 3: a client that comes back goes on where it was, one that
+   reads too slowly holds up nobody, and several instances share them.
    - Gate: a browser that loses its connection misses nothing that is still kept.
 10. **An audit log** (done, before number 7, which writes into it). Who changed what and when, in the transaction of the change, in a table to which the
     application can only add, with a chain of hashes.

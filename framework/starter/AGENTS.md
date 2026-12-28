@@ -98,6 +98,8 @@ fn routes() -> Router<Shop> {
 - **Settings**: `ironwire_web::settings::{required, optional}`, once, at the start. Secrets come from the environment.
 - **Tools for AI assistants**: `ironwire-mcp` (`mcp.rs`). A tool is a handler with one `Json<T>`, where `T` is `JsonSchema` too. It has the
   rights of its user only as far as it checks them, and a model can call it with anything.
+- **What a page shows while it happens**: `ironwire-sse` (`sse.rs`), and `ironwire-websocket` only if the page also talks. Send the event
+  after `commit`. The name of the channel decides who gets it: never take it from the request without a check.
 - **Events**: `publish` in the transaction, `start_relay`, `start_consumer(name, subject, db, handler)`. A name has
   letters, digits, `_` and `-`; a subject is words with dots, where `*` is any word and a `>` at the end is the rest.
   `compose.yaml` has no NATS yet: add what `events.rs` says at its top.

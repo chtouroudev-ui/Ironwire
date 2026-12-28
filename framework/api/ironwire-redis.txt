@@ -12,6 +12,7 @@ pub struct ironwire_redis::Redis(_)
 impl ironwire_redis::Redis
 pub async fn ironwire_redis::Redis::can_forget(&self) -> core::result::Result<bool, ironwire_redis::RedisError>
 pub async fn ironwire_redis::Redis::connect(&ironwire_redis::RedisConfig) -> core::result::Result<ironwire_redis::Redis, ironwire_web::error::BoxError>
+pub async fn ironwire_redis::Redis::connect_to_block(&self, core::time::Duration) -> core::result::Result<ironwire_redis::Redis, ironwire_web::error::BoxError>
 pub fn ironwire_redis::Redis::key(&self, impl core::fmt::Display) -> alloc::string::String
 pub async fn ironwire_redis::Redis::ping(&self) -> core::result::Result<(), ironwire_web::error::BoxError>
 pub async fn ironwire_redis::Redis::run<T, F>(&self, impl core::ops::function::FnOnce(redis::aio::connection_manager::ConnectionManager) -> F) -> core::result::Result<T, ironwire_redis::RedisError> where F: core::future::future::Future<Output = redis::types::RedisResult<T>>

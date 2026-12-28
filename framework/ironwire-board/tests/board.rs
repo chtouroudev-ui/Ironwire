@@ -41,6 +41,7 @@ fn read(list: &Value) -> std::io::Result<List> {
         ("token", &format!("{TOKEN}\n")),
         ("odd", "a\nb"),
         ("empty", "\n"),
+        ("word", "Bearer\n"),
     ]);
     List::read(folder.0.join("list.json"))
 }
@@ -371,6 +372,8 @@ fn a_list_that_is_wrong() {
         (list(json!([{ "name": "a", "addresses": [good], "token_file": "empty" }])), "has no token in it"),
         // The same place, written in another way.
         (list(json!([one("a", "http://a"), one("b", "http://A:80")])), "is there already"),
+        (list(json!([one("a", "http://a."), one("b", "http://a")])), "leave out the dot"),
+        (list(json!([{ "name": "a", "addresses": [good], "token_file": "word" }])), "has no token in it"),
         // Another place than it looks like.
         (list(json!([one("a", "http://010.0.0.7:8090")])), "which means http://8.0.0.7:8090"),
         (list(json!([one("a", "http://127.1:8090")])), "which means http://127.0.0.1:8090"),

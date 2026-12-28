@@ -92,6 +92,8 @@
   time is killed, stopped or frozen. Needs docker, 3 GB of memory, 6 minutes, and `postgres.sh start`.
 - `browser-websocket.sh [PROGRAM]`: talks with `ironwire-websocket` from Chromium, Firefox and WebKit,
   over HTTP and HTTPS, in the image of Playwright. Needs docker.
+- `browser-sse.sh [PROGRAM]`: pages in Chromium, Firefox and WebKit follow a feed of `ironwire-sse` over HTTP/1.1, HTTP/2 and HTTP/3
+  while their connections are cut. Needs docker, or `LOCAL=true` for the Chromium of this machine.
 - `test-websocket.sh`: lets the Autobahn test suite, in a container, judge
   `ironwire-websocket`.
 - `nats-server.sh`: copies the NATS server for the tests out of its image to

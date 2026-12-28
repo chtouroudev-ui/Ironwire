@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs the tests of framework/ironwire-redis, and those of the sessions in Redis of
+# Runs the tests of framework/ironwire-redis, ironwire-limits and ironwire-sse, and those of the sessions in Redis of
 # ironwire-security, against a real Redis, in a container that it makes and deletes.
 #
 # Usage, from the repository root, after scripts/build-core.sh:
@@ -17,4 +17,5 @@ export TEST_REDIS_URL
   cargo test --locked -p ironwire-redis --features tls -- --include-ignored
   cargo test --locked -p ironwire-security --features redis --test redis -- --include-ignored
   cargo test --locked -p ironwire-limits --all-features -- --include-ignored
+  cargo test --locked -p ironwire-sse --all-features -- --include-ignored
 )

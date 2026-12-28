@@ -105,6 +105,7 @@ they fit its version.
 - [send events between services](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/events.rs)
 - [do steps in several services, and undo them](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/saga.rs)
 - [send e-mail](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/mail.rs)
+- [show in a page what happens (server-sent events)](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/sse.rs)
 - [use WebSocket](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/websocket.rs)
 - [answer with HTML pages and forms](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/html.rs)
 - [answer GraphQL](https://raw.githubusercontent.com/chtouroudev-ui/Ironwire/main/framework/examples/recipes/src/bin/graphql.rs)
