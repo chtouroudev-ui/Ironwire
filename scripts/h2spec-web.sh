@@ -18,7 +18,6 @@ if [ -z "$examples" ]; then
   (cd framework && cargo build --release --locked -q -p ironwire-web --features http2 --examples) >&2
   examples=framework/target/release/examples
 fi
-export LD_LIBRARY_PATH=framework/core-lib
 
 folder=$(mktemp -d)
 pid=

@@ -5,6 +5,15 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 [docs/upgrading.md](docs/upgrading.md). Releases up to 0.13.0 are described on the
 [page of releases](https://github.com/chtouroudev-ui/Ironwire/releases).
 
+## Not released yet
+
+### Changed
+
+- `ironwire-core`: the proven core is inside the program, unchanged, so an application is
+  [one file to copy](framework/README.md#one-file-to-copy). `LD_LIBRARY_PATH` and an rpath do nothing for it any more. It needs
+  `memfd_create` and `/proc`; `IRONWIRE_CORE_LINK=dynamic` at build time links to the library as before.
+  [What you can remove](docs/upgrading.md#from-015-to-the-next-version).
+
 ## 0.15.0, 2026-12-28
 
 The proven crates and the library that `framework/` calls have not changed since 0.14.0. What is new is Rust around them, tested and not

@@ -1,16 +1,32 @@
-//! Links the prebuilt libironwire_core.so. It runs no Bazel.
+//! Puts the prebuilt libironwire_core.so into the program. It runs no Bazel.
 //!
 //! The library comes from `IRONWIRE_CORE_LIB_DIR`. Without it, on x86_64
 //! Linux, the copy in `prebuilt/x86_64-linux/` is used: the package on
 //! crates.io has it, built from the tag of the same version.
+//!
+//! With `IRONWIRE_CORE_LINK=dynamic`, the program is linked to the library
+//! instead, and has to find the file when it starts.
 
 use std::env;
 use std::path::PathBuf;
 
 const VARIABLE: &str = "IRONWIRE_CORE_LIB_DIR";
+const LINK: &str = "IRONWIRE_CORE_LINK";
 
 fn main() {
     println!("cargo::rerun-if-env-changed={VARIABLE}");
+    println!("cargo::rerun-if-env-changed={LINK}");
+    println!("cargo::rustc-check-cfg=cfg(ironwire_core_dynamic)");
+    let link = env::var_os(LINK).unwrap_or_default();
+    let dynamic = link == "dynamic";
+    if !dynamic && !link.is_empty() {
+        println!("cargo::error={LINK} is {link:?}, but it can only be `dynamic`, or not set");
+        return;
+    }
+    if env::var("CARGO_CFG_TARGET_FEATURE").is_ok_and(|it| it.split(',').any(|it| it == "crt-static")) {
+        println!("cargo::error=a program with a static libc (crt-static) cannot load libironwire_core.so");
+        return;
+    }
     // The interface that the library must have been built with: ffi/src/lib.rt
     // in the repository, or the copy of it in the package on crates.io.
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets it"));
@@ -46,18 +62,22 @@ fn main() {
         return;
     }
     let dir = dir.canonicalize().expect("the directory was just read");
-    // What cargo runs finds the libraries in the output directories of build
-    // scripts, so tests and `cargo run` of a program that depends on this
-    // package need nothing more.
-    let copy = out.join("libironwire_core.so");
     // A new file, since a running program may have the old one mapped.
+    let copy = out.join("libironwire_core.so");
     let _ = std::fs::remove_file(&copy);
     std::fs::copy(&library, &copy).expect("cannot copy the library");
-    println!("cargo::rustc-link-search=native={}", out.display());
-    println!("cargo::rustc-link-lib=dylib=ironwire_core");
-    // To run without cargo, a program needs its own rpath, with the directory
-    // that its build script gets as DEP_IRONWIRE_CORE_LIB_DIR. This one only
-    // reaches the tests and examples of this package.
-    println!("cargo::rustc-link-arg=-Wl,-rpath,{}", dir.display());
     println!("cargo::metadata=LIB_DIR={}", dir.display());
+    // Without the variable, src/embedded.rs takes the copy with `include_bytes!`.
+    if dynamic {
+        println!("cargo::rustc-cfg=ironwire_core_dynamic");
+        // What cargo runs finds the libraries in the output directories of build
+        // scripts, so tests and `cargo run` of a program that depends on this
+        // package need nothing more.
+        println!("cargo::rustc-link-search=native={}", out.display());
+        println!("cargo::rustc-link-lib=dylib=ironwire_core");
+        // To run without cargo, a program needs its own rpath, with the directory
+        // that its build script gets as DEP_IRONWIRE_CORE_LIB_DIR. This one only
+        // reaches the tests and examples of this package.
+        println!("cargo::rustc-link-arg=-Wl,-rpath,{}", dir.display());
+    }
 }

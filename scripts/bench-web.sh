@@ -22,7 +22,6 @@ server=$(realpath "$(bazel cquery -c opt --output=files //server 2>/dev/null | h
 (cd bench/rust && cargo build --release --locked -q) >&2
 (cd framework && cargo build --release --locked -q -p ironwire-web --examples) >&2
 load=bench/rust/target/release/load
-export LD_LIBRARY_PATH=framework/core-lib
 
 pid=
 trap '[ -z "$pid" ] || kill $pid 2>/dev/null || true' EXIT

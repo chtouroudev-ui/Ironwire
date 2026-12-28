@@ -17,7 +17,6 @@ if [ -z "$program" ]; then
   (cd framework && cargo build --release --locked -q -p ironwire-sse --example pages) >&2
   program=framework/target/release/examples/pages
 fi
-export LD_LIBRARY_PATH=framework/core-lib
 
 folder=$(mktemp -d)
 servers=()

@@ -565,9 +565,9 @@ is around it.
      0.14.0 are on crates.io, and the package of `ironwire-core` brings the
      prebuilt core ([docs/publishing.md](docs/publishing.md)). In a clean
      Linux container with no Bazel, a new project with only these crates
-     and Tokio built, and `cargo run` served a route (200) and a 404. Left:
-     a binary started without cargo still needs the core in its rpath or
-     `LD_LIBRARY_PATH`; and other platforms, as far as Rattle builds for
+     and Tokio built, and `cargo run` served a route (200) and a 404. After
+     0.15.0, a program has the core inside and is
+     [one file to copy](framework/README.md#one-file-to-copy). Left: other platforms, as far as Rattle builds for
      them (today Linux x86-64 only).
 2. **A stable API.** Semantic versions, a list of changes with each
    release, and a guide to move from one version to the next.

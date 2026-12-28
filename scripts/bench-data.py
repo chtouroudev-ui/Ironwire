@@ -5,7 +5,8 @@ Usage, from anywhere:
   scripts/bench-data.py BEFORE AFTER OUT.jsonl [--rounds 4] [--warm 1]
       [--seconds 4] [--connections 64] [--pool 10]
 BEFORE and AFTER are directories with `bench-crud` and the
-`libironwire_core.so` that it was built with. Writes each measurement to
+`libironwire_core.so` that it was built with, if it was built before that was
+inside the program. Writes each measurement to
 OUT.jsonl and prints the medians.
 
 It uses the table, the requests and the PostgreSQL of bench/crud/run.py, and

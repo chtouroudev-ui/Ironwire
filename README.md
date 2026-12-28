@@ -123,9 +123,11 @@ because `ironwire-core` brings the proven core already built:
     cargo add ironwire-core ironwire-web
     cargo add --dev ironwire-test
 
-`cargo run` and `cargo test` find the core by themselves. A binary started
-without cargo needs the core's directory in its rpath or in `LD_LIBRARY_PATH`
-([framework/README.md](framework/README.md)). These crates are unproven Rust
+The program that `cargo build --release` makes is one file: the core is inside
+it, byte for byte the library that was built from the proven crates. Copy it to a
+server and start it ([what it needs there](framework/README.md#one-file-to-copy)).
+Up to 0.15.0 it is two files: the program finds the library by its rpath or by
+`LD_LIBRARY_PATH`. These crates are unproven Rust
 around the proven core, like the rest of `framework/`.
 On another system, build the core yourself and set `IRONWIRE_CORE_LIB_DIR`
 ([docs/publishing.md](docs/publishing.md)).
