@@ -6,12 +6,14 @@ use sqlx::{AssertSqlSafe, Connection, Executor, PgConnection};
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::str::FromStr;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 /// An empty database on the server of `TEST_DATABASE_URL`, whose user must be
 /// allowed to create one. Tests can run at the same time, each in its own.
 pub struct TestDatabase {
     server: String,
+    /// Whether `connect_bound` has made a user.
+    is_bound: AtomicBool,
     pub name: String,
     pub config: DataConfig,
 }
@@ -28,7 +30,7 @@ impl TestDatabase {
         let name = format!("test_{}_{count}", std::process::id());
         let (start, _) = server.rsplit_once('/').expect("TEST_DATABASE_URL has no database");
         let config = DataConfig { pool_size: 4, ..DataConfig::new(format!("{start}/{name}")) };
-        let test = TestDatabase { server, name, config };
+        let test = TestDatabase { server, is_bound: AtomicBool::new(false), name, config };
         // One of a test that failed can have the same name.
         test.admin(&format!("DROP DATABASE IF EXISTS {} WITH (FORCE)", test.name)).await;
         test.admin(&format!("CREATE DATABASE {}", test.name)).await;
@@ -48,6 +50,7 @@ impl TestDatabase {
         self.admin(&format!("DROP ROLE IF EXISTS {name}")).await;
         // It lasts as long as the test, and can do nothing outside this database.
         let password = format!("{:032x}", RandomState::new().hash_one(&name));
+        self.is_bound.store(true, Ordering::Relaxed);
         self.admin(&format!("CREATE ROLE {name} LOGIN PASSWORD '{password}'")).await;
         let mut connection = PgConnection::connect(&self.config.url).await.expect("cannot connect");
         let grant = format!(
@@ -73,6 +76,9 @@ impl TestDatabase {
     /// Deletes the database. That of a test that fails stays, to look at.
     pub async fn remove(self) {
         self.admin(&format!("DROP DATABASE {} WITH (FORCE)", self.name)).await;
-        self.admin(&format!("DROP ROLE IF EXISTS {}_bound", self.name)).await;
+        // The user of the server may not be allowed to.
+        if self.is_bound.load(Ordering::Relaxed) {
+            self.admin(&format!("DROP ROLE IF EXISTS {}_bound", self.name)).await;
+        }
     }
 }
