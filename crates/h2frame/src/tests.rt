@@ -82,16 +82,21 @@ fn streams() {
 
 #[test]
 fn frames() {
-    let ping = [0, 0, 8, 6, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 0];
+    let ping = [0, 0, 8, 6, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8];
     match parse_frame(16384, &ping) {
         Frame::Complete(n, k, f, s) => check_that(n == 8 && k == 6 && f == 0 && s == 0),
         _ => abort(),
     }
     let bytes: &[u8] = &ping;
     let mut cut = 0;
-    while cut + 1 < bytes.len() {
+    while cut < bytes.len() {
         check_that(is_partial(16384, &bytes[..cut]));
         cut += 1;
+    }
+    // What follows a frame is left alone.
+    match parse_frame(16384, &[0, 0, 1, 0, 1, 0, 0, 0, 3, 65, 0, 0]) {
+        Frame::Complete(n, k, f, s) => check_that(n == 1 && k == 0 && f == 1 && s == 3),
+        _ => abort(),
     }
     // Refused by its head, before the payload is there.
     check_that(is_bad(16384, &[0, 64, 1, 0, 0, 0, 0, 0, 1], Fault::FrameSize));
