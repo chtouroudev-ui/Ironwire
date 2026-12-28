@@ -49,6 +49,7 @@ short, from the repository root, once the core is built (`scripts/build-core.sh`
 | `ironwire-batch` | long work in small parts, such as an import: each part counts once, and after a crash it goes on where it stopped |
 | `ironwire-config` | settings from files, with profiles, below the environment |
 | `ironwire-manage` | health in detail, information and metrics, on an address of their own |
+| `ironwire-board` | a program: the health and the version of all applications on one page, with links to Grafana |
 | `ironwire-cache` | values in memory, with limits, each loaded once however many ask |
 | `ironwire-redis` | Redis: a connection that comes back by itself, and a cache that all instances share |
 | `ironwire-test` | a client that tests an application without a network |
@@ -1886,6 +1887,38 @@ It cannot change anything: no log level, no shutdown, and a profile of the memor
 `heap` was called. Kubernetes and
 load balancers ask the application itself, at `/health` and `/ready`. An application
 without this crate compiles none of it. `examples/crud` uses it.
+
+## All applications on one page
+
+`ironwire-board` is a program of its own. It asks the `ironwire-manage` of each application on its list, and shows which are
+healthy, what is missing, since when, which version each instance has, and a link to its dashboard in Grafana. The worst come first.
+
+```json
+{
+  "grafana": "http://127.0.0.1:3000",
+  "applications": [
+    { "name": "shop", "addresses": ["http://10.0.0.7:8090", "http://10.0.0.8:8090"], "token_file": "shop.token" },
+    { "name": "mails", "addresses": ["http://127.0.0.1:8091"] }
+  ]
+}
+```
+
+    cd framework && cargo build --release -p ironwire-board
+    BOARD_LIST=applications.json target/release/ironwire-board        # http://127.0.0.1:8095
+
+- **It asks only the addresses on the list**, `/health` and `/info`, every 10 seconds (`BOARD_EVERY_SECONDS`) and by itself. No
+  request for the page makes it ask anything, and a redirect to another address is not followed.
+- The `MANAGEMENT_TOKEN` of an application is in a file of its own (`token_file`, from the folder of the list), and goes only to the
+  addresses of that application. The list and these files are read at the start.
+- `name` should be the one in Grafana (`OTEL_SERVICE_NAME`), since the link goes there. If an application calls itself something else,
+  the page says so.
+- **What an application says is text**: at most 100 characters each, escaped, on a page without any script.
+- **Who sees it**: 127.0.0.1 only, and a page of another site cannot read it. If others can reach `HOST`, it does not start without
+  `BOARD_PASSWORD`, of 16 characters or more, which a browser asks for (HTTP Basic; the name does not matter). Use HTTPS then: `TLS_CERT_FILE`, or
+  a proxy in front.
+
+It changes nothing, keeps nothing, sends no alerts (those are in [Grafana](#to-look-at-it)) and does not find applications by itself.
+`HTTP_PROXY` and its like count here as for every call: whoever sets them decides where the questions go.
 
 ## Two services
 

@@ -2805,6 +2805,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "ironwire-board"
+version = "0.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "http",
+ "ironwire-client",
+ "ironwire-html",
+ "ironwire-manage",
+ "ironwire-test",
+ "ironwire-web",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tokio",
+ "tower-layer",
+ "tower-service",
+ "tracing",
+]
+
+[[package]]
 name = "ironwire-cache"
 version = "0.0.0"
 dependencies = [

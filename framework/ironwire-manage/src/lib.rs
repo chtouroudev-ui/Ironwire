@@ -44,5 +44,7 @@ mod health;
 mod manage;
 
 pub use config::ManageConfig;
+#[doc(hidden)]
+pub use guard::is_this_machine;
 pub use health::{Check, Health, Report};
 pub use manage::{Manage, Running};

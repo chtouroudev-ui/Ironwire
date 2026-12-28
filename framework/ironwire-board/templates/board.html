@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% if bad > 0 %}({{ bad }}) {% endif %}Applications</title>
+<link rel="stylesheet" href="/board.css">
+</head>
+<body>
+<header>
+<h1>Applications</h1>
+<p>{% if bad > 0 %}{{ bad }} of {{ all }} need a look.{% else %}{{ all }} in all, none with a problem that is known.{% endif %}</p>
+</header>
+<main>
+{% for it in applications %}
+<section class="{{ it.is.class() }}">
+<h2>{{ it.name }}</h2>
+<p class="state">{{ it.is.text() }}</p>
+{% if let Some(count) = it.versions %}<p class="note">Its instances have {{ count }} different versions.</p>{% endif %}
+{% if let Some(link) = it.dashboard %}<p><a href="{{ link }}" rel="noreferrer">Open in Grafana</a></p>{% endif %}
+{% for one in it.instances %}
+<details{% if one.is.class() == "bad" || one.is.class() == "weak" %} open{% endif %}>
+<summary><span class="state {{ one.is.class() }}">{{ one.is.text() }}</span> <span class="address">{{ one.address }}</span> <span>version {{ one.version }}</span></summary>
+{% if let Some(why) = one.is.why() %}<p>It {{ why }}.</p>{% endif %}
+{% if let Some(name) = one.other_name %}<p class="note">It calls itself “{{ name }}”: is the address right?</p>{% endif %}
+{% if one.is_old && !one.checks.is_empty() %}<p class="note">What follows is from before.</p>{% endif %}
+<dl>
+<dt>Like this for</dt><dd>{{ one.since }}</dd>
+<dt>Asked</dt><dd>{{ one.asked }}</dd>
+{% if let Some(uptime) = one.uptime %}<dt>Runs for</dt><dd>{{ uptime }}</dd>{% endif %}
+{% for (name, value) in one.more %}<dt>{{ name }}</dt><dd>{{ value }}</dd>{% endfor %}
+</dl>
+{% if !one.checks.is_empty() %}
+<table>
+<thead><tr><th scope="col">Check</th><th scope="col">Result</th><th scope="col">Took</th></tr></thead>
+<tbody>
+{% for check in one.checks %}<tr><td>{{ check.name }}</td><td>{% if check.is_ok %}✓ there{% else if check.is_needed %}✕ missing{% else %}! missing, and it goes on without{% endif %}</td><td>{{ check.milliseconds }} ms</td></tr>
+{% endfor %}</tbody>
+</table>
+{% endif %}
+</details>
+{% endfor %}
+</section>
+{% endfor %}
+</main>
+</body>
+</html>

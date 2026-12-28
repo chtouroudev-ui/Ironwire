@@ -640,7 +640,7 @@ will be tested and not proven. From number 3 on, a module comes with its recipe 
    rights of the user who signed in, limits, and a log of each call.
    - Gate: tested with a client that is not ours. The framework cannot take away
      the risk of prompt injection, and the documents say so.
-8. **A list of all applications**, with their health, versions and links to Grafana: a program of its own,
+8. **A list of all applications** (done, [`ironwire-board`](framework/README.md#all-applications-on-one-page)), with their health, versions and links to Grafana: a program of its own,
    which only reads what `ironwire-manage` shows, and only from addresses on its list.
    - Gate: it cannot be made to ask another address, and what an application says stays text.
 9. **Server-sent events**, over HTTP/1.1, 2 and 3: a client that comes back goes on where it was, one that
