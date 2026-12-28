@@ -14,6 +14,10 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
   `memfd_create` and `/proc`; `IRONWIRE_CORE_LINK=dynamic` at build time links to the library as before.
   [What you can remove](docs/upgrading.md#from-015-to-the-next-version).
 
+### Fixed
+
+- The request-line parser reads HTTP/1.2 through HTTP/1.9 as HTTP/1.1 (#122).
+
 ## 0.15.0, 2026-12-28
 
 The proven crates and the library that `framework/` calls have not changed since 0.14.0. What is new is Rust around them, tested and not
@@ -85,7 +89,6 @@ dashboards; and documents for people and for language models that write applicat
 
 ### Fixed
 
-- The request-line parser reads HTTP/1.2 through HTTP/1.9 as HTTP/1.1 (#122).
 - `ironwire-graphql`: its documents did not say that an application needs `async-graphql` as a dependency of its own.
 - The container image of an application from the template builds again. It did not since 0.13.0:
   [what to change](docs/upgrading.md#from-012-to-013) in one that you have.
