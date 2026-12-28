@@ -38,6 +38,7 @@ ironwire-search = { path = "../../ironwire-search" }
 ironwire-security = { path = "../../ironwire-security" }
 ironwire-sse = { path = "../../ironwire-sse", features = ["redis"] }
 ironwire-telemetry = { path = "../../ironwire-telemetry" }
+ironwire-tenants = { path = "../../ironwire-tenants" }
 ironwire-web = { path = "../../ironwire-web" }
 ironwire-websocket = { path = "../../ironwire-websocket" }
 schemars = "1.2"

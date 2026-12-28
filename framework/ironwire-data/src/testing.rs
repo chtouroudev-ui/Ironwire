@@ -1,7 +1,11 @@
 //! A database for one test.
 
 use crate::{DataConfig, Database};
+use sqlx::postgres::PgConnectOptions;
 use sqlx::{AssertSqlSafe, Connection, Executor, PgConnection};
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
+use std::str::FromStr;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// An empty database on the server of `TEST_DATABASE_URL`, whose user must be
@@ -18,7 +22,8 @@ impl TestDatabase {
     /// If it cannot be created.
     pub async fn create() -> TestDatabase {
         static COUNT: AtomicU32 = AtomicU32::new(0);
-        let server = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL is not set: it is a PostgreSQL server whose user can make databases");
+        let server = std::env::var("TEST_DATABASE_URL")
+            .expect("TEST_DATABASE_URL is not set: it is a PostgreSQL server whose user can make databases");
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
         let name = format!("test_{}_{count}", std::process::id());
         let (start, _) = server.rsplit_once('/').expect("TEST_DATABASE_URL has no database");
@@ -35,6 +40,28 @@ impl TestDatabase {
         Database::connect(&self.config).await.expect("cannot connect")
     }
 
+    /// Opens a pool of 4 connections of another user, who can read and change all tables that are there now, and is bound by
+    /// row-level security. The user of `TEST_DATABASE_URL` is often a superuser, who is not, and has to be allowed to create
+    /// users. Call it once, after the migrations.
+    pub async fn connect_bound(&self) -> Database {
+        let name = format!("{}_bound", self.name);
+        self.admin(&format!("DROP ROLE IF EXISTS {name}")).await;
+        // It lasts as long as the test, and can do nothing outside this database.
+        let password = format!("{:032x}", RandomState::new().hash_one(&name));
+        self.admin(&format!("CREATE ROLE {name} LOGIN PASSWORD '{password}'")).await;
+        let mut connection = PgConnection::connect(&self.config.url).await.expect("cannot connect");
+        let grant = format!(
+            "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {name};
+            GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO {name}"
+        );
+        connection.execute(AssertSqlSafe(grant)).await.expect("cannot grant");
+        let options = PgConnectOptions::from_str(&self.config.url).expect("the URL is good");
+        let (host, port) = (options.get_host().to_string(), options.get_port());
+        let url = format!("postgres://{name}:{password}@{host}:{port}/{}", self.name);
+        connection.close().await.expect("cannot close the connection");
+        Database::connect(&DataConfig { url, ..self.config.clone() }).await.expect("cannot connect")
+    }
+
     /// Runs a statement on the server, outside this database.
     pub async fn admin(&self, statement: &str) {
         let mut connection = PgConnection::connect(&self.server).await.expect("cannot connect to the server");
@@ -46,5 +73,6 @@ impl TestDatabase {
     /// Deletes the database. That of a test that fails stays, to look at.
     pub async fn remove(self) {
         self.admin(&format!("DROP DATABASE {} WITH (FORCE)", self.name)).await;
+        self.admin(&format!("DROP ROLE IF EXISTS {}_bound", self.name)).await;
     }
 }

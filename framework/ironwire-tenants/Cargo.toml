@@ -1,0 +1,57 @@
+[package]
+name = "ironwire-tenants"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Several customers in one ironwire-web application, where none sees what belongs to another"
+license = "Apache-2.0"
+
+[features]
+default = ["data"]
+# `TenantDatabase` and `protect`: row-level security of PostgreSQL.
+data = ["dep:ironwire-data"]
+# `Tenant::publish` and `Tenant::receive`: events that say whose they are.
+messaging = ["data", "dep:ironwire-messaging", "dep:serde", "dep:serde_json"]
+# `TenantIndex`: one index of OpenSearch for all customers.
+search = ["dep:ironwire-search", "dep:serde", "dep:serde_json"]
+
+[dependencies]
+ironwire-data = { path = "../ironwire-data", optional = true }
+ironwire-messaging = { path = "../ironwire-messaging", optional = true, default-features = false }
+ironwire-search = { path = "../ironwire-search", optional = true }
+ironwire-security = { path = "../ironwire-security" }
+ironwire-web = { path = "../ironwire-web" }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+tower-layer = "0.3"
+tower-service = "0.3"
+
+[dev-dependencies]
+async-trait = "0.1"
+http-body-util = "0.1"
+ironwire-audit = { path = "../ironwire-audit" }
+ironwire-cache = { path = "../ironwire-cache" }
+ironwire-data = { path = "../ironwire-data", features = ["testing"] }
+ironwire-files = { path = "../ironwire-files" }
+ironwire-idempotency = { path = "../ironwire-idempotency" }
+ironwire-limits = { path = "../ironwire-limits" }
+ironwire-messaging = { path = "../ironwire-messaging", features = ["testing"] }
+ironwire-redis = { path = "../ironwire-redis", features = ["testing"] }
+ironwire-security = { path = "../ironwire-security", features = ["testing"] }
+ironwire-sse = { path = "../ironwire-sse" }
+ironwire-test = { path = "../ironwire-test" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+
+[[test]]
+name = "search"
+required-features = ["search"]
+
+[[test]]
+name = "modules"
+required-features = ["messaging"]
+
+[[test]]
+name = "data"
+required-features = ["data"]

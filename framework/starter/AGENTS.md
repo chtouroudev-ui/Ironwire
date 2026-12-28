@@ -90,6 +90,9 @@ fn routes() -> Router<Shop> {
   argument. For one method of a path only, two routers with the same path and different methods, each with its own
   `route_layer`, and `merge` (`tokens.rs`). `user.require_role(...)?` in a handler comes after the arguments, so a body
   that is not valid is refused before the user. What belongs to a user has their `user.issuer()` and `user.subject()`, and a handler checks that too.
+- **Several customers in one application**: `ironwire-tenants` (`tenants.rs`). `tenant: Tenant` as an argument, never a header or a
+  part of the path; `protect` for each new table, and `db.begin(&tenant)` or `begin_sqlx`. The customer belongs in the key of all that is not
+  PostgreSQL: `Cache<(Tenant, i64), T>`, `tenant.key(id)`, `files.folder("tenants").folder(&tenant.folder())`.
 - **Dates and times**: `time::OffsetDateTime` for `timestamptz` and `time::Date` for `date`, with `time` and the
   feature `with-time` of `sea-orm` (`bookings.rs`). Not `chrono`, which nobody maintains any more (RUSTSEC-2026-0543).
 - **A rule over several rows**, such as no overlap or no more than ten: a constraint, or a lock on the row above them
@@ -131,8 +134,7 @@ If the compiler says that a function "is not a handler", its notes say how to as
 
 ## What does not exist
 
-Do not write code for these, and say so if they are asked for: server-sent events,
-static files, a cookie argument (read `HeaderMap`), macros on
+Do not write code for these, and say so if they are asked for: static files, a cookie argument (read `HeaderMap`), macros on
 handlers, `#[debug_handler]`, dependency injection, MySQL. The body of a request is read whole, up to
 `MAX_BODY_BYTES` (256 KiB), unless its route is `streamed`, as for files (`files.rs`).
 
