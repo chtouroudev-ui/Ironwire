@@ -28,7 +28,8 @@ struct From {
 }
 
 /// Anybody who knows the number can follow the parcel. For what belongs to a user, take `user: AuthUser` too, check
-/// that it is theirs or name the channel after `user.subject()`, and say `events.until(user.expires())`.
+/// that it is theirs or name the channel after `user.subject()`, and say
+/// `events.until(user.expires()).at_most(20)`.
 async fn events(
     Path(id): Path<u64>,
     Query(it): Query<From>,

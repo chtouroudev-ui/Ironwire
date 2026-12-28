@@ -16,6 +16,7 @@ pub fn ironwire_sse::Event::with_number(self, u64) -> ironwire_sse::Event
 pub struct ironwire_sse::EventStream
 impl ironwire_sse::EventStream
 pub fn ironwire_sse::EventStream::after(self, core::option::Option<alloc::string::String>) -> Self
+pub fn ironwire_sse::EventStream::at_most(self, usize) -> Self
 pub fn ironwire_sse::EventStream::follow(self, &ironwire_sse::Feed, &str) -> core::result::Result<ironwire_web::Response, ironwire_web::error::AppError>
 pub fn ironwire_sse::EventStream::heartbeat(self, core::time::Duration) -> Self
 pub fn ironwire_sse::EventStream::last_number(&self) -> core::option::Option<u64>

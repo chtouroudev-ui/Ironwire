@@ -95,8 +95,8 @@ async fn from_the_time_when_the_page_was_made() {
 
 #[tokio::test]
 async fn who_was_away_for_too_long_hears_of_it() {
-    // Room for about three events.
-    let feed = Feed::new("test", FeedConfig { max_bytes: 850, ..FeedConfig::default() });
+    // Room for a channel with three events.
+    let feed = Feed::new("test", FeedConfig { max_bytes: 1350, ..FeedConfig::default() });
     let client = client(&feed);
     let start = feed.position();
     send(&feed, "a", 1..=5).await;
@@ -238,6 +238,31 @@ async fn limits() {
         }
     };
     timeout(PATIENCE, again).await.unwrap();
+}
+
+/// One user cannot take the places of the others.
+#[tokio::test]
+async fn so_many_for_a_channel() {
+    let feed = Feed::new("test", FeedConfig { max_streams: 3, ..FeedConfig::default() });
+    let events = async |Path(user): Path<String>, State(feed): State<Feed>, events: EventStream| {
+        events.at_most(2).follow(&feed, &user)
+    };
+    let client = TestClient::new(Router::new().route("/events/:user", get(events)).with_state(feed));
+    let _pages = [Page::open(&client, "/events/a", "").await, Page::open(&client, "/events/a", "").await];
+    assert_eq!(client.get("/events/a").send().await.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(Page::open(&client, "/events/b", "").await.head.contains("200 OK"));
+}
+
+#[tokio::test]
+async fn from_the_moment_of_follow() {
+    let feed = Feed::new("test", FeedConfig::default());
+    let events = async |State(feed): State<Feed>, events: EventStream| {
+        let response = events.follow(&feed, "a")?;
+        feed.send("a", news("1")).await?;
+        Ok::<_, AppError>(response)
+    };
+    let client = TestClient::new(Router::new().route("/", get(events)).with_state(feed));
+    assert_eq!(Page::open(&client, "/", "").await.news().await, "1");
 }
 
 #[tokio::test]

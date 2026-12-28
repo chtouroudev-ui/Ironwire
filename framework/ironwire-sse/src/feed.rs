@@ -12,13 +12,15 @@ use ironwire_web::{AppError, BoxError, HeaderValue, StatusCode, header};
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::hash::{BuildHasher, RandomState};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, SystemTime};
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
 /// What an event takes besides its bytes, more or less.
 pub(crate) const OVERHEAD: usize = 200;
+/// What a channel with events takes in memory, more or less, besides them.
+const CHANNEL: usize = 500;
 /// How much one client gets at once.
 const BATCH: usize = 64 * 1024;
 
@@ -27,13 +29,13 @@ const BATCH: usize = 64 * 1024;
 pub struct FeedConfig {
     /// For how long an event is there for a client that comes back. 5 minutes.
     pub keep: Duration,
-    /// How many bytes all events that are kept have together, with 200 more for each. 64 MiB. The oldest go first.
-    /// Each instance has all of them in memory.
+    /// How many bytes all events that are kept have together, with 200 more for each, and in memory 500 more for
+    /// each channel. 64 MiB. The oldest go first. Each instance has all of them in memory.
     pub max_bytes: usize,
     /// The most bytes of one event. 64 KiB. For more, send where to find it.
     pub max_event: usize,
     /// How many clients one instance has at the same time. 10,000. Over HTTP/1.1, each also has a connection, so
-    /// `MAX_CONNECTIONS` counts too.
+    /// `MAX_CONNECTIONS` counts too. One user could take them all: see `EventStream::at_most`.
     pub max_streams: usize,
 }
 
@@ -146,6 +148,8 @@ struct State {
     order: VecDeque<(Arc<str>, Instant, usize)>,
     bytes: usize,
     followers: usize,
+    /// Whether a task looks after what is too old.
+    is_swept: bool,
     channels: HashMap<Arc<str>, Channel>,
 }
 
@@ -164,8 +168,12 @@ impl State {
         self.bytes += size;
         self.last = place;
         let channel = self.channel(name);
+        let is_first = channel.events.is_empty();
         channel.events.push_back((place, event));
         channel.changed.notify_waiters();
+        if is_first {
+            self.bytes += CHANNEL;
+        }
         let name = self.channels.get_key_value(name).unwrap().0.clone();
         self.order.push_back((name, Instant::now(), size));
         self.forget_old(config);
@@ -186,6 +194,10 @@ impl State {
         let Some(channel) = self.channels.get_mut(&name) else { return };
         let Some((place, _)) = channel.events.pop_front() else { return };
         channel.gone = place;
+        if channel.events.is_empty() {
+            channel.events = VecDeque::new();
+            self.bytes -= CHANNEL;
+        }
         self.leave_if_empty(&name);
     }
 
@@ -217,6 +229,7 @@ impl Inner {
             order: VecDeque::new(),
             bytes: 0,
             followers: 0,
+            is_swept: false,
             channels: HashMap::new(),
         };
         Inner {
@@ -330,7 +343,7 @@ impl Feed {
         }
         #[cfg(feature = "redis")]
         if let Some(shared) = &self.0.shared {
-            return shared.send(&self.0.config, channel, &lines).await.map_err(SendError::Redis);
+            return shared.send(&self.0, channel, &lines).await.map_err(SendError::Redis);
         }
         let state = &mut *self.0.state();
         let time = now();
@@ -340,6 +353,10 @@ impl Feed {
             last => Place { number: last.number + 1, ..last },
         };
         state.add(channel, place, lines, &self.0.config);
+        if !state.is_swept {
+            state.is_swept = true;
+            tokio::spawn(sweep(Arc::downgrade(&self.0)));
+        }
         Ok(())
     }
 
@@ -350,22 +367,53 @@ impl Feed {
         Position { life: state.life, place: state.last }.to_string()
     }
 
-    pub(crate) fn join(&self, channel: &str) -> Result<Follower, AppError> {
+    /// From now on: what is sent after this is not lost, however long the answer takes to begin.
+    pub(crate) fn join(&self, channel: &str, most: usize) -> Result<Follower, AppError> {
         let state = &mut *self.0.state();
+        if state.channels.get(channel).is_some_and(|it| it.followers >= most) || most == 0 {
+            let error = AppError::new(StatusCode::TOO_MANY_REQUESTS).with_cause("EventStream::at_most is reached");
+            return Err(error.with_header(header::RETRY_AFTER, HeaderValue::from_static("5")));
+        }
         if state.followers >= self.0.config.max_streams {
             let error = AppError::new(StatusCode::SERVICE_UNAVAILABLE).with_cause("FeedConfig::max_streams is reached");
             return Err(error.with_header(header::RETRY_AFTER, HeaderValue::from_static("5")));
         }
         state.followers += 1;
+        let start = Position { life: state.life, place: state.last };
         let one = state.channel(channel);
         one.followers += 1;
-        Ok(Follower { feed: self.0.clone(), changed: one.changed.clone(), channel: channel.into() })
+        Ok(Follower { feed: self.0.clone(), changed: one.changed.clone(), start, channel: channel.into() })
+    }
+}
+
+/// Forgets what is too old, also if nobody sends or follows any more, until there is nothing left.
+async fn sweep(feed: Weak<Inner>) {
+    loop {
+        let next = {
+            let Some(feed) = feed.upgrade() else { return };
+            let state = &mut *feed.state();
+            state.forget_old(&feed.config);
+            match state.order.front() {
+                Some((_, since, _)) => {
+                    feed.config.keep.saturating_add(Duration::from_millis(1)).saturating_sub(since.elapsed())
+                }
+                None => {
+                    state.is_swept = false;
+                    state.order.shrink_to_fit();
+                    state.channels.shrink_to_fit();
+                    return;
+                }
+            }
+        };
+        // Not for each event by itself.
+        tokio::time::sleep(next.clamp(Duration::from_millis(10), Duration::from_secs(60))).await;
     }
 }
 
 pub(crate) struct Follower {
     feed: Arc<Inner>,
     channel: Box<str>,
+    start: Position,
     changed: Arc<Notify>,
 }
 
@@ -388,6 +436,22 @@ enum Next {
 }
 
 impl Follower {
+    /// Whether the feed has been where a client says that it was. Another instance can be a little further than this
+    /// one. If this one does not get there, Redis has come back without its last events.
+    async fn is_reached(&self, at: Position) -> bool {
+        for _ in 0..20 {
+            let (life, last) = {
+                let state = self.feed.state();
+                (state.life, state.last)
+            };
+            if at.life != life || at.place <= last {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
+    }
+
     /// What comes after `at`, and moves it on.
     fn next(&self, at: &mut Position) -> Next {
         let state = &mut *self.feed.state();
@@ -432,11 +496,11 @@ pub(crate) async fn follow(
     let mut at = match last {
         // One that nobody understands is of another life.
         Some(it) => Position::read(&it).unwrap_or(Position { life: u64::MAX, place: Place::default() }),
-        None => {
-            let state = follower.feed.state();
-            Position { life: state.life, place: state.last }
-        }
+        None => follower.start,
     };
+    if !follower.is_reached(at).await {
+        at.life = u64::MAX;
+    }
     if at.life == follower.feed.state().life {
         // A page that has got no event yet has to know where it is, too.
         head += &format!("id: {at}\n");

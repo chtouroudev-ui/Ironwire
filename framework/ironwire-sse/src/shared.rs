@@ -1,7 +1,6 @@
 //! One feed for several instances. Redis has the events, in a stream; each instance reads all of them into its
 //! memory, where its clients follow.
 
-use crate::FeedConfig;
 use crate::feed::{Feed, Inner, Place, some_life};
 use ironwire_redis::redis::aio::ConnectionManager;
 use ironwire_redis::redis::{RedisResult, Script, cmd};
@@ -17,8 +16,11 @@ const WAIT: Duration = Duration::from_secs(5);
 const MANY: usize = 200;
 
 /// KEYS: the stream, and what is known about it: `life`, the `last` place, those that are `gone`, and `bytes`.
-/// ARGV[1]: the life of a new one. If the stream is away, such as after nobody has sent anything for long, all of it
-/// is gone.
+/// ARGV: the life of a new one, the life that the instance knows, and the place after its last event.
+///
+/// If the stream is away, such as after nobody has sent anything for long, all of it is gone. If the instance has seen
+/// more than there is, Redis has come back with an older copy of its data: nobody knows what was in the rest, so a new
+/// life begins.
 const BEGIN: &str = "
     local stream, about = KEYS[1], KEYS[2]
     if redis.call('HSETNX', about, 'life', ARGV[1]) == 1 then
@@ -28,23 +30,28 @@ const BEGIN: &str = "
     if redis.call('EXISTS', stream) == 0 then
         redis.call('HSET', about, 'gone', redis.call('HGET', about, 'last'), 'bytes', 0)
     end
+    local time, number = string.match(redis.call('HGET', about, 'last'), '(%d+)-(%d+)')
+    local mine, next = string.match(ARGV[3], '(%d+)-(%d+)')
+    time, number, mine, next = tonumber(time), tonumber(number), tonumber(mine), tonumber(next)
+    if redis.call('HGET', about, 'life') == ARGV[2] and (mine > time or (mine == time and next > number + 1)) then
+        time, number = mine, next - 1
+        redis.call('HSET', about, 'life', ARGV[1], 'last', string.format('%.0f-%.0f', time, number))
+    end
 ";
 
-/// ARGV: the channel, the lines, how long to keep them in milliseconds, and the most bytes. It makes the place itself,
-/// since the clock can go back.
+/// ARGV, after those three: the channel, the lines, how long to keep them in milliseconds, and the most bytes. It makes
+/// the place itself, since the clock can go back.
 static SEND: LazyLock<Script> = LazyLock::new(|| {
     Script::new(&format!(
         "{BEGIN}
-        local keep, most = tonumber(ARGV[4]), tonumber(ARGV[5])
+        local keep, most = tonumber(ARGV[6]), tonumber(ARGV[7])
         local clock = redis.call('TIME')
         local now = clock[1] * 1000 + math.floor(clock[2] / 1000)
-        local time, number = string.match(redis.call('HGET', about, 'last'), '(%d+)-(%d+)')
-        time, number = tonumber(time), tonumber(number)
         if now > time then time, number = now, 0 else number = number + 1 end
         local place = string.format('%.0f-%.0f', time, number)
-        redis.call('XADD', stream, place, 'c', ARGV[2], 'd', ARGV[3])
+        redis.call('XADD', stream, place, 'c', ARGV[4], 'd', ARGV[5])
         redis.call('HSET', about, 'last', place)
-        local bytes = redis.call('HINCRBY', about, 'bytes', #ARGV[2] + #ARGV[3] + {OVERHEAD})
+        local bytes = redis.call('HINCRBY', about, 'bytes', #ARGV[4] + #ARGV[5] + {OVERHEAD})
         for _ = 1, 100 do
             local old = redis.call('XRANGE', stream, '-', '+', 'COUNT', 1)[1]
             if not old or old[1] == place then break end
@@ -57,8 +64,8 @@ static SEND: LazyLock<Script> = LazyLock::new(|| {
     ))
 });
 
-/// ARGV: the life that the instance knows, the place after its last event, and how many it wants. Returns the life,
-/// what is gone, and then a place, a channel and the lines for each event. All from the first on for another life.
+/// ARGV, after those three: how many events the instance wants. Returns the life, what is gone, and then a place,
+/// a channel and the lines for each event. All from the first on for another life.
 static READ: LazyLock<Script> = LazyLock::new(|| {
     Script::new(&format!(
         "{BEGIN}
@@ -93,16 +100,23 @@ impl Drop for Shared {
     }
 }
 
+/// The life of the feed, and the place after its last event.
+fn known(feed: &Inner) -> (u64, String) {
+    let (life, last) = feed.known();
+    (life, Place { number: last.number + 1, ..last }.to_string())
+}
+
 impl Shared {
     pub fn new(redis: &Redis, name: &str) -> Shared {
         let stream = redis.key(format_args!("sse:{name}"));
         Shared { redis: redis.clone(), about: format!("{stream}:about"), stream, reader: OnceLock::new() }
     }
 
-    pub async fn send(&self, config: &FeedConfig, channel: &str, lines: &str) -> Result<(), RedisError> {
+    pub async fn send(&self, feed: &Inner, channel: &str, lines: &str) -> Result<(), RedisError> {
+        let (config, (life, after)) = (&feed.config, known(feed));
         let send = async |mut it: ConnectionManager| {
             let mut send = SEND.key(&self.stream);
-            send.key(&self.about).arg(some_life()).arg(channel).arg(lines);
+            send.key(&self.about).arg(some_life()).arg(life).arg(&after).arg(channel).arg(lines);
             send.arg(config.keep.as_millis() as u64).arg(config.max_bytes).invoke_async::<()>(&mut it).await
         };
         // Not again after an error: it could be there twice then.
@@ -111,8 +125,7 @@ impl Shared {
 
     /// What is new. True if there can be more.
     async fn read(&self, feed: &Inner) -> Result<bool, RedisError> {
-        let (life, last) = feed.known();
-        let after = Place { number: last.number + 1, ..last }.to_string();
+        let (life, after) = known(feed);
         let (new, life) = (&some_life(), &life);
         let read = |mut it: ConnectionManager| {
             let after = &after;

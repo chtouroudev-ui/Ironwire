@@ -23,6 +23,7 @@ pub struct EventStream {
     until: Option<SystemTime>,
     beat: Duration,
     retry: Duration,
+    most: usize,
     stopping: Later<()>,
 }
 
@@ -43,6 +44,7 @@ impl<S: Sync> FromRequest<S> for EventStream {
             until: None,
             beat: Duration::from_secs(15),
             retry: Duration::from_secs(2),
+            most: usize::MAX,
             stopping: Box::pin(stopping(request.extensions())),
         })
     }
@@ -61,6 +63,13 @@ impl EventStream {
     /// made. So nothing is lost between the two.
     pub fn after(mut self, position: Option<String>) -> Self {
         self.last = self.last.or(position.filter(|it| !it.is_empty()));
+        self
+    }
+
+    /// 429 from `follow` if so many already follow the same channel at this instance. Say it for a channel of one user,
+    /// or that user can take all of `FeedConfig::max_streams`: 20 are enough for many open pages.
+    pub fn at_most(mut self, count: usize) -> Self {
+        self.most = count;
         self
     }
 
@@ -93,7 +102,7 @@ impl EventStream {
     ///
     /// 503 if `FeedConfig::max_streams` is reached. A browser does not ask again by itself after that.
     pub fn follow(self, feed: &Feed, channel: &str) -> Result<Response, AppError> {
-        let follower = feed.join(channel)?;
+        let follower = feed.join(channel, self.most)?;
         let (last, beat, retry) = (self.last.clone(), self.beat, some_other(self.retry));
         let end = self.end(true);
         // It says where the client is with each beat, so the stream needs none.

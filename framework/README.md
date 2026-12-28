@@ -1236,7 +1236,7 @@ let feed = Feed::in_redis("orders", &redis, FeedConfig::default()).await?;     /
 feed.send(&format!("user:{}", order.user), Event::json("order", &order)?).await?;            // after `commit`
 
 async fn events(user: AuthUser, State(feed): State<Feed>, events: EventStream) -> Result<Response, AppError> {
-    events.until(user.expires()).follow(&feed, &format!("user:{}", user.subject()))
+    events.until(user.expires()).at_most(20).follow(&feed, &format!("user:{}", user.subject()))
 }
 ```
 
@@ -1257,11 +1257,14 @@ source.addEventListener('missed', () => location.reload());
 - **In Redis**, all instances have the same events in the same order, and a page can come back to any of them. Each instance reads
   all events of the feed, for its own memory: for some thousand a second, make several feeds. If Redis is away, `send` is an error, and the
   pages stay; what others have sent comes once it is back. After an error, the event may be sent, or not. If Redis has lost its
-  data, all pages hear `missed`.
+  data, all pages hear `missed`. If it comes back with an older copy of it, such as from a snapshot, they do too, as long as an instance or
+  the page itself has seen more than the copy has. If only a page has, and others have sent something since, nobody notices.
 - Every 15 seconds without an event (`heartbeat`), a line that no page sees keeps proxies from ending the connection, and shows
   whether the client is still there.
 - When the server stops, the streams end, and the browsers come back after 1 to 3 seconds (`retry`), not all at once.
-- Limits: 10,000 streams for each instance (`max_streams`), then 503, and 64 KiB for an event (`max_event`).
+- Limits: 10,000 streams for each instance (`max_streams`), then 503, and 64 KiB for an event (`max_event`). **One user can take all
+  10,000**, and the browsers of the others do not come back after a 503: say `at_most(20)` for a channel of one user. For a channel that all can
+  follow, `MAX_CONNECTIONS_PER_ADDRESS` helps, but over HTTP/2 each connection has up to 100 streams.
 - `events.start(async |sender| ...)` is for one client alone, such as an answer that is shown while it is being written. It is dropped
   where it waits when the client is gone. The page has to call `close()` at the last event, or the browser asks again.
 - Chromium lost its connection over HTTP/1.1 and HTTP/2 every 300 ms while 1,500 events came, and the server ended the streams over HTTP/2 and
@@ -1276,6 +1279,7 @@ What to know:
 - A sign-out does not end a stream, and neither does a token that is revoked. `until` ends it with the token or the session.
 - The ID of an event says when the last event of the feed came, also one of another channel.
 - nginx is told not to hold back the answer (`X-Accel-Buffering`). Another proxy can need a setting for that.
+- Redis Cluster is not supported, as in all of `ironwire-redis`.
 - An event is news, and no record: if one may never be lost, it has to be in the database too, or be
   [an event between services](#events-between-services).
 

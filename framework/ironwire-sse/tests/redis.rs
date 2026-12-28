@@ -117,8 +117,8 @@ async fn many_senders_and_one_order() {
 #[ignore = "needs TEST_REDIS_URL"]
 async fn what_redis_has_let_go_of() {
     let test = TestRedis::create().await;
-    // Room for about three.
-    let config = FeedConfig { max_bytes: 750, ..FeedConfig::default() };
+    // Room for five there, and for a channel with three here.
+    let config = FeedConfig { max_bytes: 1200, ..FeedConfig::default() };
     let (feed, _) = instance(&test, config.clone()).await;
     let start = feed.position();
     send(&feed, 1..=10).await;
@@ -126,7 +126,7 @@ async fn what_redis_has_let_go_of() {
     let stream = redis.key("sse:test");
     let count: u32 =
         redis.run(async |mut it| redis::cmd("XLEN").arg(&stream).query_async(&mut it).await).await.unwrap();
-    assert_eq!(count, 3);
+    assert_eq!(count, 5);
     // Also an instance that was not there then knows that some are gone.
     let (_new, client) = instance(&test, config.clone()).await;
     let mut page = Page::open(&client, "/events", &start).await;
@@ -158,6 +158,63 @@ async fn a_redis_that_has_lost_all() {
     send(&feed, [2]).await;
     page.missed().await;
     assert_eq!(page.news().await, "2");
+    test.remove().await;
+}
+
+/// From a snapshot, or a replica that was behind.
+#[tokio::test]
+#[ignore = "needs TEST_REDIS_URL"]
+async fn a_redis_with_an_older_copy() {
+    let test = TestRedis::create().await;
+    let redis = test.connect().await;
+    let keys = [redis.key("sse:test"), redis.key("sse:test:about")];
+    let save = async || {
+        let mut all: Vec<Vec<u8>> = Vec::new();
+        for key in &keys {
+            let dump = redis.run(async |mut it| redis::cmd("DUMP").arg(key).query_async(&mut it).await);
+            all.push(dump.await.unwrap());
+        }
+        all
+    };
+    let restore = async |dumps: &[Vec<u8>]| {
+        for (key, dump) in keys.iter().zip(dumps) {
+            let restore = async |mut it: redis::aio::ConnectionManager| {
+                redis::cmd("RESTORE").arg(key).arg(0).arg(&dump[..]).arg("REPLACE").query_async::<()>(&mut it).await
+            };
+            redis.run(restore).await.unwrap();
+        }
+    };
+    // An instance that has seen more tells its pages, and all others.
+    let (one, at_one) = instance(&test, FeedConfig::default()).await;
+    let mut page = Page::open(&at_one, "/events", "").await;
+    send(&one, [1]).await;
+    assert_eq!(page.news().await, "1");
+    let dumps = save().await;
+    send(&one, [2]).await;
+    assert_eq!(page.news().await, "2");
+    restore(&dumps).await;
+    // Before it has looked: that is up to 5 seconds later.
+    send(&one, [3]).await;
+    page.missed().await;
+    assert_eq!(page.news().await, "1");
+    assert_eq!(page.news().await, "3");
+    let dumps = save().await;
+    send(&one, [5]).await;
+    assert_eq!(page.news().await, "5");
+    restore(&dumps).await;
+    // Also if nobody sends anything.
+    page.missed().await;
+    assert_eq!((page.news().await, page.news().await), ("1".into(), "3".into()));
+    // No instance is there that has seen more, but a page is.
+    let dumps = save().await;
+    send(&one, [4]).await;
+    assert_eq!(page.news().await, "4");
+    let last = page.last.clone();
+    drop((page, one, at_one));
+    restore(&dumps).await;
+    let (_two, at_two) = instance(&test, FeedConfig::default()).await;
+    let mut page = Page::open(&at_two, "/events", &last).await;
+    page.missed().await;
     test.remove().await;
 }
 
@@ -215,7 +272,7 @@ async fn a_redis_that_is_away_for_a_while() {
 #[ignore = "needs TEST_REDIS_URL"]
 async fn an_instance_that_was_away_for_too_long() {
     let test = TestRedis::create().await;
-    let few = FeedConfig { max_bytes: 750, ..FeedConfig::default() };
+    let few = FeedConfig { max_bytes: 1200, ..FeedConfig::default() };
     let (config, is_open) = line(&test).await;
     let redis = ironwire_redis::Redis::connect(&config).await.unwrap();
     let (_feed, client) = of(Feed::in_redis("test", &redis, few.clone()).await.unwrap());

@@ -60,7 +60,8 @@ pub(crate) fn with_id(mut lines: String, id: impl std::fmt::Display) -> Bytes {
     use std::fmt::Write;
     // To a `String`, it cannot fail.
     let _ = write!(lines, "id: {id}\n\n");
-    lines.into()
+    // Without the room that it has to grow, which could be as much again for as long as the event is kept.
+    lines.into_bytes().into_boxed_slice().into()
 }
 
 #[cfg(test)]
