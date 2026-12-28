@@ -11,6 +11,8 @@ h1, h2, p { margin: 0 0 .5rem; }
 h1 { font-size: 1.6rem; }
 h2 { font-size: 1.15rem; overflow-wrap: anywhere; }
 main { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr)); margin-top: 1.5rem; align-items: start; }
+/* Some marks draw far above and below their line: nothing of one application gets into another, nor over what the page says. */
+section, summary, p, dl, table { overflow: clip; }
 section { border: 1px solid var(--line); border-radius: .5rem; padding: 1rem; min-width: 0; }
 section.bad { border-color: var(--bad); }
 section.weak { border-color: var(--weak); }

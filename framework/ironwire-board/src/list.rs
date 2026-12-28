@@ -1,12 +1,13 @@
 //! Which applications there are, and where.
 
-use http::{HeaderValue, Uri};
+use http::HeaderValue;
 use ironwire_web::settings::invalid;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
+use url::Url;
 
 /// What stays as it is in a query. The rest is encoded.
 const PLAIN: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'_').remove(b'.');
@@ -96,8 +97,10 @@ impl List {
             let token = entry.token_file.as_ref().map(|it| {
                 let it = path.parent().unwrap_or(Path::new("")).join(it);
                 let text = std::fs::read_to_string(&it).map_err(|error| wrong(format!("{}: {error}", it.display())))?;
-                let token = HeaderValue::try_from(format!("Bearer {}", text.trim()));
-                let mut token = token.map_err(|_| wrong(format!("{} has no token in it", it.display())))?;
+                let text = text.trim();
+                let is_token = !text.is_empty() && text.bytes().all(|it| it.is_ascii_graphic());
+                let token = HeaderValue::try_from(format!("Bearer {text}")).ok().filter(|_| is_token);
+                let mut token = token.ok_or_else(|| wrong(format!("{} has no token in it", it.display())))?;
                 token.set_sensitive(true);
                 Ok::<_, io::Error>(token)
             });
@@ -115,12 +118,23 @@ impl List {
     }
 }
 
-/// Without a `/` at the end. Only the one of Grafana can have a path.
+/// As the client reads it, without a `/` at the end. Only the one of Grafana can have a path.
+///
+/// What somebody reads in the list has to be what is asked: `010.0.0.7` looks like `10.0.0.7`, and is 8.0.0.7.
 fn address(text: &str, can_have_path: bool) -> Result<String, String> {
     let why = || format!("has {text:?}, which is no address such as http://127.0.0.1:8090");
-    let uri: Uri = text.parse().map_err(|_| why())?;
-    let is_http = matches!(uri.scheme_str(), Some("http" | "https"));
-    let is_plain = uri.authority().is_some_and(|it| !it.as_str().contains('@') && !it.host().is_empty());
-    let is_short = uri.query().is_none() && !text.contains('#') && (can_have_path || uri.path() == "/");
-    if is_http && is_plain && is_short { Ok(text.trim_end_matches('/').to_string()) } else { Err(why()) }
+    let url = Url::parse(text).map_err(|_| why())?;
+    let is_http = matches!(url.scheme(), "http" | "https");
+    let has_more = url.query().is_some() || url.fragment().is_some() || text.contains('@');
+    let host =
+        url.host_str().filter(|_| is_http && !has_more && (can_have_path || url.path() == "/")).ok_or_else(why)?;
+    let rest = text.get(url.scheme().len()..).and_then(|it| it.strip_prefix("://")).ok_or_else(why)?;
+    let written = rest.get(..host.len()).filter(|it| it.eq_ignore_ascii_case(host));
+    if written.is_none() || !matches!(rest.as_bytes().get(host.len()), None | Some(b':' | b'/')) {
+        return Err(format!(
+            "has {text:?}, which means {}: write that, if it is right",
+            url.origin().ascii_serialization()
+        ));
+    }
+    Ok(url.as_str().trim_end_matches('/').to_string())
 }

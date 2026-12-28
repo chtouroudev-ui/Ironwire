@@ -65,6 +65,7 @@ pub ironwire_client::ClientConfig::forward_auth_to: alloc::vec::Vec<alloc::strin
 pub ironwire_client::ClientConfig::left_alone: core::time::Duration
 pub ironwire_client::ClientConfig::max_answer: usize
 pub ironwire_client::ClientConfig::max_failures: u32
+pub ironwire_client::ClientConfig::never_proxy: bool
 pub ironwire_client::ClientConfig::pause: core::time::Duration
 pub ironwire_client::ClientConfig::retries: u32
 pub ironwire_client::ClientConfig::timeout: core::time::Duration

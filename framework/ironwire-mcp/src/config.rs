@@ -24,7 +24,8 @@ pub struct McpConfig {
     /// How long the message of a client can be, in bytes. 64 KiB.
     pub max_request: usize,
     /// How many levels of objects and lists the arguments of a tool can have. 16. With some types, such as a `serde(untagged)`
-    /// enum that has itself inside, reading takes twice as long for each one more, and nothing can stop it.
+    /// enum that has itself inside, reading takes twice as long for each one more, and nothing can stop it. The limit does not make
+    /// such a type safe: lists in it multiply too.
     pub max_depth: usize,
     /// How long the result of a tool can be, in bytes of JSON. 256 KiB. A model has to read all of it.
     pub max_result: usize,

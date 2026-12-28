@@ -1310,6 +1310,8 @@ async fn show(State(stock): State<Client>, caller: Caller, Path(id): Path<i64>) 
 - **Errors**, with `?`: 504 if the service took too long, 503 if it is away or left
   alone, 502 if its answer is no good. The log names the service, and has neither
   the path nor a header or a body.
+- `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` count. A proxy reads what goes over HTTP without TLS, tokens too: with
+  `never_proxy: true` in `ClientConfig`, a client goes without.
 - An answer is read whole, up to `HTTP_CLIENT_MAX_ANSWER_BYTES` (10 MiB).
 - For a program without async code, the feature `blocking` has a
   `BlockingClient`. **It panics in async code**, such as a handler.
@@ -1659,7 +1661,7 @@ let app = Router::new().merge(mcp.routes());
 - `Host` has to be the one of `MCP_URL`, or one of `MCP_HOSTS` if a proxy writes another one. `Origin`, which only browsers send, has
   to be the application's own or in `MCP_ORIGINS`.
 - Limits, all in `McpConfig`: 120 requests a minute for a user and 600 for an address, 8 tools at once for a user and 64 for all, 20 s
-  for a tool, 64 KiB for a message, 16 levels in the arguments, 256 KiB for a result. With `MAX_CONNECTIONS_PER_ADDRESS=0` there is no limit for an address. Each
+  for a tool, 64 KiB for a message, 16 levels in the arguments (which does not make such a type safe: lists in it multiply too), 256 KiB for a result. With `MAX_CONNECTIONS_PER_ADDRESS=0` there is no limit for an address. Each
   instance counts for itself.
 - An `AppError` with 4xx is for the model to read, with its detail. Of any other, it gets only the ID of the request.
 - With the feature `audit`, `mcp.audit(audit, db)` writes `tool.called` before a tool runs, `tool.answered` with how it ended,
@@ -1910,6 +1912,7 @@ healthy, what is missing, since when, which version each instance has, and a lin
   request for the page makes it ask anything, and a redirect to another address is not followed.
 - The `MANAGEMENT_TOKEN` of an application is in a file of its own (`token_file`, from the folder of the list), and goes only to the
   addresses of that application. The list and these files are read at the start.
+- An address that means something else than it looks like, such as `010.0.0.7`, which is 8.0.0.7, is an error at the start.
 - `name` should be the one in Grafana (`OTEL_SERVICE_NAME`), since the link goes there. If an application calls itself something else,
   the page says so.
 - **What an application says is text**: at most 100 characters each, escaped, on a page without any script.
@@ -1918,7 +1921,7 @@ healthy, what is missing, since when, which version each instance has, and a lin
   a proxy in front.
 
 It changes nothing, keeps nothing, sends no alerts (those are in [Grafana](#to-look-at-it)) and does not find applications by itself.
-`HTTP_PROXY` and its like count here as for every call: whoever sets them decides where the questions go.
+`HTTP_PROXY` and its like do not count here: a proxy would get the tokens.
 
 ## Two services
 

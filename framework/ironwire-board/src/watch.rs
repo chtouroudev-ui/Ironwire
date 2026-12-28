@@ -31,6 +31,12 @@ pub(crate) enum State {
     Fine,
 }
 
+impl State {
+    fn is_an_answer(self) -> bool {
+        !matches!(self, State::Silent(_) | State::New)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Check {
     pub name: String,
@@ -83,6 +89,8 @@ impl Instance {
             retries: 0,
             max_failures: 0,
             max_answer: LONGEST,
+            // It would get the tokens.
+            never_proxy: true,
             ..ClientConfig::new(&address)
         };
         let seen =
@@ -119,8 +127,9 @@ impl Instance {
         if let Some(checks) = health {
             seen.checks = checks;
         }
-        if let Some(info) = info {
-            seen.info = info;
+        if state.is_an_answer() {
+            // Not a version from before, as if it were the one of now.
+            seen.info = info.unwrap_or_default();
         }
     }
 
@@ -161,11 +170,14 @@ impl Instance {
     }
 }
 
-/// A text of an application, short, on one line, and in the order in which it is written: some characters turn the text after
-/// them around, so that it looks like something else.
+/// A text of an application, short, on one line, and without what nobody sees: characters that take no place, and those that turn the
+/// text after them around, so that it looks like something else.
 fn plain(text: &str) -> String {
-    let turns = |it: &char| matches!(it, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
-    let is_seen = |it: &char| !it.is_control() && !matches!(it, '\u{2028}' | '\u{2029}') && !turns(it);
+    let is_hidden = |it: &char| {
+        matches!(it, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}')
+            || matches!(it, '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e0fff}')
+    };
+    let is_seen = |it: &char| !it.is_control() && !matches!(it, '\u{2028}' | '\u{2029}') && !is_hidden(it);
     let mut all = text.chars().filter(is_seen);
     let mut short: String = all.by_ref().take(WIDEST).collect();
     if all.next().is_some() {
@@ -180,7 +192,7 @@ mod tests {
 
     #[test]
     fn a_text_is_short_and_plain() {
-        assert_eq!(plain("a\n\u{202e}b\0é"), "abé");
+        assert_eq!(plain("a\n\u{202e}b\0\u{200b}\u{ad}\u{e0041}é"), "abé");
         assert_eq!(plain(&"é".repeat(100)).chars().count(), 100);
         assert_eq!(plain(&"é".repeat(101)), format!("{}…", "é".repeat(100)));
     }

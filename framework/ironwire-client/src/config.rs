@@ -40,6 +40,9 @@ pub struct ClientConfig {
     /// of a `Caller`, as origins such as `http://stock:8080`, with commas between
     /// them. They could use it to do anything that the caller may do. None.
     pub forward_auth_to: Vec<String>,
+    /// Whether to ask the services themselves, whatever `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` say. A proxy reads all that goes
+    /// over HTTP without TLS, tokens too. `false`; it has no variable.
+    pub never_proxy: bool,
 }
 
 impl Default for ClientConfig {
@@ -55,6 +58,7 @@ impl Default for ClientConfig {
             left_alone: Duration::from_secs(10),
             max_answer: 10 << 20,
             forward_auth_to: Vec::new(),
+            never_proxy: false,
         }
     }
 }

@@ -36,7 +36,12 @@ impl Drop for Folder {
 }
 
 fn read(list: &Value) -> std::io::Result<List> {
-    let folder = Folder::new(&[("list.json", &list.to_string()), ("token", &format!("{TOKEN}\n")), ("odd", "a\nb")]);
+    let folder = Folder::new(&[
+        ("list.json", &list.to_string()),
+        ("token", &format!("{TOKEN}\n")),
+        ("odd", "a\nb"),
+        ("empty", "\n"),
+    ]);
     List::read(folder.0.join("list.json"))
 }
 
@@ -224,6 +229,69 @@ async fn info_too(health: String, info: String) -> String {
     address
 }
 
+/// A version of before is not the one of now.
+#[tokio::test]
+async fn it_does_not_show_what_is_no_longer_said() {
+    let fine = ok(&json!({ "ok": true, "checks": [] }));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let mut infos = 0;
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut head = vec![0; 4096];
+            let length = socket.read(&mut head).await.unwrap_or(0);
+            let is_info = head[..length].starts_with(b"GET /info ");
+            infos += u32::from(is_info);
+            let info = ok(&json!({ "version": "7.7.7" }));
+            let answer = if !is_info {
+                &fine
+            } else if infos <= 5 {
+                &info
+            } else {
+                "HTTP/1.1 500 No\r\nContent-Length: 0\r\n\r\n"
+            };
+            let _ = socket.write_all(answer.as_bytes()).await;
+        }
+    });
+    let (client, _watching) = show(json!({ "applications": [{ "name": "a", "addresses": [address] }] }));
+    until(&client, "version 7.7.7").await;
+    assert!(until(&client, "version unknown").await.contains("✓ Healthy"));
+}
+
+/// The program itself, in a place where all calls should go through a proxy.
+#[tokio::test]
+async fn no_proxy_gets_a_token() {
+    let (proxy, asked) = stranger(ok(&json!({ "ok": true, "checks": [] }))).await;
+    let (_shop, address) = shop(Health::new(), Some(TOKEN)).await;
+    let list = json!({ "applications": [{ "name": "shop", "addresses": [address], "token_file": "token" }] });
+    let folder = Folder::new(&[("list.json", &list.to_string()), ("token", TOKEN)]);
+    let port = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
+    let mut program = tokio::process::Command::new(env!("CARGO_BIN_EXE_ironwire-board"));
+    for name in ["http_proxy", "HTTP_PROXY", "ALL_PROXY", "https_proxy"] {
+        program.env(name, &proxy);
+    }
+    program.env_remove("NO_PROXY").env_remove("no_proxy").env("HOST", "127.0.0.1").env("PORT", port.to_string());
+    let mut program = program.env("BOARD_LIST", folder.0.join("list.json")).kill_on_drop(true).spawn().unwrap();
+    let get = async || {
+        let mut socket = tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
+        socket.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await?;
+        let mut page = String::new();
+        socket.read_to_string(&mut page).await?;
+        std::io::Result::Ok(page)
+    };
+    let mut page = String::new();
+    for _ in 0..200 {
+        page = get().await.unwrap_or_default();
+        if page.contains("version 1.2.3") {
+            break;
+        }
+        tokio::time::sleep(SOON).await;
+    }
+    assert!(page.contains("version 1.2.3"), "{page}");
+    assert_eq!(asked.lock().unwrap().len(), 0);
+    program.kill().await.unwrap();
+}
+
 #[tokio::test]
 async fn a_slow_one_does_not_hold_up_the_others() {
     // It takes the connection, and says nothing.
@@ -283,7 +351,9 @@ fn a_list_that_is_wrong() {
     let one = |name: &str, address: &str| json!({ "name": name, "addresses": [address] });
     let list = |all: Value| json!({ "applications": all });
     let good = "http://127.0.0.1:8090";
-    assert!(read(&list(json!([one("a", good), one("b", "https://b.example/")]))).is_ok());
+    assert!(
+        read(&list(json!([one("a", good), one("b", "https://B.example/"), one("c", "http://[::1]:8090")]))).is_ok()
+    );
     for (wrong, why) in [
         (list(json!([])), "there is no application"),
         (list(json!([one("", good)])), "needs a name"),
@@ -298,6 +368,16 @@ fn a_list_that_is_wrong() {
         (list(json!([{ "name": "a", "addresses": [good], "token": TOKEN }])), "unknown field `token`"),
         (list(json!([{ "name": "a", "addresses": [good], "token_file": "none" }])), "No such file"),
         (list(json!([{ "name": "a", "addresses": [good], "token_file": "odd" }])), "has no token in it"),
+        (list(json!([{ "name": "a", "addresses": [good], "token_file": "empty" }])), "has no token in it"),
+        // The same place, written in another way.
+        (list(json!([one("a", "http://a"), one("b", "http://A:80")])), "is there already"),
+        // Another place than it looks like.
+        (list(json!([one("a", "http://010.0.0.7:8090")])), "which means http://8.0.0.7:8090"),
+        (list(json!([one("a", "http://127.1:8090")])), "which means http://127.0.0.1:8090"),
+        (list(json!([one("a", "http://0x7f000001")])), "which means http://127.0.0.1"),
+        (list(json!([one("a", "http://10.0.0.7\t.example")])), "which means"),
+        (list(json!([one("a", "http:/127.0.0.1")])), "is no address"),
+        (list(json!([one("a", "http://[::1]:x")])), "is no address"),
         (json!({ "grafana": "javascript:alert(1)", "applications": [one("a", good)] }), "is no address"),
     ] {
         let error = read(&wrong).unwrap_err().to_string();

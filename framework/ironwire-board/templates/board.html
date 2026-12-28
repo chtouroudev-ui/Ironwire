@@ -28,8 +28,9 @@
 <dt>Like this for</dt><dd>{{ one.since }}</dd>
 <dt>Asked</dt><dd>{{ one.asked }}</dd>
 {% if let Some(uptime) = one.uptime %}<dt>Runs for</dt><dd>{{ uptime }}</dd>{% endif %}
-{% for (name, value) in one.more %}<dt>{{ name }}</dt><dd>{{ value }}</dd>{% endfor %}
 </dl>
+{% if !one.more.is_empty() %}<p class="note">It also says:</p>
+<dl>{% for (name, value) in one.more %}<dt>{{ name }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>{% endif %}
 {% if !one.checks.is_empty() %}
 <table>
 <thead><tr><th scope="col">Check</th><th scope="col">Result</th><th scope="col">Took</th></tr></thead>

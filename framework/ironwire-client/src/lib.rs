@@ -49,8 +49,8 @@ use config::{check_target, check_url};
 use http::Method;
 use ironwire_web::measure::{self, Source};
 use ironwire_web::settings::invalid;
-use reqwest::{Url, redirect};
 use names::Names;
+use reqwest::{Url, redirect};
 use std::fmt;
 use std::io;
 use std::sync::Arc;
@@ -90,7 +90,9 @@ impl Client {
             }
             Ok(url.as_str().trim_end_matches('/').to_string())
         });
-        let http = reqwest::Client::builder()
+        let http = reqwest::Client::builder();
+        let http = if config.never_proxy { http.no_proxy() } else { http };
+        let http = http
             .connect_timeout(config.connect_timeout)
             // Only to the same origin: no header and no body goes elsewhere.
             .redirect(redirect::Policy::custom(|attempt| {
