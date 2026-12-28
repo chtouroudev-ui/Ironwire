@@ -147,6 +147,8 @@ write("http", "HTTP", "Requests, connections, and what was refused.", [
           empty="none", help="Of ironwire-limits."),
     panel("Requests that count once", metrics("sum by (job, result) (rate(ironwire_idempotency_requests_total{OF}[$__rate_interval]))", "{{job}}: {{result}}"), 12, unit="reqps",
           empty="none", help="With an Idempotency-Key. Many that come `again` say that clients do not get their answers."),
+    panel("Tools that AI assistants call", metrics("sum by (job, tool, outcome) (rate(ironwire_mcp_calls_total{OF}[$__rate_interval]))", "{{job}} {{tool}}: {{outcome}}"), 24, unit="ops",
+          empty="none", help="Of ironwire-mcp. Many that are `not_valid` say that a model does not understand the description of a tool."),
     traces("Slow requests", '{ kind = server && duration > 500ms }'),
 ])
 
