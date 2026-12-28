@@ -1,0 +1,100 @@
+use super::*;
+
+fn check_that(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+fn is_head(buf: &[u8], len: usize, kind: u8, flags: u8, stream: usize) -> bool {
+    match parse_head(buf) {
+        Head::Complete(n, k, f, s) => n == len && k == kind && f == flags && s == stream,
+        Head::Partial => false,
+    }
+}
+
+fn fine(len: usize, kind: u8, flags: u8, stream: usize) -> bool {
+    match check(16384, len, kind, flags, stream) {
+        Check::Fine => true,
+        Check::Bad(_) => false,
+    }
+}
+
+fn bad(len: usize, kind: u8, flags: u8, stream: usize, fault: Fault) -> bool {
+    match check(16384, len, kind, flags, stream) {
+        Check::Fine => false,
+        Check::Bad(e) => e == fault,
+    }
+}
+
+fn is_partial(max: usize, buf: &[u8]) -> bool {
+    match parse_frame(max, buf) {
+        Frame::Partial => true,
+        _ => false,
+    }
+}
+
+fn is_bad(max: usize, buf: &[u8], fault: Fault) -> bool {
+    match parse_frame(max, buf) {
+        Frame::Bad(e) => e == fault,
+        _ => false,
+    }
+}
+
+#[test]
+fn heads() {
+    check_that(is_head(&[0, 0, 0, 4, 0, 0, 0, 0, 0], 0, 4, 0, 0));
+    check_that(is_head(&[1, 2, 3, 1, 5, 4, 5, 6, 7, 99], 66051, 1, 5, 67438087));
+    // The reserved bit is ignored, and every other bit counts.
+    check_that(is_head(&[0, 0, 0, 0, 0, 128, 0, 0, 1], 0, 0, 0, 1));
+    check_that(is_head(&[255, 255, 255, 255, 255, 255, 255, 255, 255], 16777215, 255, 255, 2147483647));
+    match parse_head(&[0, 0, 0, 4, 0, 0, 0, 0]) {
+        Head::Partial => {}
+        Head::Complete(_, _, _, _) => abort(),
+    }
+}
+
+#[test]
+fn sizes() {
+    check_that(fine(16384, 0, 0, 1) && bad(16385, 0, 0, 1, Fault::FrameSize));
+    check_that(fine(0, 0, 0, 1) && bad(0, 0, 8, 1, Fault::FrameSize) && fine(1, 0, 8, 1));
+    check_that(bad(5, 1, 40, 1, Fault::FrameSize) && fine(6, 1, 40, 1) && fine(5, 1, 32, 1));
+    check_that(fine(5, 2, 0, 1) && bad(4, 2, 0, 1, Fault::FrameSize));
+    check_that(fine(4, 3, 0, 1) && bad(5, 3, 0, 1, Fault::FrameSize));
+    check_that(fine(12, 4, 0, 0) && bad(13, 4, 0, 0, Fault::FrameSize));
+    check_that(fine(0, 4, 1, 0) && bad(6, 4, 1, 0, Fault::FrameSize));
+    check_that(fine(8, 6, 0, 0) && bad(7, 6, 1, 0, Fault::FrameSize));
+    check_that(fine(8, 7, 0, 0) && fine(20, 7, 0, 0) && bad(7, 7, 0, 0, Fault::FrameSize));
+    check_that(fine(4, 8, 0, 0) && fine(4, 8, 0, 3) && bad(3, 8, 0, 3, Fault::FrameSize));
+    check_that(fine(0, 9, 4, 1) && bad(16385, 200, 0, 0, Fault::FrameSize));
+}
+
+#[test]
+fn streams() {
+    check_that(bad(3, 0, 0, 0, Fault::Protocol) && bad(3, 1, 4, 0, Fault::Protocol));
+    check_that(bad(5, 2, 0, 0, Fault::Protocol) && bad(4, 3, 0, 0, Fault::Protocol));
+    check_that(bad(6, 4, 0, 1, Fault::Protocol) && bad(8, 6, 0, 1, Fault::Protocol));
+    check_that(bad(8, 7, 0, 1, Fault::Protocol) && bad(3, 9, 0, 0, Fault::Protocol));
+    // A client cannot push, and types that are not known are ignored.
+    check_that(bad(4, 5, 4, 1, Fault::Protocol) && bad(4, 5, 4, 0, Fault::Protocol));
+    check_that(fine(3, 10, 0, 0) && fine(3, 255, 255, 7));
+}
+
+#[test]
+fn frames() {
+    let ping = [0, 0, 8, 6, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 0];
+    match parse_frame(16384, &ping) {
+        Frame::Complete(n, k, f, s) => check_that(n == 8 && k == 6 && f == 0 && s == 0),
+        _ => abort(),
+    }
+    let bytes: &[u8] = &ping;
+    let mut cut = 0;
+    while cut + 1 < bytes.len() {
+        check_that(is_partial(16384, &bytes[..cut]));
+        cut += 1;
+    }
+    // Refused by its head, before the payload is there.
+    check_that(is_bad(16384, &[0, 64, 1, 0, 0, 0, 0, 0, 1], Fault::FrameSize));
+    check_that(is_partial(16385, &[0, 64, 1, 0, 0, 0, 0, 0, 1]));
+    check_that(is_bad(16384, &[0, 0, 4, 5, 4, 0, 0, 0, 1], Fault::Protocol));
+}
