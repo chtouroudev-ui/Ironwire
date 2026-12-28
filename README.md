@@ -129,6 +129,8 @@ without cargo needs the core's directory in its rpath or in `LD_LIBRARY_PATH`
 around the proven core, like the rest of `framework/`.
 On another system, build the core yourself and set `IRONWIRE_CORE_LIB_DIR`
 ([docs/publishing.md](docs/publishing.md)).
+What is new in each version is in [CHANGELOG.md](CHANGELOG.md), and what to change in
+your program in [docs/upgrading.md](docs/upgrading.md).
 
 ## Build
 

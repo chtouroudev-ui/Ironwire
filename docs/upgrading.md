@@ -7,6 +7,22 @@ For each version: take the tag, and the core of the same tag with `scripts/fetch
 `scripts/build-core.sh`. A core from another version is refused at the first call. Then compile, run your
 tests, and let `migrations` run before the new version takes requests.
 
+## From 0.14 to 0.15
+
+Few programs have to change:
+
+- A handler with two arguments that take the body does not compile any more: the second one always found it empty. Take one `Json`, with a
+  struct that has all fields.
+- An argument of your own that takes the body should say so with `const TAKES_BODY: bool = true;` in its `FromRequest`.
+- `/ready` answers from a check that can be a second old. A test that breaks a dependency and asks at once has to wait that long.
+- A text with U+0000 for PostgreSQL is a 422, and was a 500.
+- `log_layer`, `upgrade::is_https` and `trace::{Tracer, set_tracer, adopt, inject}` of `ironwire-web` still compile, but are no promise any
+  more: do not begin to use them.
+- An application from the template whose container image does not build since 0.13 needs [what 0.13 asks for](#from-012-to-013).
+
+The tables of the modules that were there in 0.14 have not changed. Those of `ironwire-audit` are new in this version: whoever tried it from
+`main` before 28 December 2026 deletes them, and migrates again.
+
 ## From 0.13 to 0.14
 
 Nothing to change: no public item went away or changed.

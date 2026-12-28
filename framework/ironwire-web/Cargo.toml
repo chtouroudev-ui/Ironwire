@@ -1,6 +1,6 @@
 [package]
 name = "ironwire-web"
-version = "0.14.0"
+version = "0.15.0"
 edition = "2024"
 description = "A web framework in Rust on Ironwire's proven HTTP core"
 license = "Apache-2.0"
@@ -30,7 +30,7 @@ h3 = { version = "=0.0.9", features = ["i-implement-a-third-party-backend-and-op
 http = "1"
 http-body = "1"
 httpdate = "1"
-ironwire-core = { path = "../ironwire-core", version = "=0.14.0" }
+ironwire-core = { path = "../ironwire-core", version = "=0.15.0" }
 percent-encoding = "2"
 quinn = { version = "0.11.12", default-features = false, features = ["bloom", "runtime-tokio", "rustls-aws-lc-rs"], optional = true }
 serde = "1"
