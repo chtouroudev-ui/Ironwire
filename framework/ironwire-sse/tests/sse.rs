@@ -400,3 +400,20 @@ async fn no_memory_stays() {
     };
     timeout(PATIENCE, gone).await.unwrap();
 }
+
+/// What is too old goes, whichever runtime was there when the first event was sent, or none.
+#[test]
+fn a_runtime_that_ends() {
+    let runtime = || tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let mut none = std::task::Context::from_waker(std::task::Waker::noop());
+    let feed = Feed::new("test", FeedConfig { keep: Duration::from_millis(50), ..FeedConfig::default() });
+    assert!(std::pin::pin!(feed.send("a", news("0"))).as_mut().poll(&mut none).is_ready());
+    runtime().block_on(send(&feed, "a", [1]));
+    let other = runtime();
+    other.block_on(async {
+        send(&feed, "a", [2]).await;
+        sleep(Duration::from_millis(500)).await;
+    });
+    // Nobody has looked since. Only a task can have let go of them.
+    assert_eq!(feed.kept(), 0);
+}
