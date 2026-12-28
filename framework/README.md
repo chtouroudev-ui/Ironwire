@@ -828,8 +828,9 @@ let app = Router::new()
   is no limit), `SESSION_KEYS`.
 - **Signing out.** `POST /logout` ends the session here. With `OIDC_LOGOUT_URL`, a
   page of the application that the provider knows, it also sends the browser to the
-  provider, which signs the user out there and sends the browser to that page. Use a
-  form for it: `fetch` cannot follow to another site. Without this setting, the user
+  provider, which signs the user out there and sends the browser to that page. The answer is
+  a small page that goes on by itself, so use a form for it, and not `fetch`. A form of a
+  page of `ironwire-html` can do it, whose policy lets forms go to this site only. Without this setting, the user
   stays signed in at the provider, and the next `/login` may let them in without a
   question.
   - The ID token goes with it, in the URL, as the standard has it, so the log of the

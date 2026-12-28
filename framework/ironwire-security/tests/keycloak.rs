@@ -186,8 +186,11 @@ async fn a_real_provider() {
 
     // Signing out here also does so there: the next sign-in asks for the password.
     let bye = browser.send(Method::POST, &format!("{APP}/logout"), Some(&[])).await;
-    assert!(location(&bye).starts_with(&endpoint("logout")), "{}", location(&bye));
-    let there = browser.get(location(&bye)).await;
+    assert_eq!(bye.status(), 200);
+    let page = bye.text().await.unwrap();
+    let to = page.split_once("href=\"").unwrap().1.split_once('"').unwrap().0.replace("&amp;", "&");
+    assert!(to.starts_with(&endpoint("logout")), "{to}");
+    let there = browser.get(&to).await;
     assert_eq!((there.status().as_u16(), location(&there)), (302, &*format!("{APP}/bye")));
     assert_eq!(browser.read("/me").await.0, 401);
     browser.sign_in().await;

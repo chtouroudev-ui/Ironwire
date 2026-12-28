@@ -24,6 +24,8 @@ Few programs have to change:
 - An argument of your own that takes the body should say so with `const TAKES_BODY: bool = true;` in its `FromRequest`.
 - `/ready` answers from a check that can be a second old. A test that breaks a dependency and asks at once has to wait that long.
 - A text with U+0000 for PostgreSQL is a 422, and was a 500.
+- With `OIDC_LOGOUT_URL`, `POST /logout` is a 200 with a page that goes on to the provider, and was a 303. A test that reads its `Location`
+  has to change.
 - `log_layer`, `upgrade::is_https` and `trace::{Tracer, set_tracer, adopt, inject}` of `ironwire-web` still compile, but are no promise any
   more: do not begin to use them.
 - An application from the template whose container image does not build since 0.13 needs [what 0.13 asks for](#from-012-to-013).

@@ -74,6 +74,8 @@ dashboards; and documents for people and for language models that write applicat
 - `/ready`, the health of `ironwire-manage` and that of `ironwire-grpc` check once a second at most, also when those who
   ask do not wait. All who ask within a second get the same answer.
 - `ironwire-test`: a `Host` that a test sends takes the place of `Host: test`, and is no second one.
+- `ironwire-security`: with `OIDC_LOGOUT_URL`, `POST /logout` answers 200 with a small page that goes on to the provider, and no 303, so
+  that a form on a page with `form-action 'self'`, such as those of `ironwire-html`, can sign a user out there.
 - `ironwire-web`: a handler with two arguments that take the body does not compile. Before, the second one always
   found it empty.
 - The template for an application uses PostgreSQL 17.12 instead of 17.6 (#139).
