@@ -23,6 +23,7 @@ lines which crates and settings it needs. CI runs all tests, on real servers. Un
 | send events between services | [events.rs](src/bin/events.rs) |
 | do steps in several services, and undo them | [saga.rs](src/bin/saga.rs) |
 | send e-mail | [mail.rs](src/bin/mail.rs) |
+| show in a page what happens (server-sent events) | [sse.rs](src/bin/sse.rs) |
 | use WebSocket | [websocket.rs](src/bin/websocket.rs) |
 | answer with HTML pages and forms | [html.rs](src/bin/html.rs) |
 | answer GraphQL | [graphql.rs](src/bin/graphql.rs) |

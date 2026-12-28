@@ -79,7 +79,7 @@ pub use logging::{init_logging, log_layer};
 pub use response::IntoResponse;
 pub use router::{App, Methods, Next, Router, delete, get, on, patch, post, put};
 #[doc(hidden)]
-pub use server::{Room, is_stopping};
+pub use server::{Room, is_stopping, stopping};
 pub use server::Server;
 #[cfg(feature = "tls")]
 pub use tls::{TlsConfig, to_https};

@@ -33,6 +33,10 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
   the rights of the user who signed in, limits and a log of each call.
 - `ironwire-board`: a program whose page shows the health and the version of all applications, with links to Grafana.
 - `ironwire-client`: `never_proxy`, for calls that no `HTTP_PROXY` may see.
+- `ironwire-sse`: server-sent events. A page that has lost its connection goes on where it was, at any instance if the events go through
+  Redis, and one that was away for too long hears that it has missed some.
+- `ironwire-redis`: `Redis::connect_to_block`, a connection for commands that block.
+- `ironwire-web`: over HTTP/1.1, what the stream of an answer gave before it failed is still sent, as it was over HTTP/2 and HTTP/3.
 - `ironwire-files`: forms with files, read while they arrive and checked by their content, on a disk or in S3, with links that end.
 - `ironwire-saga`: work of several steps in several services, with an undo for each step, that goes on after a kill.
 - `ironwire-grpc`: gRPC services on the HTTP/2 of `ironwire-web`, with limits, deadlines, sign-in and health; and calls to others.

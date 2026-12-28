@@ -1025,6 +1025,104 @@
    }
   },
   {
+   "title": "Pages that follow a feed",
+   "type": "timeseries",
+   "description": "Of ironwire-sse.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "metrics"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "metrics"
+     },
+     "expr": "sum by (job, feed) (ironwire_sse_streams{job=~\"$job\", instance=~\"$instance\"})",
+     "legendFormat": "{{job}} {{feed}}",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0,
+     "custom": {
+      "fillOpacity": 8,
+      "showPoints": "never"
+     },
+     "noValue": "none"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 19,
+   "gridPos": {
+    "x": 0,
+    "y": 65,
+    "w": 12,
+    "h": 8
+   }
+  },
+  {
+   "title": "Pages that have missed events",
+   "type": "timeseries",
+   "description": "They were away for longer than the feed keeps events, or read too slowly. Many at once: an instance without Redis has started again.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "metrics"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "metrics"
+     },
+     "expr": "sum by (job, feed) (rate(ironwire_sse_missed_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval]))",
+     "legendFormat": "{{job}} {{feed}}",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ops",
+     "min": 0,
+     "custom": {
+      "fillOpacity": 8,
+      "showPoints": "never"
+     },
+     "noValue": "none"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 20,
+   "gridPos": {
+    "x": 12,
+    "y": 65,
+    "w": 12,
+    "h": 8
+   }
+  },
+  {
    "title": "Slow requests",
    "type": "table",
    "description": "Click on one to see it, and from there on its log.",
@@ -1052,10 +1150,10 @@
     "overrides": []
    },
    "options": {},
-   "id": 19,
+   "id": 21,
    "gridPos": {
     "x": 0,
-    "y": 65,
+    "y": 73,
     "w": 24,
     "h": 9
    }

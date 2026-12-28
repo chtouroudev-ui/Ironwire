@@ -3215,6 +3215,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ironwire-sse"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "http-body",
+ "ironwire-redis",
+ "ironwire-test",
+ "ironwire-web",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "ironwire-telemetry"
 version = "0.0.0"
 dependencies = [
@@ -5479,6 +5494,7 @@ dependencies = [
  "ironwire-saga",
  "ironwire-search",
  "ironwire-security",
+ "ironwire-sse",
  "ironwire-telemetry",
  "ironwire-test",
  "ironwire-web",

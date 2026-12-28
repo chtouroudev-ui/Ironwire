@@ -1,0 +1,52 @@
+pub mod ironwire_sse
+#[non_exhaustive] pub enum ironwire_sse::SendError
+pub ironwire_sse::SendError::Redis(ironwire_redis::error::RedisError)
+pub ironwire_sse::SendError::TooLong
+impl core::convert::From<ironwire_sse::SendError> for ironwire_web::error::AppError
+pub fn ironwire_web::error::AppError::from(ironwire_sse::SendError) -> ironwire_web::error::AppError
+impl core::convert::From<ironwire_sse::SendError> for ironwire_web::error::BoxError
+pub fn ironwire_web::error::BoxError::from(ironwire_sse::SendError) -> ironwire_web::error::BoxError
+impl core::fmt::Display for ironwire_sse::SendError
+pub fn ironwire_sse::SendError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_sse::Event
+impl ironwire_sse::Event
+pub fn ironwire_sse::Event::json(&'static str, &impl serde_core::ser::Serialize) -> core::result::Result<ironwire_sse::Event, serde_json::error::Error>
+pub fn ironwire_sse::Event::new(&'static str, impl core::convert::AsRef<str>) -> ironwire_sse::Event
+pub fn ironwire_sse::Event::with_number(self, u64) -> ironwire_sse::Event
+pub struct ironwire_sse::EventStream
+impl ironwire_sse::EventStream
+pub fn ironwire_sse::EventStream::after(self, core::option::Option<alloc::string::String>) -> Self
+pub fn ironwire_sse::EventStream::at_most(self, usize) -> Self
+pub fn ironwire_sse::EventStream::follow(self, &ironwire_sse::Feed, &str) -> core::result::Result<ironwire_web::Response, ironwire_web::error::AppError>
+pub fn ironwire_sse::EventStream::heartbeat(self, core::time::Duration) -> Self
+pub fn ironwire_sse::EventStream::last_number(&self) -> core::option::Option<u64>
+pub fn ironwire_sse::EventStream::retry(self, core::time::Duration) -> Self
+pub fn ironwire_sse::EventStream::start<F>(self, impl core::ops::function::FnOnce(ironwire_sse::Sender) -> F) -> ironwire_web::Response where F: core::future::future::Future<Output = core::result::Result<(), ironwire_web::error::BoxError>> + core::marker::Send + 'static
+pub fn ironwire_sse::EventStream::until(self, core::option::Option<std::time::SystemTime>) -> Self
+impl core::fmt::Debug for ironwire_sse::EventStream
+pub fn ironwire_sse::EventStream::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<S: core::marker::Sync> ironwire_web::extract::FromRequest<S> for ironwire_sse::EventStream
+pub type ironwire_sse::EventStream::Rejection = ironwire_web::error::AppError
+pub async fn ironwire_sse::EventStream::from_request(&mut ironwire_web::Request, &S) -> core::result::Result<Self, ironwire_web::error::AppError>
+pub struct ironwire_sse::Feed(_)
+impl ironwire_sse::Feed
+pub async fn ironwire_sse::Feed::in_redis(&'static str, &ironwire_redis::connection::Redis, ironwire_sse::FeedConfig) -> core::result::Result<ironwire_sse::Feed, ironwire_web::error::BoxError>
+pub fn ironwire_sse::Feed::new(&'static str, ironwire_sse::FeedConfig) -> ironwire_sse::Feed
+pub fn ironwire_sse::Feed::position(&self) -> alloc::string::String
+pub async fn ironwire_sse::Feed::send(&self, &str, ironwire_sse::Event) -> core::result::Result<(), ironwire_sse::SendError>
+impl core::fmt::Debug for ironwire_sse::Feed
+pub fn ironwire_sse::Feed::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_sse::FeedConfig
+pub ironwire_sse::FeedConfig::keep: core::time::Duration
+pub ironwire_sse::FeedConfig::max_bytes: usize
+pub ironwire_sse::FeedConfig::max_event: usize
+pub ironwire_sse::FeedConfig::max_streams: usize
+impl core::default::Default for ironwire_sse::FeedConfig
+pub fn ironwire_sse::FeedConfig::default() -> ironwire_sse::FeedConfig
+pub struct ironwire_sse::Gone
+impl core::error::Error for ironwire_sse::Gone
+impl core::fmt::Display for ironwire_sse::Gone
+pub fn ironwire_sse::Gone::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_sse::Sender(_)
+impl ironwire_sse::Sender
+pub async fn ironwire_sse::Sender::send(&self, ironwire_sse::Event) -> core::result::Result<(), ironwire_sse::Gone>

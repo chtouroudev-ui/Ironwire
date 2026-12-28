@@ -656,10 +656,15 @@ impl<I: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<I> {
                 }
             };
             let Some(data) = next else { break };
-            let data = data.map_err(|error| {
-                tracing::error!(error = %error, "the body of a response failed");
-                io::Error::other("the body of a response failed")
-            })?;
+            let data = match data {
+                Ok(it) => it,
+                Err(error) => {
+                    tracing::error!(error = %error, "the body of a response failed");
+                    // What came before still arrives, as over HTTP/2, and without an end.
+                    self.flush().await?;
+                    return Err(io::Error::other("the body of a response failed"));
+                }
+            };
             if data.is_empty() {
                 // An empty chunk would end the body.
                 continue;

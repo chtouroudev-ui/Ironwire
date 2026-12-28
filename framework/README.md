@@ -37,6 +37,7 @@ short, from the repository root, once the core is built (`scripts/build-core.sh`
 | `ironwire-messaging` | events between services with NATS JetStream, RabbitMQ or Kafka: none lost, none applied twice, and one that is too long does not hold up the others |
 | `ironwire-files` | files that clients send: read as they arrive, with limits, checked by their content, on a disk or in S3, with links that end |
 | `ironwire-mail` | e-mail over SMTP, encrypted; text of a client makes no other header or recipient |
+| `ironwire-sse` | server-sent events: a page that has lost its connection goes on where it was, at any instance with Redis |
 | `ironwire-websocket` | WebSocket, with limits of size and time; pages of other sites are refused |
 | `ironwire-telemetry` | traces, metrics and logs with OpenTelemetry, and a warning if something may leak |
 | `ironwire-heap` | which function holds the memory of a program, with jemalloc |
@@ -1223,6 +1224,65 @@ What it does not do: compression, WebSocket over HTTP/2, STOMP, and calls to oth
 servers. The proven connection machine ends with the answer to the request; what comes
 after is Rust only.
 
+## Server-sent events
+
+`ironwire-sse` tells pages what happens, over HTTP/1.1, 2 and 3. The browser does the work on the other side: `EventSource` comes back
+by itself after it has lost the connection, says which event it had last, and gets those since then.
+[`sse.rs`](examples/recipes/src/bin/sse.rs) is a whole application.
+
+```rust
+let feed = Feed::in_redis("orders", &redis, FeedConfig::default()).await?;     // or Feed::new, for one instance
+
+feed.send(&format!("user:{}", order.user), Event::json("order", &order)?).await?;            // after `commit`
+
+async fn events(user: AuthUser, State(feed): State<Feed>, events: EventStream) -> Result<Response, AppError> {
+    events.until(user.expires()).at_most(20).follow(&feed, &format!("user:{}", user.subject()))
+}
+```
+
+```js
+const source = new EventSource('/orders/events');
+source.addEventListener('order', it => show(JSON.parse(it.data)));
+source.addEventListener('missed', () => location.reload());
+```
+
+- **The name of the channel says who gets what.** Never take it from the request without a check of whether the user may have it.
+- **A page misses nothing that is still kept**: 5 minutes (`keep`), and 64 MiB for all channels together (`max_bytes`), of which the oldest
+  goes first. One that was away for longer gets the event `missed`, then those that are left, and has to load anew what it shows.
+  A page that has got no event yet knows where it is too.
+- Between the moment when a page is made and the one when it asks for events, some can come. Take `feed.position()` before you read the
+  data, write it into the page, and give it to `events.after(...)`.
+- **A client that reads slowly holds up nobody**, and nothing piles up for it: it has only a place in what is kept. If it falls behind
+  that, it hears `missed`. One that does not read at all is cut after `WRITE_TIMEOUT_SECONDS`.
+- **In Redis**, all instances have the same events in the same order, and a page can come back to any of them. Each instance reads
+  all events of the feed, for its own memory: for some thousand a second, make several feeds. If Redis is away, `send` is an error, and the
+  pages stay; what others have sent comes once it is back. After an error, the event may be sent, or not. If Redis has lost its
+  data, all pages hear `missed`. If it comes back with an older copy of it, such as from a snapshot, they do too, as long as an instance or
+  the page itself has seen more than the copy has. If only a page has, and others have sent something since, nobody notices.
+- Every 15 seconds without an event (`heartbeat`), a line that no page sees keeps proxies from ending the connection, and shows
+  whether the client is still there.
+- When the server stops, the streams end, and the browsers come back after 1 to 3 seconds (`retry`), not all at once.
+- Limits: 10,000 streams for each instance (`max_streams`), then 503, and 64 KiB for an event (`max_event`). **One user can take all
+  10,000**, and the browsers of the others do not come back after a 503: say `at_most(20)` for a channel of one user. For a channel that all can
+  follow, `MAX_CONNECTIONS_PER_ADDRESS` helps, but over HTTP/2 each connection has up to 100 streams.
+- `events.start(async |sender| ...)` is for one client alone, such as an answer that is shown while it is being written. It is dropped
+  where it waits when the client is gone. The page has to call `close()` at the last event, or the browser asks again.
+- Chromium lost its connection over HTTP/1.1 and HTTP/2 every 300 ms while 1,500 events came, and the server ended the streams over HTTP/2 and
+  HTTP/3 as often: it got each once (`scripts/browser-sse.sh`). Firefox and WebKit are in the script, and were not tried yet.
+
+What to know:
+
+- `EventSource` sends cookies, and no header of yours: use a session, or read the stream with `fetch`. It does not come back after an
+  answer that is no 200, such as a 401, or the 503 of a proxy: look at `readyState` in `onerror`.
+- **Over HTTP/1.1, a browser has six connections for a site, and each stream is one of them.** With HTTP/2 there are about a hundred. For the
+  server, each connection counts for `MAX_CONNECTIONS`.
+- A sign-out does not end a stream, and neither does a token that is revoked. `until` ends it with the token or the session.
+- The ID of an event says when the last event of the feed came, also one of another channel.
+- nginx is told not to hold back the answer (`X-Accel-Buffering`). Another proxy can need a setting for that.
+- Redis Cluster is not supported, as in all of `ironwire-redis`.
+- An event is news, and no record: if one may never be lost, it has to be in the database too, or be
+  [an event between services](#events-between-services).
+
 ## How much one client can ask
 
 ```rust
@@ -1769,6 +1829,7 @@ What is measured, without a line of code for it. The names are those of OpenTele
 | files | `ironwire.files.transferred` by direction, `ironwire.files.refused` by reason |
 | the audit log | `ironwire.audit.waiting`: for how long the oldest entry waits to be chained |
 | tools for assistants | `ironwire.mcp.calls` by tool and outcome |
+| server-sent events | `ironwire.sse.streams` and `ironwire.sse.missed`, by feed |
 | sagas | `ironwire.saga.open`, `ironwire.saga.stuck`, `ironwire.saga.ended` by result |
 | events | `messaging.client.sent.messages`, `messaging.process.duration`, `ironwire.events.given_up`, `ironwire.events.lag` |
 | the outbox | `ironwire.outbox.events`, `.age`, `.aside` |

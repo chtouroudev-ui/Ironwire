@@ -98,7 +98,9 @@ impl List {
                 let it = path.parent().unwrap_or(Path::new("")).join(it);
                 let text = std::fs::read_to_string(&it).map_err(|error| wrong(format!("{}: {error}", it.display())))?;
                 let text = text.trim();
-                let is_token = !text.is_empty() && text.bytes().all(|it| it.is_ascii_graphic());
+                // The word alone is what is left of a header without its token.
+                let is_word = text.is_empty() || text.eq_ignore_ascii_case("bearer");
+                let is_token = !is_word && text.bytes().all(|it| it.is_ascii_graphic());
                 let token = HeaderValue::try_from(format!("Bearer {text}")).ok().filter(|_| is_token);
                 let mut token = token.ok_or_else(|| wrong(format!("{} has no token in it", it.display())))?;
                 token.set_sensitive(true);
@@ -128,6 +130,9 @@ fn address(text: &str, can_have_path: bool) -> Result<String, String> {
     let has_more = url.query().is_some() || url.fragment().is_some() || text.contains('@');
     let host =
         url.host_str().filter(|_| is_http && !has_more && (can_have_path || url.path() == "/")).ok_or_else(why)?;
+    if host.ends_with('.') {
+        return Err(format!("has {text:?}: leave out the dot at the end of the name"));
+    }
     let rest = text.get(url.scheme().len()..).and_then(|it| it.strip_prefix("://")).ok_or_else(why)?;
     let written = rest.get(..host.len()).filter(|it| it.eq_ignore_ascii_case(host));
     if written.is_none() || !matches!(rest.as_bytes().get(host.len()), None | Some(b':' | b'/')) {

@@ -149,6 +149,10 @@ write("http", "HTTP", "Requests, connections, and what was refused.", [
           empty="none", help="With an Idempotency-Key. Many that come `again` say that clients do not get their answers."),
     panel("Tools that AI assistants call", metrics("sum by (job, tool, outcome) (rate(ironwire_mcp_calls_total{OF}[$__rate_interval]))", "{{job}} {{tool}}: {{outcome}}"), 24, unit="ops",
           empty="none", help="Of ironwire-mcp. Many that are `not_valid` say that a model does not understand the description of a tool."),
+    panel("Pages that follow a feed", metrics("sum by (job, feed) (ironwire_sse_streams{OF})", "{{job}} {{feed}}"), 12,
+          empty="none", help="Of ironwire-sse."),
+    panel("Pages that have missed events", metrics("sum by (job, feed) (rate(ironwire_sse_missed_total{OF}[$__rate_interval]))", "{{job}} {{feed}}"), 12, unit="ops",
+          empty="none", help="They were away for longer than the feed keeps events, or read too slowly. Many at once: an instance without Redis has started again."),
     traces("Slow requests", '{ kind = server && duration > 500ms }'),
 ])
 

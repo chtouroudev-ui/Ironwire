@@ -291,6 +291,16 @@ pub fn is_stopping(extensions: &http::Extensions) -> bool {
     extensions.get().is_some_and(Context::is_stopping)
 }
 
+/// Done once that server lets no request begin any more. What is not over `SHUTDOWN_TIMEOUT_SECONDS` later is cut.
+/// Never done for a request of no server.
+pub fn stopping(extensions: &http::Extensions) -> impl Future<Output = ()> + Send + 'static {
+    let stage = extensions.get::<Context>().map(|it| it.shared.stage.subscribe());
+    async move {
+        let Some(mut stage) = stage else { return std::future::pending().await };
+        let _ = stage.wait_for(|it| *it == Stage::Closing).await;
+    }
+}
+
 /// The place of a connection of a server with `Config::make_room`.
 pub(crate) struct Seat {
     /// 0 while there is a request to answer. Otherwise, the lower it is, the longer it has

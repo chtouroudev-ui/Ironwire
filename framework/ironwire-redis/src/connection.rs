@@ -16,13 +16,12 @@ pub struct Redis(Arc<Inner>);
 
 struct Inner {
     manager: ConnectionManager,
-    prefix: String,
-    timeout: Duration,
+    config: RedisConfig,
 }
 
 impl fmt::Debug for Redis {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Redis").field("prefix", &self.0.prefix).finish_non_exhaustive()
+        f.debug_struct("Redis").field("prefix", &self.0.config.prefix).finish_non_exhaustive()
     }
 }
 
@@ -45,21 +44,28 @@ impl Redis {
             Ok(Err(error)) => return Err(RedisError::from(error).to_string().into()),
             Err(_) => return Err(RedisError::from(Reason::TooSlow).to_string().into()),
         };
-        Ok(Redis(Arc::new(Inner { manager, prefix: config.prefix.clone(), timeout: config.timeout })))
+        Ok(Redis(Arc::new(Inner { manager, config: config.clone() })))
+    }
+
+    /// Another connection to the same Redis, for commands that block for up to `wait`, such as `BLPOP`: on this one,
+    /// they would hold up all others. Its commands can take that much longer.
+    pub async fn connect_to_block(&self, wait: Duration) -> Result<Redis, BoxError> {
+        let config = &self.0.config;
+        Redis::connect(&RedisConfig { timeout: config.timeout.saturating_add(wait), ..config.clone() }).await
     }
 
     /// The name of a key with the prefix of the application. Use it for each key.
     pub fn key(&self, name: impl fmt::Display) -> String {
-        format!("{}{name}", self.0.prefix)
+        format!("{}{name}", self.0.config.prefix)
     }
 
     /// Runs commands, for `RedisConfig::timeout` at most. After an error, they may be done
-    /// or not. A command that blocks, such as `BLPOP`, needs a connection of its own.
+    /// or not. A command that blocks, such as `BLPOP`, needs `connect_to_block`.
     pub async fn run<T, F>(&self, work: impl FnOnce(ConnectionManager) -> F) -> Result<T, RedisError>
     where
         F: Future<Output = redis::RedisResult<T>>,
     {
-        match tokio::time::timeout(self.0.timeout, work(self.0.manager.clone())).await {
+        match tokio::time::timeout(self.0.config.timeout, work(self.0.manager.clone())).await {
             Ok(result) => result.map_err(RedisError::from),
             Err(_) => Err(Reason::TooSlow.into()),
         }
