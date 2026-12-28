@@ -306,7 +306,7 @@ async fn arguments_have_to_fit() {
 /// It would take three times as long for each level, and as much more memory.
 #[tokio::test]
 async fn arguments_that_go_deep() {
-    let test = start(config()).await;
+    let test = start(McpConfig { max_depth: 100, ..config() }).await;
     let deep = |levels, inside: Value| {
         (0..levels).fold(inside, |it, n| json!({ "op": (["and", "or", "not"][n % 3]), "args": [it] }))
     };
@@ -327,6 +327,13 @@ async fn arguments_that_go_deep() {
     let good = json!({ "filter": deep(40, json!({ "op": "word", "word": "tea" })) });
     assert_eq!(test.call("filter", good).await["structuredContent"], 1);
     assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+
+    // The arguments, `filter`, and two for each level.
+    let test = Test { client: TestClient::new(app(test.issuer.auth(), config())), ..test };
+    let word = json!({ "op": "word", "word": "tea" });
+    let text = test.failure("filter", json!({ "filter": deep(8, word.clone()) })).await;
+    assert!(text.contains("more than 16 levels deep"), "{text}");
+    assert_eq!(test.call("filter", json!({ "filter": deep(7, word) })).await["structuredContent"], 1);
 }
 
 #[tokio::test]

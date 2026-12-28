@@ -105,8 +105,8 @@ impl<S: Clone + Send + Sync + 'static> Mcp<S> {
 
     /// Writes each call into the audit log: `tool.called` before the tool runs, and `tool.answered` with how it ended. Both
     /// have the user, the tool and the ID of the request; neither has the arguments or the result. If the first cannot be
-    /// written, the tool does not run. If there is no second, the client went away or the application was stopped, and
-    /// nobody knows how far the tool came. A call that the user has no right to is `tool.refused`.
+    /// written, the tool does not run. If there is no second, the application was stopped, or the client
+    /// went away in a way that stops the tool, and nobody knows how far it came. A call that the user has no right to is `tool.refused`.
     ///
     /// What a tool changes is for the tool to write, in the transaction of the change.
     #[cfg(feature = "audit")]
@@ -386,7 +386,7 @@ impl<S: Clone + Send + Sync + 'static> Inner<S> {
         };
         let _running = self.enter(name)?;
         // The model can read this, and try again.
-        if let Err(why) = tool.arguments.check(&arguments) {
+        if let Err(why) = tool.arguments.check(&arguments, self.config.max_depth) {
             measure::count(
                 &measure::TOOL_CALLS,
                 &[("tool", tool.name.clone().into()), ("outcome", "not_valid".into())],

@@ -23,6 +23,9 @@ pub struct McpConfig {
     pub hosts: Vec<String>,
     /// How long the message of a client can be, in bytes. 64 KiB.
     pub max_request: usize,
+    /// How many levels of objects and lists the arguments of a tool can have. 16. With some types, such as a `serde(untagged)`
+    /// enum that has itself inside, reading takes twice as long for each one more, and nothing can stop it.
+    pub max_depth: usize,
     /// How long the result of a tool can be, in bytes of JSON. 256 KiB. A model has to read all of it.
     pub max_result: usize,
     /// How long a tool can take. 20 s. It has to be less than `REQUEST_TIMEOUT_SECONDS`.
@@ -46,6 +49,7 @@ impl McpConfig {
             origins: Vec::new(),
             hosts: Vec::new(),
             max_request: 64 << 10,
+            max_depth: 16,
             max_result: 256 << 10,
             time_limit: Duration::from_secs(20),
             at_once: 64,

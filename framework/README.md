@@ -95,6 +95,8 @@ async fn main() -> std::io::Result<()> {
   (checks the rules of a type, and lists every field that breaks one),
   `Bytes`, `String`, `HeaderMap`, `RequestId` and others. One that does not
   fit is a 400, 413, 415 or 422 before the handler runs.
+  Do not take a `#[serde(untagged)]` enum that has itself inside from strangers: if its variants share a field, `serde` needs twice as
+  long for each level, and no time limit stops it.
 - **Errors** are `application/problem+json` (RFC 9457). Any error that a
   handler returns with `?` is a 500 whose cause is logged and never sent.
   `Router::on_error` changes the format of all of them.
@@ -1656,12 +1658,13 @@ let app = Router::new().merge(mcp.routes());
 - `Host` has to be the one of `MCP_URL`, or one of `MCP_HOSTS` if a proxy writes another one. `Origin`, which only browsers send, has
   to be the application's own or in `MCP_ORIGINS`.
 - Limits, all in `McpConfig`: 120 requests a minute for a user and 600 for an address, 8 tools at once for a user and 64 for all, 20 s
-  for a tool, 64 KiB for a message, 256 KiB for a result. With `MAX_CONNECTIONS_PER_ADDRESS=0` there is no limit for an address. Each
+  for a tool, 64 KiB for a message, 16 levels in the arguments, 256 KiB for a result. With `MAX_CONNECTIONS_PER_ADDRESS=0` there is no limit for an address. Each
   instance counts for itself.
 - An `AppError` with 4xx is for the model to read, with its detail. Of any other, it gets only the ID of the request.
 - With the feature `audit`, `mcp.audit(audit, db)` writes `tool.called` before a tool runs, `tool.answered` with how it ended,
   and `tool.refused`: the user, the tool and the ID of the request, but not the arguments. If the first cannot be written,
-  the tool does not run. One without a second is that of a client which went away, or of an application that was stopped.
+  the tool does not run. If there is no second, the application was
+  stopped, or the client went away. Over HTTP/1.1, a tool whose client went away goes on, and has its second entry.
 
 It speaks version 2026-07-28 of the protocol, which has no sessions, and 2025-11-25 and 2025-06-18 for older clients, which get no
 session either. So any instance can answer any request. The tests use `rmcp` 3.17, the official client for Rust, with both kinds; that for Python (`mcp` 2.4.1) was tried by hand, and worked with both.
