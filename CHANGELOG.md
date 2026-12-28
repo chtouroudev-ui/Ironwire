@@ -31,6 +31,8 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
   deletes them, and migrates again.)
 - `ironwire-mcp`: handlers as tools for AI assistants, over the Model Context Protocol (2026-07-28, 2025-11-25 and 2025-06-18), with
   the rights of the user who signed in, limits and a log of each call.
+- `ironwire-board`: a program whose page shows the health and the version of all applications, with links to Grafana.
+- `ironwire-client`: `never_proxy`, for calls that no `HTTP_PROXY` may see.
 - `ironwire-files`: forms with files, read while they arrive and checked by their content, on a disk or in S3, with links that end.
 - `ironwire-saga`: work of several steps in several services, with an undo for each step, that goes on after a kill.
 - `ironwire-grpc`: gRPC services on the HTTP/2 of `ironwire-web`, with limits, deadlines, sign-in and health; and calls to others.

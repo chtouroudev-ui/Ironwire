@@ -14,6 +14,7 @@ pub ironwire_mcp::McpConfig::at_once: usize
 pub ironwire_mcp::McpConfig::at_once_per_user: usize
 pub ironwire_mcp::McpConfig::authorization_servers: alloc::vec::Vec<alloc::string::String>
 pub ironwire_mcp::McpConfig::hosts: alloc::vec::Vec<alloc::string::String>
+pub ironwire_mcp::McpConfig::max_depth: usize
 pub ironwire_mcp::McpConfig::max_request: usize
 pub ironwire_mcp::McpConfig::max_result: usize
 pub ironwire_mcp::McpConfig::origins: alloc::vec::Vec<alloc::string::String>

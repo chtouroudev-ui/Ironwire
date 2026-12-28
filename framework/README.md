@@ -49,6 +49,7 @@ short, from the repository root, once the core is built (`scripts/build-core.sh`
 | `ironwire-batch` | long work in small parts, such as an import: each part counts once, and after a crash it goes on where it stopped |
 | `ironwire-config` | settings from files, with profiles, below the environment |
 | `ironwire-manage` | health in detail, information and metrics, on an address of their own |
+| `ironwire-board` | a program: the health and the version of all applications on one page, with links to Grafana |
 | `ironwire-cache` | values in memory, with limits, each loaded once however many ask |
 | `ironwire-redis` | Redis: a connection that comes back by itself, and a cache that all instances share |
 | `ironwire-test` | a client that tests an application without a network |
@@ -95,6 +96,8 @@ async fn main() -> std::io::Result<()> {
   (checks the rules of a type, and lists every field that breaks one),
   `Bytes`, `String`, `HeaderMap`, `RequestId` and others. One that does not
   fit is a 400, 413, 415 or 422 before the handler runs.
+  Do not take a `#[serde(untagged)]` enum that has itself inside from strangers: if its variants share a field, `serde` needs twice as
+  long for each level, and no time limit stops it.
 - **Errors** are `application/problem+json` (RFC 9457). Any error that a
   handler returns with `?` is a 500 whose cause is logged and never sent.
   `Router::on_error` changes the format of all of them.
@@ -1307,6 +1310,8 @@ async fn show(State(stock): State<Client>, caller: Caller, Path(id): Path<i64>) 
 - **Errors**, with `?`: 504 if the service took too long, 503 if it is away or left
   alone, 502 if its answer is no good. The log names the service, and has neither
   the path nor a header or a body.
+- `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` count. A proxy reads what goes over HTTP without TLS, tokens too: with
+  `never_proxy: true` in `ClientConfig`, a client goes without.
 - An answer is read whole, up to `HTTP_CLIENT_MAX_ANSWER_BYTES` (10 MiB).
 - For a program without async code, the feature `blocking` has a
   `BlockingClient`. **It panics in async code**, such as a handler.
@@ -1656,12 +1661,13 @@ let app = Router::new().merge(mcp.routes());
 - `Host` has to be the one of `MCP_URL`, or one of `MCP_HOSTS` if a proxy writes another one. `Origin`, which only browsers send, has
   to be the application's own or in `MCP_ORIGINS`.
 - Limits, all in `McpConfig`: 120 requests a minute for a user and 600 for an address, 8 tools at once for a user and 64 for all, 20 s
-  for a tool, 64 KiB for a message, 256 KiB for a result. With `MAX_CONNECTIONS_PER_ADDRESS=0` there is no limit for an address. Each
+  for a tool, 64 KiB for a message, 16 levels in the arguments (which does not make such a type safe: lists in it multiply too), 256 KiB for a result. With `MAX_CONNECTIONS_PER_ADDRESS=0` there is no limit for an address. Each
   instance counts for itself.
 - An `AppError` with 4xx is for the model to read, with its detail. Of any other, it gets only the ID of the request.
 - With the feature `audit`, `mcp.audit(audit, db)` writes `tool.called` before a tool runs, `tool.answered` with how it ended,
   and `tool.refused`: the user, the tool and the ID of the request, but not the arguments. If the first cannot be written,
-  the tool does not run. One without a second is that of a client which went away, or of an application that was stopped.
+  the tool does not run. If there is no second, the application was
+  stopped, or the client went away. Over HTTP/1.1, a tool whose client went away goes on, and has its second entry.
 
 It speaks version 2026-07-28 of the protocol, which has no sessions, and 2025-11-25 and 2025-06-18 for older clients, which get no
 session either. So any instance can answer any request. The tests use `rmcp` 3.17, the official client for Rust, with both kinds; that for Python (`mcp` 2.4.1) was tried by hand, and worked with both.
@@ -1883,6 +1889,39 @@ It cannot change anything: no log level, no shutdown, and a profile of the memor
 `heap` was called. Kubernetes and
 load balancers ask the application itself, at `/health` and `/ready`. An application
 without this crate compiles none of it. `examples/crud` uses it.
+
+## All applications on one page
+
+`ironwire-board` is a program of its own. It asks the `ironwire-manage` of each application on its list, and shows which are
+healthy, what is missing, since when, which version each instance has, and a link to its dashboard in Grafana. The worst come first.
+
+```json
+{
+  "grafana": "http://127.0.0.1:3000",
+  "applications": [
+    { "name": "shop", "addresses": ["http://10.0.0.7:8090", "http://10.0.0.8:8090"], "token_file": "shop.token" },
+    { "name": "mails", "addresses": ["http://127.0.0.1:8091"] }
+  ]
+}
+```
+
+    cd framework && cargo build --release -p ironwire-board
+    BOARD_LIST=applications.json target/release/ironwire-board        # http://127.0.0.1:8095
+
+- **It asks only the addresses on the list**, `/health` and `/info`, every 10 seconds (`BOARD_EVERY_SECONDS`) and by itself. No
+  request for the page makes it ask anything, and a redirect to another address is not followed.
+- The `MANAGEMENT_TOKEN` of an application is in a file of its own (`token_file`, from the folder of the list), and goes only to the
+  addresses of that application. The list and these files are read at the start.
+- An address that means something else than it looks like, such as `010.0.0.7`, which is 8.0.0.7, is an error at the start.
+- `name` should be the one in Grafana (`OTEL_SERVICE_NAME`), since the link goes there. If an application calls itself something else,
+  the page says so.
+- **What an application says is text**: at most 100 characters each, escaped, on a page without any script.
+- **Who sees it**: 127.0.0.1 only, and a page of another site cannot read it. If others can reach `HOST`, it does not start without
+  `BOARD_PASSWORD`, of 16 characters or more, which a browser asks for (HTTP Basic; the name does not matter). Use HTTPS then: `TLS_CERT_FILE`, or
+  a proxy in front.
+
+It changes nothing, keeps nothing, sends no alerts (those are in [Grafana](#to-look-at-it)) and does not find applications by itself.
+`HTTP_PROXY` and its like do not count here: a proxy would get the tokens.
 
 ## Two services
 

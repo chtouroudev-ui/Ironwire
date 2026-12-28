@@ -28,7 +28,10 @@ impl Arguments {
     }
 
     /// What is wrong with the arguments, for the model, which can try again. It has no value in it: they can be long.
-    pub fn check(&self, arguments: &Value) -> Result<(), String> {
+    pub fn check(&self, arguments: &Value, max_depth: usize) -> Result<(), String> {
+        if depth(arguments) > max_depth {
+            return Err(format!("The arguments are not valid: they are more than {max_depth} levels deep."));
+        }
         if self.all.is_valid(arguments) {
             return Ok(());
         }
@@ -51,6 +54,22 @@ impl Arguments {
         }
         Err(text)
     }
+}
+
+/// How many levels of objects and lists there are.
+fn depth(value: &Value) -> usize {
+    let mut most = 0;
+    let mut left = vec![(value, 0)];
+    while let Some((it, above)) = left.pop() {
+        let here = above + usize::from(it.is_object() || it.is_array());
+        most = most.max(here);
+        match it {
+            Value::Object(it) => left.extend(it.values().map(|it| (it, here))),
+            Value::Array(it) => left.extend(it.iter().map(|it| (it, here))),
+            _ => {}
+        }
+    }
+    most
 }
 
 /// How many values are in it, or that there are as many as `most`.

@@ -35,7 +35,7 @@ lines which crates and settings it needs. CI runs all tests, on real servers. Un
 | read settings from files | [config.rs](src/bin/config.rs) |
 | see traces and metrics | [telemetry.rs](src/bin/telemetry.rs) |
 | find a leak: which function holds the memory | [memory.rs](src/bin/memory.rs) |
-| show health to those who run it | [manage.rs](src/bin/manage.rs) |
+| show health to those who run it | [manage.rs](src/bin/manage.rs), and for all applications on one page [`ironwire-board`](../../README.md#all-applications-on-one-page) |
 
     cargo run -p recipes --bin web                 # from framework/
     cargo test -p recipes                          # those that need no server

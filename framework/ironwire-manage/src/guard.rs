@@ -69,7 +69,8 @@ fn allows(token: Option<&str>, headers: &HeaderMap) -> Result<(), AppError> {
 }
 
 /// `localhost` or an address, with or without a port.
-fn is_this_machine(host: &str) -> bool {
+#[doc(hidden)]
+pub fn is_this_machine(host: &str) -> bool {
     let name = match host.rsplit_once(':') {
         Some((name, port)) if port.bytes().all(|it| it.is_ascii_digit()) => name,
         _ => host,

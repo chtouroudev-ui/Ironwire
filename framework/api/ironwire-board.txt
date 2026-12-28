@@ -1,0 +1,12 @@
+pub mod ironwire_board
+pub struct ironwire_board::Board(_)
+impl ironwire_board::Board
+pub fn ironwire_board::Board::app(&self, core::option::Option<&str>) -> core::io::error::Result<ironwire_web::router::App>
+pub fn ironwire_board::Board::new(ironwire_board::List) -> core::io::error::Result<ironwire_board::Board>
+pub fn ironwire_board::Board::watch(&self, core::time::Duration) -> ironwire_board::Watching
+impl core::fmt::Debug for ironwire_board::Board
+pub fn ironwire_board::Board::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ironwire_board::List
+impl ironwire_board::List
+pub fn ironwire_board::List::read(impl core::convert::AsRef<std::path::Path>) -> core::io::error::Result<ironwire_board::List>
+pub struct ironwire_board::Watching(_)

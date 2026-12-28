@@ -1,0 +1,28 @@
+[package]
+name = "ironwire-board"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "A page with the health and the version of all applications: a program that only reads what ironwire-manage shows"
+license = "Apache-2.0"
+
+[dependencies]
+base64 = "0.22"
+http = "1"
+ironwire-client = { path = "../ironwire-client" }
+ironwire-html = { path = "../ironwire-html" }
+ironwire-manage = { path = "../ironwire-manage" }
+ironwire-web = { path = "../ironwire-web", features = ["tls"] }
+percent-encoding = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+subtle = "2.6"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+tower-layer = "0.3"
+tower-service = "0.3"
+tracing = "0.1"
+url = "2"
+
+[dev-dependencies]
+ironwire-test = { path = "../ironwire-test" }
+tokio = { version = "1", features = ["io-util", "net", "process", "sync"] }
