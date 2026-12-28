@@ -547,7 +547,7 @@ the [study](docs/study-http2.md#what-would-be-worth-proving), smallest first. Un
 request over HTTP/2 meets proven code that it did not meet before.
 
 1. **The head of a frame** (`crates/h2frame`, [spec](docs/spec-h2frame.md)): length, type, flags and
-   stream, and the frames that a server refuses by their head alone.
+   stream, and the frames that a server refuses by their head alone. (Done.)
    - Gate: `bazel build` checks it with no admitted proof and no added axiom.
 2. **Use it**: export it in `ffi/`, and let `ironwire-web` count frames with it (`Frames` in
    `src/http2.rs`), which today reads heads by itself to stop floods. `h2` goes on reading them after it.
