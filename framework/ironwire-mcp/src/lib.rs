@@ -42,6 +42,7 @@
 //! what to do ("prompt injection"). No framework can take that away. So give a tool no more than its
 //! task needs, and expect that a model calls any tool of its user with any arguments, for somebody else.
 
+mod arguments;
 mod config;
 mod handler;
 mod protocol;

@@ -35,6 +35,10 @@ async fn add(State(count): State<Count>, Json(_): Json<Secret>) -> Result<Json<u
     Ok(Json(count.fetch_add(1, Ordering::SeqCst) + 1))
 }
 
+async fn panics() -> Result<Json<()>, AppError> {
+    panic!("on purpose")
+}
+
 async fn missing() -> Result<Json<()>, AppError> {
     Err(AppError::not_found())
 }
@@ -62,6 +66,7 @@ async fn each_call_is_in_the_log() {
     let mcp = mcp.tool(Tool::change("add", "Adds one.", add)).tool(Tool::read("missing", "Finds nothing.", missing));
     let mcp = mcp.tool(Tool::read("secret", "For admins.", missing).role("ADMIN"));
     let mcp = mcp.tool(Tool::read("scoped", "Needs a scope.", missing).scope("x"));
+    let mcp = mcp.tool(Tool::read("panics", "Panics.", panics));
     let count = Count::default();
     let client = TestClient::new(Router::new().merge(mcp.routes()).with_state(count.clone()));
     let ada = issuer.bearer("ada", &[]);
@@ -69,6 +74,7 @@ async fn each_call_is_in_the_log() {
     assert_eq!(call(&client, &ada, "missing").await.1["result"]["isError"], true);
     assert_eq!(call(&client, &ada, "secret").await.1["error"]["message"], "Unknown tool");
     assert_eq!(call(&client, &ada, "scoped").await.0, 403);
+    assert_eq!(call(&client, &ada, "panics").await.1["result"]["isError"], true);
     // Nobody can fill the log with names that they made up.
     call(&client, &ada, "unknown").await;
 
@@ -81,16 +87,21 @@ async fn each_call_is_in_the_log() {
         ("tool.answered", "missing", r#"{"outcome":"declined"}"#),
         ("tool.refused", "secret", "{}"),
         ("tool.refused", "scoped", "{}"),
+        ("tool.called", "panics", "{}"),
+        ("tool.answered", "panics", r#"{"outcome":"failed"}"#),
     ];
     assert_eq!(all, expected);
     let one = &audit.find(&db, &Filter::default()).await.unwrap()[0];
-    assert_eq!((&*one.actor, &*one.via, &*one.kind, &*one.request), ("ada", "mcp", "tool", "scoped"));
+    assert_eq!((&*one.actor, &*one.via, &*one.kind, &*one.request), ("ada", "mcp", "tool", "panics"));
 
     // What nobody can write down does not happen.
     sqlx::query("ALTER TABLE audit_log RENAME TO away").execute(db.pool()).await.unwrap();
     let (status, body) = call(&client, &ada, "add").await;
     assert!(status == 500 && !body.to_string().contains("audit_log"), "{status} {body}");
     assert_eq!(count.load(Ordering::SeqCst), 1);
+    // And nobody learns by that what else there is.
+    let (hidden, unknown) = (call(&client, &ada, "secret").await, call(&client, &ada, "unknown").await);
+    assert_eq!((hidden.0, hidden), (200, unknown));
     db.close().await;
     test.remove().await;
 }

@@ -3053,6 +3053,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bytes",
+ "futures-util",
  "http",
  "ironwire-audit",
  "ironwire-data",

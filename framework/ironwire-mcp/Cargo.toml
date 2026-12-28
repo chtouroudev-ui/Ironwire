@@ -13,6 +13,7 @@ audit = ["dep:ironwire-audit", "dep:ironwire-data"]
 [dependencies]
 base64 = "0.22"
 bytes = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http = "1"
 ironwire-audit = { path = "../ironwire-audit", features = ["security"], optional = true }
 ironwire-data = { path = "../ironwire-data", optional = true }

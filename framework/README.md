@@ -1646,10 +1646,11 @@ let app = Router::new().merge(mcp.routes());
 - **No tool is there but those that you name.** One made with `Tool::change` is left out until `MCP_ALLOW_CHANGES=true`.
 - A tool is an `async fn` as every handler, and can be a route too: `AuthUser`, `State`, one `Json<T>` and a
   `Result<Json<T>, AppError>`. The model gets the schema of `T` (`schemars`), and arguments that do not fit it never reach the
-  handler; the model hears what is wrong. A name that is not in the schema is wrong too.
+  handler; the model hears what is wrong, but not where in a type that has itself inside, or among more than 1000 values. A name
+  that is not in the schema is wrong too.
 - **Each request needs an access token**, checked by the `Auth` of the application. It has to be for `MCP_URL` (the audience), so
   `JWT_AUDIENCE` is the same. A client without one learns from the answer where to get it (RFC 9728): `MCP_AUTHORIZATION_SERVERS`, or
-  else `JWT_ISSUER`. A cookie of a session does not count. `role("ADMIN")` hides a tool from all others, and `scope("...")`
+  else `JWT_ISSUER`. A cookie of a session does not count, whatever a middleware around it lets pass. `role("ADMIN")` hides a tool from all others, and `scope("...")`
   asks for a scope.
 - **A tool does not get the token**: what could pass it on, `HeaderMap` and `Request`, does not compile as an argument.
 - `Host` has to be the one of `MCP_URL`, or one of `MCP_HOSTS` if a proxy writes another one. `Origin`, which only browsers send, has
@@ -1660,7 +1661,7 @@ let app = Router::new().merge(mcp.routes());
 - An `AppError` with 4xx is for the model to read, with its detail. Of any other, it gets only the ID of the request.
 - With the feature `audit`, `mcp.audit(audit, db)` writes `tool.called` before a tool runs, `tool.answered` with how it ended,
   and `tool.refused`: the user, the tool and the ID of the request, but not the arguments. If the first cannot be written,
-  the tool does not run.
+  the tool does not run. One without a second is that of a client which went away, or of an application that was stopped.
 
 It speaks version 2026-07-28 of the protocol, which has no sessions, and 2025-11-25 and 2025-06-18 for older clients, which get no
 session either. So any instance can answer any request. The tests use `rmcp` 3.17, the official client for Rust, with both kinds; that for Python (`mcp` 2.4.1) was tried by hand, and worked with both.
@@ -1673,6 +1674,7 @@ What it cannot do:
   than its task needs; no tool that reads what strangers write beside one that sends something out; scopes for changes.
 - A model can call a tool twice. If that matters, let it give a key, and write down which ones there were.
 - Nobody checks that a `Tool::read` changes nothing.
+- Who knows the name of a hidden tool can find out that there is one: with `audit`, the answer takes a little longer.
 - There are only tools: no resources, prompts, progress, questions to the user, arguments in headers (`x-mcp-header`), or notice that
   the list has changed.
 - It is no authorization server. That has to give out tokens for `MCP_URL`, and to know the clients.

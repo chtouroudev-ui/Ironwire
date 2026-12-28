@@ -70,6 +70,32 @@ async fn broken() -> Result<Json<()>, AppError> {
     Err(AppError::internal("secret of the database"))
 }
 
+/// Each has others in it, and all have a field with the same name.
+#[derive(Deserialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "lowercase")]
+#[allow(dead_code)]
+enum Which {
+    And { args: Vec<Which> },
+    Or { args: Vec<Which> },
+    Not { args: Vec<Which> },
+    Word { word: String },
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[allow(dead_code)]
+struct Filter {
+    filter: Which,
+    most: Option<u32>,
+}
+
+async fn filter(Json(_): Json<Filter>) -> Result<Json<u32>, AppError> {
+    Ok(Json(1))
+}
+
+async fn panics() -> Result<Json<()>, AppError> {
+    panic!("secret of a panic")
+}
+
 async fn missing() -> Result<Json<()>, AppError> {
     Err(AppError::not_found().with_detail("There is no such note.").with_cause("secret of the cause"))
 }
@@ -115,11 +141,13 @@ fn app(auth: Auth, config: McpConfig) -> App {
         .tool(Tool::read("careful", "Finds good notes.", careful))
         .tool(Tool::change("add", "Adds one.", add).only_adds())
         .tool(Tool::read("broken", "Fails.", broken))
+        .tool(Tool::read("filter", "Finds some.", filter))
         .tool(Tool::read("missing", "Finds nothing.", missing))
+        .tool(Tool::read("panics", "Panics.", panics))
         .tool(Tool::change("slow", "Takes its time.", slow))
         .tool(Tool::read("long", "Says much.", long))
         .tool(Tool::read("headers", "Shows headers.", headers))
-        .tool(Tool::read("secret", "Only for admins.", missing).role("ADMIN"))
+        .tool(Tool::read("secret", "Only for admins.", missing).role("ADMIN").scope("notes:wipe"))
         .tool(Tool::read("scoped", "Needs a scope.", missing).scope("notes:read"));
     // The same function as a route.
     let router = Router::new().route("/search", post(search)).merge(mcp.routes());
@@ -209,8 +237,11 @@ async fn it_says_what_there_is() {
     let tools = list["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().map(|it| it["name"].as_str().unwrap()).collect();
     // In order, and without the one of another role.
-    assert_eq!(names, ["add", "broken", "careful", "headers", "long", "missing", "scoped", "search", "slow"]);
-    let search = &tools[7];
+    assert_eq!(
+        names,
+        ["add", "broken", "careful", "filter", "headers", "long", "missing", "panics", "scoped", "search", "slow"]
+    );
+    let search = &tools[9];
     assert_eq!((&search["title"], &search["description"]), (&json!("Search"), &json!("Finds notes.")));
     assert_eq!(search["annotations"], json!({ "readOnlyHint": true }));
     let input = &search["inputSchema"];
@@ -219,7 +250,7 @@ async fn it_says_what_there_is() {
     assert_eq!(input["required"], json!(["words"]));
     assert_eq!(tools[0]["inputSchema"], json!({ "type": "object", "additionalProperties": false }));
     assert_eq!(tools[0]["annotations"], json!({ "readOnlyHint": false, "destructiveHint": false }));
-    assert_eq!(tools[8]["annotations"], json!({ "readOnlyHint": false, "destructiveHint": true }));
+    assert_eq!(tools[10]["annotations"], json!({ "readOnlyHint": false, "destructiveHint": true }));
 }
 
 #[tokio::test]
@@ -262,10 +293,40 @@ async fn arguments_have_to_fit() {
     let many: serde_json::Map<String, Value> =
         (0..500).map(|it| (format!("{it}{}", "y".repeat(50)), json!(1))).collect();
     assert!(test.failure("search", many.into()).await.len() < 3000);
-    let many = test.failure("search", json!({ "words": "tea", "pages": vec!["x"; 5000] })).await;
+    let many = test.failure("search", json!({ "words": "tea", "pages": vec!["x"; 900] })).await;
     assert_eq!(many.lines().count(), 9, "{many}");
+    let many = test.failure("search", json!({ "words": "tea", "pages": vec!["x"; 5000] })).await;
+    assert!(many.contains("too many values"), "{many}");
+    let long = test.failure("search", json!({ "words": "x".repeat(20_000) })).await;
+    assert!(long.contains("/words"), "{long}");
     let body = message("tools/call", json!({ "name": "add", "arguments": [1] }));
     assert_eq!(code(&test.send_with(&body, &[]).await), (200, -32602));
+}
+
+/// It would take three times as long for each level, and as much more memory.
+#[tokio::test]
+async fn arguments_that_go_deep() {
+    let test = start(config()).await;
+    let deep = |levels, inside: Value| {
+        (0..levels).fold(inside, |it, n| json!({ "op": (["and", "or", "not"][n % 3]), "args": [it] }))
+    };
+    let start = std::time::Instant::now();
+    for (levels, inside, expected) in [
+        (0, json!({ "op": "nor" }), "/filter"),
+        (0, json!(7), "/filter"),
+        (1, json!(7), "further inside"),
+        (40, json!(7), "further inside"),
+        (40, json!({ "op": "word", "word": 7 }), "further inside"),
+    ] {
+        let text = test.failure("filter", json!({ "filter": deep(levels, inside) })).await;
+        assert!(text.contains(expected), "{levels}: {text}");
+    }
+    // What is beside it is still said.
+    let text = test.failure("filter", json!({ "filter": deep(40, json!(7)), "most": "x" })).await;
+    assert!(text.contains("/most"), "{text}");
+    let good = json!({ "filter": deep(40, json!({ "op": "word", "word": "tea" })) });
+    assert_eq!(test.call("filter", good).await["structuredContent"], 1);
+    assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
 }
 
 #[tokio::test]
@@ -275,6 +336,8 @@ async fn errors_say_no_more_than_they_should() {
     let body = message("tools/call", json!({ "name": "broken" }));
     let text = test.send_with(&body, &[("X-Request-Id", "r-1")]).await.text().to_string();
     assert!(text.contains("The tool failed. The ID of the request is r-1.") && !text.contains("secret"), "{text}");
+    let text = test.failure("panics", json!({})).await;
+    assert!(text.starts_with("The tool failed.") && !text.contains("secret"), "{text}");
     assert_eq!(test.failure("long", json!({})).await, "The result is too long to send. Ask for less.");
 }
 
@@ -309,6 +372,10 @@ async fn who_may_call_what() {
     let (secret_text, unknown) = (test.send_with(&secret, &[]).await, test.send_with(&unknown, &[]).await);
     assert_eq!((code(&unknown), secret_text.text()), ((200, -32602), unknown.text()));
     let admin = test.issuer.bearer("eve", &["ADMIN"]);
+    let without = test.send_with(&secret, &[("Authorization", &admin)]).await;
+    assert!(without.status() == 403 && without.header("www-authenticate").contains("notes:wipe"));
+    let claims = json!({ "sub": "eve", "roles": ["ADMIN"], "scope": "notes:wipe" });
+    let admin = format!("Bearer {}", test.issuer.token(claims));
     let answer: Value = test.send_with(&secret, &[("Authorization", &admin)]).await.json();
     assert_eq!(answer["result"]["content"][0]["text"], "There is no such note.");
     let answer: Value = test.send_with(&list, &[("Authorization", &admin)]).await.json();
@@ -344,10 +411,19 @@ async fn a_cookie_is_nobody() {
     let cookie = cookie.to_str().unwrap().split(';').next().unwrap();
     let auth = Auth::new().with_sessions(sessions);
     let issuer = TestIssuer::start().await;
-    let test = Test { client: TestClient::new(app(auth, config())), ada: issuer.bearer("ada", &[]), issuer };
+    // Also if a middleware has let the cookie pass.
+    let mcp =
+        Mcp::new("notes", "1", auth.clone(), config()).unwrap().tool(Tool::read("search", "Finds notes.", search));
+    let inside = Router::new().merge(mcp.routes()).route_layer(auth.require_user());
+    let inside = TestClient::new(inside.with_state(Desk { auth: auth.clone(), added: Arc::default() }));
+    let mut test = Test { client: TestClient::new(app(auth, config())), ada: issuer.bearer("ada", &[]), issuer };
     let more = [("Authorization", ""), ("Cookie", cookie), ("Origin", "https://notes.example")];
     let list = message("tools/list", json!({}));
     assert_eq!(test.send_with(&list, &more).await.status(), 401);
+    let outside = std::mem::replace(&mut test.client, inside);
+    let refused = test.send_with(&list, &more).await;
+    assert!(refused.status() == 401 && refused.header("www-authenticate").contains("resource_metadata"));
+    test.client = outside;
     // For the application itself it is good.
     let own = test.client.post("/search").header("Cookie", cookie).header("Origin", "https://notes.example");
     assert_eq!(own.json(&json!({ "words": "tea" })).send().await.status(), 200);
@@ -525,6 +601,13 @@ async fn older_clients() {
         assert_eq!(result["instructions"], "Search first.");
     }
     let old = [("MCP-Protocol-Version", "2025-11-25"), ("Mcp-Method", ""), ("Mcp-Name", "")];
+    // They have no such headers, but somebody in front of this could believe them.
+    for (header, value) in [("Mcp-Method", "tools/list"), ("Mcp-Name", "search")] {
+        let body = ask("tools/call", json!({ "name": "add" }));
+        assert_eq!(code(&test.send_with(&body, &[old[0], (header, value)]).await), (400, -32020), "{header}");
+    }
+    let begin = ask("initialize", json!({}));
+    assert_eq!(code(&test.send_with(&begin, &[none[0], ("Mcp-Method", "ping")]).await), (400, -32020));
     let ready = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
     assert_eq!(test.send_with(&ready, &old).await.status(), 202);
     assert_eq!(test.send_with(&ask("ping", json!({})), &old).await.json::<Value>()["result"], json!({}));
@@ -564,7 +647,7 @@ async fn the_official_client() {
     for mode in [modern.clone(), auto, ClientLifecycleMode::Initialize] {
         let client = official(&url, &token, mode.clone()).await.unwrap();
         let tools = client.list_all_tools().await.unwrap();
-        assert_eq!(tools.len(), 9, "{mode:?}");
+        assert_eq!(tools.len(), 11, "{mode:?}");
         let arguments = json!({ "words": "tea" }).as_object().unwrap().clone();
         let result = client.call_tool(CallToolRequestParams::new("search").with_arguments(arguments)).await.unwrap();
         assert_eq!(result.structured_content, Some(json!({ "text": "ada tea 0" })), "{mode:?}");

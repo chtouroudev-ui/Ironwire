@@ -4,6 +4,7 @@ use crate::config::Place;
 use crate::protocol::{self, Call, INVALID_PARAMS, Message, Refused, UNKNOWN_METHOD, VERSIONS};
 use crate::{McpConfig, Tool};
 use bytes::Bytes;
+use futures_util::FutureExt;
 use http::{HeaderMap, HeaderValue, StatusCode, header};
 use ironwire_limits::RateLimit;
 use ironwire_security::{Auth, AuthUser};
@@ -15,6 +16,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fmt;
 use std::io;
+use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -116,7 +118,9 @@ impl<S: Clone + Send + Sync + 'static> Mcp<S> {
     /// The route of the tools, and the document that tells a client where to get a token for them (RFC 9728). Everybody can
     /// read that one.
     pub fn routes(self) -> Router<S> {
-        let mut scopes: Vec<&String> = self.inner.tools.iter().filter_map(|it| it.scope.as_ref()).collect();
+        // Not those of a tool that only some can see. They learn it when they call it.
+        let open = self.inner.tools.iter().filter(|it| it.role.is_none());
+        let mut scopes: Vec<&String> = open.filter_map(|it| it.scope.as_ref()).collect();
         scopes.sort();
         scopes.dedup();
         let mut document = json!({
@@ -246,9 +250,10 @@ impl<S: Clone + Send + Sync + 'static> Inner<S> {
             let address = PeerAddr::of(request.extensions()).map(|it| it.network().to_string());
             addresses.check(address.as_deref().unwrap_or("none")).await?;
         }
-        // A session of a browser is not the word of its user that an assistant may do this.
+        // A session of a browser is not the word of its user that an assistant may do this, also if a middleware has
+        // let it pass.
         request.headers_mut().remove(header::COOKIE);
-        let user = AuthUser::from_request(&mut request, &self.auth).await?;
+        let user = self.auth.identify_again(&mut request).await?;
         // The length, so that no two users look the same.
         let name = format!("{}:{}{}", user.issuer().len(), user.issuer(), user.subject());
         self.users.check(&name).await?;
@@ -362,7 +367,10 @@ impl<S: Clone + Send + Sync + 'static> Inner<S> {
         let Some(tool) = tool else { return Err(refused("Unknown tool").into()) };
         // One without the role hears the same as if there were none, but the log knows.
         if !Self::is_for(tool, user) {
-            self.note(user, tool, &id, "tool.refused", None).await?;
+            if let Err(error) = self.note(user, tool, &id, "tool.refused", None).await {
+                // Another answer would say that there is one.
+                tracing::error!(tool = tool.name, cause = causes(&error), "the audit log has no refused call");
+            }
             return Err(refused("Unknown tool").into());
         }
         if let Some(scope) = &tool.scope
@@ -376,19 +384,22 @@ impl<S: Clone + Send + Sync + 'static> Inner<S> {
             Some(it @ Value::Object(_)) => it.clone(),
             Some(_) => return Err(refused("The arguments have to be an object").into()),
         };
+        let _running = self.enter(name)?;
         // The model can read this, and try again.
-        if let Err(why) = tool.check(&arguments) {
+        if let Err(why) = tool.arguments.check(&arguments) {
             measure::count(
                 &measure::TOOL_CALLS,
                 &[("tool", tool.name.clone().into()), ("outcome", "not_valid".into())],
             );
             return Ok(failure(why));
         }
-        let _running = self.enter(name)?;
         self.note(user, tool, &id, "tool.called", None).await?;
         let start = Instant::now();
         let request = inside(request, &arguments);
-        let result = tokio::time::timeout(self.config.time_limit, (tool.run)(request, state)).await;
+        // The first is inside too: it can panic before it is a future.
+        let run = AssertUnwindSafe(async { (tool.run)(request, state).await }).catch_unwind();
+        let result = tokio::time::timeout(self.config.time_limit, run).await;
+        let result = result.map(|it| it.unwrap_or_else(|_| Err(AppError::internal("the tool panicked"))));
         let (outcome, result) = self.outcome(tool, &id, call.is_modern, result.ok());
         let seconds = start.elapsed().as_secs_f64();
         tracing::info!(tool = tool.name, outcome = outcome.name(), seconds, "a tool was called");

@@ -94,10 +94,12 @@ fn field<'a>(headers: &'a HeaderMap, name: &str) -> Result<Option<&'a str>, Refu
     }
 }
 
-/// A header that has to say the same as the body.
-fn same(headers: &HeaderMap, name: &str, body: &str) -> Result<(), Refused> {
-    let text =
-        field(headers, name)?.ok_or_else(|| bad(HEADER_MISMATCH, format!("Header mismatch: {name} is missing")))?;
+/// A header that has to say the same as the body. It can be missing if the version does not know it.
+fn same(headers: &HeaderMap, name: &str, body: &str, is_modern: bool) -> Result<(), Refused> {
+    let Some(text) = field(headers, name)? else {
+        let missing = || bad(HEADER_MISMATCH, format!("Header mismatch: {name} is missing"));
+        return if is_modern { Err(missing()) } else { Ok(()) };
+    };
     // A value that no header can hold is written in another way.
     let decoded = match text.strip_prefix("=?base64?").and_then(|it| it.strip_suffix("?=")) {
         Some(encoded) => STANDARD.decode(encoded).ok().and_then(|it| String::from_utf8(it).ok()),
@@ -144,7 +146,7 @@ fn version(headers: &HeaderMap, method: &str, params: &Map<String, Value>) -> Re
     let inside = meta("protocolVersion");
     // The older versions agree on one here, so there is nothing in the header yet.
     if method == "initialize" && inside.is_none() {
-        return Ok(false);
+        return same(headers, "Mcp-Method", method, false).map(|()| false);
     }
     let Some(outside) = field(headers, VERSION)? else {
         return Err(bad(
@@ -160,16 +162,19 @@ fn version(headers: &HeaderMap, method: &str, params: &Map<String, Value>) -> Re
         error.data = Some(json!({ "supported": VERSIONS, "requested": outside }));
         return Err(error);
     }
-    if outside != MODERN {
-        return Ok(false);
+    let is_modern = outside == MODERN;
+    // An older version has none, but whoever is in front of this could believe them.
+    same(headers, "Mcp-Method", method, is_modern)?;
+    if !is_modern {
+        let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+        return same(headers, "Mcp-Name", name, false).map(|()| false);
     }
-    same(headers, "Mcp-Method", method)?;
     if inside.is_none() || !meta("clientCapabilities").is_some_and(Value::is_object) {
         return Err(bad(INVALID_PARAMS, format!("_meta needs {META}protocolVersion and {META}clientCapabilities")));
     }
     if method == "tools/call" {
         let name = params.get("name").and_then(Value::as_str);
-        same(headers, "Mcp-Name", name.ok_or_else(|| bad(INVALID_PARAMS, "The call has no name of a tool"))?)?;
+        same(headers, "Mcp-Name", name.ok_or_else(|| bad(INVALID_PARAMS, "The call has no name of a tool"))?, true)?;
     }
     Ok(true)
 }

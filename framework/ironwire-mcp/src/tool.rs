@@ -1,10 +1,10 @@
 //! One tool: what a model gets to know about it, and who can call it.
 
 use crate::ToolHandler;
+use crate::arguments::Arguments;
 use ironwire_web::{AppError, Request};
-use jsonschema::{Draft, Validator};
 use serde_json::{Value, json};
-use std::fmt::{self, Write};
+use std::fmt;
 use std::pin::Pin;
 use std::sync::Arc;
 
@@ -19,7 +19,7 @@ pub struct Tool<S> {
     title: Option<String>,
     description: String,
     input: Value,
-    arguments: Validator,
+    pub(crate) arguments: Arguments,
     pub(crate) changes: bool,
     only_adds: bool,
     pub(crate) role: Option<String>,
@@ -63,7 +63,7 @@ impl<S: Clone + Send + Sync + 'static> Tool<S> {
         assert!((1..=128).contains(&name.len()) && name.bytes().all(is_plain), "{name:?} cannot be the name of a tool");
         assert!(!description.trim().is_empty(), "the tool {name} has no description, so no model knows when to use it");
         let input = input_of(H::schema().map(Value::from), name);
-        let arguments = jsonschema::options().with_draft(Draft::Draft202012).build(&input);
+        let arguments = Arguments::new(&input);
         let arguments =
             arguments.unwrap_or_else(|it| panic!("the arguments of the tool {name} have no valid schema: {it}"));
         let handler = Arc::new(handler);
@@ -128,24 +128,6 @@ impl<S> Tool<S> {
             tool["title"] = json!(title);
         }
         tool
-    }
-
-    /// What is wrong with the arguments, for the model, which can try again. It has no value in it: they can be long.
-    pub(crate) fn check(&self, arguments: &Value) -> Result<(), String> {
-        const MOST: usize = 8;
-        let mut errors = self.arguments.iter_errors(arguments).peekable();
-        if errors.peek().is_none() {
-            return Ok(());
-        }
-        let mut text = "The arguments are not valid.".to_string();
-        for error in errors.take(MOST) {
-            let mut line = format!("\n{}: {}", error.instance_path(), error.masked());
-            if let Some((end, _)) = line.char_indices().nth(300) {
-                line.truncate(end);
-            }
-            let _ = text.write_str(&line);
-        }
-        Err(text)
     }
 }
 
