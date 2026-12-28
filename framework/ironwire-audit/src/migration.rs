@@ -150,7 +150,9 @@ CREATE TRIGGER audit_wait AFTER INSERT ON {s}.audit_log FOR EACH ROW EXECUTE FUN
 -- Gives new entries their places in the chains. The application can do that only with this: each entry that waits gets
 -- the next place in the chain of its own tenant, or nothing happens. That the hashes are right is for `verify` to see.
 CREATE FUNCTION {s}.audit_link(tenants text[], positions bigint[], entries bigint[], times timestamptz[], hashes bytea[])
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+-- Row by row, by index: a table that has just grown looks small, and would be read as a whole each time.
+SET enable_seqscan = off SET enable_hashjoin = off SET enable_mergejoin = off AS $f$
 BEGIN
     PERFORM pg_advisory_xact_lock({lock});
     IF EXISTS (
@@ -195,7 +197,8 @@ const FORGET: &str = r#"
 -- Deletes the entries of a tenant up to a position, if all of them are too old, and says how many. What the application
 -- gives with it says that who has the key wanted this, and is of no use for any other position.
 CREATE FUNCTION {s}.audit_forget(whose text, until bigint, forgotten_at timestamptz, mac bytea) RETURNS bigint
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+SET enable_seqscan = off SET enable_hashjoin = off SET enable_mergejoin = off AS $f$
 DECLARE
     old timestamptz := clock_timestamp() - make_interval(secs => {keep});
     gone bigint;

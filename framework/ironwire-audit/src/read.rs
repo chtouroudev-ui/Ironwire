@@ -109,16 +109,34 @@ pub(crate) struct Line {
 impl Line {
     /// The next ones after a position: at most `BATCH`, and not many more than `BYTES`. None if there are no more.
     pub async fn read(db: &mut sqlx::PgConnection, tenant: &str, after: i64) -> Result<Vec<Line>, sqlx::Error> {
+        let lines = Line::read_some(db, tenant, after).await?;
+        if !lines.is_empty() {
+            return Ok(lines);
+        }
+        // It is the end, or somebody has taken out as many as that.
+        let sql = "SELECT position FROM audit_chain WHERE tenant = $1 AND position > $2 ORDER BY position LIMIT 1";
+        match sqlx::query_scalar::<_, i64>(sql).bind(tenant).bind(after).fetch_optional(&mut *db).await? {
+            Some(next) => Line::read_some(db, tenant, next - 1).await,
+            None => Ok(lines),
+        }
+    }
+
+    /// Those at the next `BATCH` positions. Both ends are given, and each entry is looked up by itself (`OFFSET 0`): or
+    /// the database could read all the rest for each batch, which it likes to do if the tables have just grown.
+    async fn read_some(db: &mut sqlx::PgConnection, tenant: &str, after: i64) -> Result<Vec<Line>, sqlx::Error> {
+        const ENTRY: &str = "LATERAL (SELECT * FROM audit_log WHERE id = entry OFFSET 0) AS audit_log";
         let sql = format!(
             "SELECT hash, {PLACE}, {COLUMNS} FROM (
                 SELECT position, chained, hash, entry, sum({SIZE}) OVER (ORDER BY position) - {SIZE} AS before_it FROM (
-                    SELECT position, chained, hash, entry, coalesce(changes, '') AS changes FROM audit_chain
-                    LEFT JOIN audit_log ON id = entry WHERE audit_chain.tenant = $1 AND position > $2 ORDER BY position LIMIT {BATCH}
+                    SELECT position, chained, hash, entry, coalesce(changes, '') AS changes FROM (
+                        SELECT position, chained, hash, entry FROM audit_chain
+                        WHERE tenant = $1 AND position > $2 AND position <= $3
+                    ) AS places LEFT JOIN {ENTRY} ON true
                 ) AS next
-            ) AS few LEFT JOIN audit_log ON id = entry WHERE before_it < {BYTES} ORDER BY position"
+            ) AS few LEFT JOIN {ENTRY} ON true WHERE before_it < {BYTES} ORDER BY position"
         );
         // The columns are constants.
-        let query = sqlx::query(AssertSqlSafe(sql)).bind(tenant).bind(after);
+        let query = sqlx::query(AssertSqlSafe(sql)).bind(tenant).bind(after).bind(after.saturating_add(BATCH));
         let rows = query.fetch_all(db).await?;
         let read = |row: sqlx::postgres::PgRow| {
             let is_there = row.try_get::<Option<i64>, _>("id")?.is_some();

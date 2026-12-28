@@ -1622,6 +1622,9 @@ What it does not say:
   after a time in which nothing ran, too.
 - Whoever may connect to the database can hold the lock with which the instances take turns. Then nothing is chained, and the log
   of the application and the alert `AuditIsNotChained` say so.
+- Whoever has the role of the application, and not the key, can spoil the chain of a customer for good: by adding a hash that is wrong,
+  or by letting old entries go without the right signature. `verify` says so from then on, and nothing here mends it. No younger entry
+  goes by that.
 - A chain that ends early is still a chain. `verify` sees that only with a `Head` that was kept somewhere else: the log of the
   application has one each hour.
 - Only what goes through `record` is in it. Nobody notices a change without one, or one that was made by hand.
