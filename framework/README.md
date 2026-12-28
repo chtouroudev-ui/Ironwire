@@ -1722,10 +1722,11 @@ async fn orders(tenant: Tenant, State(shop): State<Shop>) -> Result<Json<Vec<Ord
 - **In PostgreSQL, a statement that forgets the customer finds nothing.** The table has row-level security, for its owner too, and
   a transaction says once whose it is, until it ends. Without a customer there are no rows, and none can be added.
 - **The application does not start if something is open**: if its role goes past the rules (a superuser, `BYPASSRLS`), if it can reach a table
-  without the rule or a view that shows all, and you have not named it as shared, or if a foreign key could point at a row of another
-  customer. So it needs a role of its own, which is not that of the migrations.
+  without the rule or a view that shows all, and you have not named it as shared, or if a foreign key reaches the rows of another
+  customer: without `tenant` between two such tables, from a shared table to one of them, or with `CASCADE` to a shared one. So it needs a role of its own, which is not that of the migrations.
 - What the rules do not cover: SQL of somebody else (an injection can name another customer), `TRUNCATE`, functions with `SECURITY DEFINER`, and
-  that a `UNIQUE (email)` tells one customer that another has it. Say `UNIQUE (tenant, email)`.
+  that a `UNIQUE (email)` tells one customer that another has it. Say `UNIQUE (tenant, email)`. An `IDENTITY` counts for all: whoever gets the
+  orders 1 and 7 knows of five others. If that matters, take a random number or a UUID.
 - **Everywhere else, the key has to have the customer in it, and nothing checks that it does**:
 
 | Where | How |

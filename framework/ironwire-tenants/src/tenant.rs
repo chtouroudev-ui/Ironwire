@@ -83,11 +83,11 @@ impl Tenant {
         folder
     }
 
-    /// A key for this customer only: `tenant.key(7)` is `acme:7`. For Redis, a lock, a `SharedCache`, a limit, or a channel of
-    /// a feed. No key of another customer is the same, whatever `rest` is.
+    /// A key for this customer only: `tenant.key(7)` is `tenant:acme:7`. For Redis, a lock, a `SharedCache`, a limit, or a channel of
+    /// a feed. No key of another customer is the same, whatever `rest` is, and no key of a module of the framework.
     pub fn key(&self, rest: impl Display) -> String {
-        // There is no `:` in the first part.
-        format!("{}:{rest}", self.folder())
+        // There is no `:` in the name. The word keeps a customer called `cache` out of the keys of `SharedCache`.
+        format!("tenant:{}:{rest}", self.folder())
     }
 }
 
@@ -117,7 +117,7 @@ mod tests {
         }
         let [a, b] = ["a", "a:b"].map(|it| Tenant::known(it).unwrap());
         assert_ne!(a.key("b:c"), b.key("c"));
-        assert_eq!(a.key(7), "a:7");
+        assert_eq!(a.key(7), "tenant:a:7");
         // The longest name still fits on a disk.
         assert!(Tenant::known(&"X".repeat(LONGEST)).unwrap().folder().len() <= 255);
     }

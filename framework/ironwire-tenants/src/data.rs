@@ -22,10 +22,13 @@ const ROLE: &str = "SELECT
     coalesce(pg_catalog.current_setting('ironwire.tenant', true), '') <> ''";
 
 /// All that the role can read or write, except what belongs to PostgreSQL: its name, whether it is a table, and whether it
-/// has the rule that `protect` makes.
+/// has the rule that `protect` makes, on a column that does not take `Acme` for `acme`.
 const TABLES: &str = "SELECT n.nspname || '.' || c.relname, c.relkind IN ('r', 'p'),
     CASE WHEN c.relkind = 'v' THEN coalesce('security_invoker=true' = ANY (c.reloptions), false)
-    ELSE c.relrowsecurity AND c.relforcerowsecurity AND EXISTS (SELECT FROM pg_catalog.pg_policy p
+    ELSE c.relrowsecurity AND c.relforcerowsecurity AND EXISTS (SELECT FROM pg_catalog.pg_attribute a
+        JOIN pg_catalog.pg_collation l ON l.oid = a.attcollation AND l.collisdeterministic
+        WHERE a.attrelid = c.oid AND a.attname = 'tenant')
+        AND EXISTS (SELECT FROM pg_catalog.pg_policy p
         WHERE p.polrelid = c.oid AND p.polname = 'ironwire_tenant' AND NOT p.polpermissive AND p.polcmd = '*'
         AND p.polroles = '{0}'
         AND pg_catalog.pg_get_expr(p.polqual, c.oid) = '(tenant = current_setting(''ironwire.tenant''::text, true))'
@@ -39,14 +42,19 @@ const TABLES: &str = "SELECT n.nspname || '.' || c.relname, c.relkind IN ('r', '
         OR pg_catalog.has_any_column_privilege(c.oid, 'SELECT, INSERT, UPDATE'))
     ORDER BY 1";
 
-/// Foreign keys from one table with the rule to another, by which a row can point at that of another customer.
+/// Foreign keys by which one customer can reach the rows of another, since PostgreSQL does not ask the rules there: into a table
+/// with the rule, from one without it or without the column `tenant` on both sides; and out of one, if a change of the shared
+/// row changes those that point at it.
 const REFERENCES: &str = "SELECT f.conrelid::regclass::text || ' (' || f.conname || ')' FROM pg_catalog.pg_constraint f
-    JOIN pg_catalog.pg_policy a ON a.polrelid = f.conrelid AND a.polname = 'ironwire_tenant'
-    JOIN pg_catalog.pg_policy b ON b.polrelid = f.confrelid AND b.polname = 'ironwire_tenant'
-    WHERE f.contype = 'f' AND NOT EXISTS (
-        SELECT FROM unnest(f.conkey, f.confkey) AS pair (here, there)
-        JOIN pg_catalog.pg_attribute h ON h.attrelid = f.conrelid AND h.attnum = pair.here AND h.attname = 'tenant'
-        JOIN pg_catalog.pg_attribute t ON t.attrelid = f.confrelid AND t.attnum = pair.there AND t.attname = 'tenant')
+    LEFT JOIN pg_catalog.pg_policy a ON a.polrelid = f.conrelid AND a.polname = 'ironwire_tenant'
+    LEFT JOIN pg_catalog.pg_policy b ON b.polrelid = f.confrelid AND b.polname = 'ironwire_tenant'
+    WHERE f.contype = 'f' AND CASE
+        WHEN b.oid IS NULL THEN a.oid IS NOT NULL AND (f.confdeltype NOT IN ('a', 'r') OR f.confupdtype NOT IN ('a', 'r'))
+        ELSE a.oid IS NULL OR NOT EXISTS (
+            SELECT FROM unnest(f.conkey, f.confkey) AS pair (here, there)
+            JOIN pg_catalog.pg_attribute h ON h.attrelid = f.conrelid AND h.attnum = pair.here AND h.attname = 'tenant'
+            JOIN pg_catalog.pg_attribute t ON t.attrelid = f.confrelid AND t.attnum = pair.there AND t.attname = 'tenant')
+        END
     ORDER BY 1";
 
 /// For a migration: from now on, a transaction sees, changes and adds only the rows of its customer in this table, and one
@@ -97,8 +105,10 @@ impl TenantDatabase {
     /// - if it can read or write a table that [`protect`] was not called for, and that is not in `shared`. That goes for views
     ///   too, unless they have `security_invoker = true`, and for materialized views and foreign tables, which cannot have
     ///   rules;
-    /// - if a foreign key between two such tables does not have the column `tenant` on both sides, since PostgreSQL does not
-    ///   ask the rules there: a row could point at that of another customer, and find out that it is there.
+    /// - if a foreign key reaches the rows of others, since PostgreSQL does not ask the rules there. One between two protected
+    ///   tables needs the column `tenant` on both sides. One from a shared table to a protected one is refused, and so is one from
+    ///   a protected table to a shared one that has `CASCADE`, `SET NULL` or `SET DEFAULT`: whoever deletes the shared row
+    ///   would change the rows of all.
     ///
     /// `shared` has the names, such as `public.countries`, of what is for all customers, and of tables of the framework,
     /// such as `public.outbox`. In these, nothing is left out.
@@ -126,7 +136,7 @@ impl TenantDatabase {
         let references: Vec<String> = sqlx::query_scalar(REFERENCES).fetch_all(db).await?;
         if !references.is_empty() {
             let all = references.join(", ");
-            return Err(format!("these foreign keys need the column tenant on both sides: {all}").into());
+            return Err(format!("by these foreign keys, one customer can reach the rows of another: {all}. Between protected tables, they need the column tenant on both sides; from a shared table to a protected one there can be none; and to a shared one, no CASCADE, SET NULL or SET DEFAULT").into());
         }
         Ok(TenantDatabase(db.clone()))
     }

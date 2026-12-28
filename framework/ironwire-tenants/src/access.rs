@@ -63,6 +63,10 @@ impl Tenants {
         let tenant = tenant.ok_or_else(|| {
             AppError::new(StatusCode::FORBIDDEN).with_detail("You belong to no customer of this application.")
         })?;
+        // Another `Tenants` around this one has found another customer.
+        if request.extensions().get::<Current>().is_some_and(|it| it.tenant != tenant) {
+            return Err(AppError::internal("two `Tenants` name two customers for one request"));
+        }
         Ok(Current { tenant, user })
     }
 }

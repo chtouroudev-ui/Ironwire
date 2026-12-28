@@ -286,6 +286,46 @@ async fn the_start_finds_what_is_open() {
     assert!(found.contains("z (short)") && !found.contains("parts"), "{found}");
     sql("DROP TABLE z".into()).await;
 
+    // By a key of the shared table, or into the protected one.
+    let table = |reference: &str| {
+        format!("CREATE TABLE z (country text CONSTRAINT short REFERENCES countries {reference}, {TENANT_COLUMN})")
+    };
+    for (reference, is_good) in [
+        ("", true),
+        ("ON DELETE RESTRICT ON UPDATE NO ACTION", true),
+        ("ON DELETE CASCADE", false),
+        ("ON DELETE SET NULL", false),
+        ("ON DELETE SET DEFAULT", false),
+        ("ON UPDATE CASCADE", false),
+    ] {
+        sql(table(reference)).await;
+        let transaction = owner.begin().await.unwrap();
+        protect(&SchemaManager::new(&transaction), "z").await.unwrap();
+        transaction.commit().await.unwrap();
+        let found = check(&SHARED).await;
+        assert!(found.is_empty() == is_good && (is_good || found.contains("z (short)")), "{reference}: {found}");
+        sql("DROP TABLE z".into()).await;
+    }
+    for key in [
+        "order_id bigint CONSTRAINT short REFERENCES orders (id)",
+        "tenant text, order_id bigint, CONSTRAINT short FOREIGN KEY (tenant, order_id) REFERENCES orders (tenant, id)",
+    ] {
+        sql(format!("CREATE TABLE z ({key})")).await;
+        let found = check(&["public.countries", "public.seaql_migrations", "public.z"]).await;
+        assert!(found.contains("z (short)"), "{key}: {found}");
+        sql("DROP TABLE z".into()).await;
+    }
+
+    // A column that takes `Acme` for `acme`.
+    sql("CREATE COLLATION loose (provider = icu, locale = 'und-u-ks-level2', deterministic = false)".into()).await;
+    sql("CREATE TABLE z (tenant text COLLATE loose NOT NULL)".into()).await;
+    let transaction = owner.begin().await.unwrap();
+    protect(&SchemaManager::new(&transaction), "z").await.unwrap();
+    transaction.commit().await.unwrap();
+    sql(format!("GRANT SELECT ON z TO {role}")).await;
+    assert!(check(&SHARED).await.contains("rows of all in public.z:"));
+    sql("DROP TABLE z".into()).await;
+
     // Whoever goes past the rules.
     let error = TenantDatabase::new(&owner, &SHARED).await.unwrap_err();
     assert!(error.to_string().contains("BYPASSRLS"), "{error}");

@@ -133,6 +133,13 @@ async fn values_in_redis() {
         let value = async || Ok(format!("{id} of {name}"));
         assert_eq!(cache.get_or_load(tenant(name).key(id), value).await.unwrap(), format!("{id} of {name}"));
     }
+    // A customer whose name is that of a module, with an ID that it has chosen.
+    let sly = redis.key(tenant("cache").key(format!("6:orders:{}", tenant("a").key("b:1"))));
+    let sly: Option<String> = redis
+        .run(async move |mut it| ironwire_redis::redis::cmd("GET").arg(sly).query_async(&mut it).await)
+        .await
+        .unwrap();
+    assert_eq!(sly, None);
     cache.remove(tenant("a").key("b:1")).await.unwrap();
     for (name, id) in &names[1..] {
         let kept = cache.get_or_load(tenant(name).key(id), async || Ok("lost".into())).await.unwrap();
@@ -417,6 +424,22 @@ async fn events() {
     consumer.stop().await;
     relay.stop().await;
     test.remove().await;
+}
+
+/// One `Tenants` lets the request pass, and another one is in the state.
+#[tokio::test]
+async fn one_request_has_one_customer() {
+    let issuer = TestIssuer::start().await;
+    let [org, team] = ["org_id", "team"].map(|it| Tenants::by_claim(&issuer.auth(), it));
+    let show = async |tenant: Tenant| tenant.name().to_string();
+    let inside = Router::new().route("/", get(show)).route_layer(org.require()).with_state(team.clone());
+    let around = Router::new().route("/", get(async || "in")).route_layer(org.require()).route_layer(team.require());
+    for client in [TestClient::new(inside), TestClient::new(around.with_state(()))] {
+        for (name, status) in [("acme", 200), ("bolt", 500)] {
+            let token = issuer.token(json!({ "sub": "ada", "org_id": "acme", "team": name }));
+            assert_eq!(ask(&client, "/", &format!("Bearer {token}")).await.status(), status, "{name}");
+        }
+    }
 }
 
 /// One `Auth` for all, as an application has it.
