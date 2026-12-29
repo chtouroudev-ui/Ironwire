@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    Bool, List, [], drop, eqb, false, leb, take, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌,
+    Bool, List, [], drop, eqb, false, take, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌,
     ◌∷◌, refl
 from native.Bool use of_all_below
 from native.List use get_elem?, get_or
@@ -40,32 +40,15 @@ abbrev start : ℕ → ℕ
 start k = get_or starts k 0
 
 abbrev fine : ℕ → Bool
-fine k =
-  (leb (start k) (start (k + 1)) && leb (start (k + 1)) 684)
-  && same (take (start (k + 1) - start k) (drop (start k) text)) (part k)
+fine k = same (take (start (k + 1) - start k) (drop (start k) text)) (part k)
 
 all_fine : (k : ℕ) → k < 122 → fine k ≡ true
 unfolding text starts part fields
 all_fine = of_all_below 122 fine refl
 
-ordered : (k : ℕ) → k < 122 → (start k ≤ start (k + 1)) × (start (k + 1) ≤ 684)
-ordered k h =
-  let o = both (leb (start k) (start (k + 1)) && leb (start (k + 1)) 684)
-    (same (take (start (k + 1) - start k) (drop (start k) text)) (part k)) (all_fine k h) in
-  let is = both (leb (start k) (start (k + 1))) (leb (start (k + 1)) 684) o.0 in
-  (grind is.0, grind is.1)
-
 parted : (k : ℕ) → k < 122 → take (start (k + 1) - start k) (drop (start k) text) ≡ part k
 parted k h =
-  let o = both (leb (start k) (start (k + 1)) && leb (start (k + 1)) 684)
-    (same (take (start (k + 1) - start k) (drop (start k) text)) (part k)) (all_fine k h) in
-  are-same (take (start (k + 1) - start k) (drop (start k) text)) (part k) o.1
-
-pub in-order : (k a b : ℕ) → k < 122 → get_elem? starts k ≡ some a → get_elem? starts (k + 1) ≡ some b
-  → (a ≤ b) × (b ≤ 684)
-in-order k a b h p q =
-  let r = ordered k h in
-  rw (element starts k a p, element starts (k + 1) b q) at r
+  are-same (take (start (k + 1) - start k) (drop (start k) text)) (part k) (all_fine k h)
 
 pub is-part : (k a b : ℕ) → k < 122 → get_elem? starts k ≡ some a → get_elem? starts (k + 1) ≡ some b
   → take (b - a) (drop a text) ≡ part k
