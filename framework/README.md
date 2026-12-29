@@ -66,6 +66,7 @@ Beside the modules:
 - [`examples/recipes`](examples/recipes/README.md): **one small, whole, tested application for each task, to copy
   from.** Language models find them through [`llms.txt`](../llms.txt).
 - `examples/crud`: a sample application, see [below](#the-sample-application).
+  [`examples/expenses`](examples/expenses/README.md): shared expenses of friends, with pages, a sign-in and tests, and what it has shown that is missing here.
   `examples/soak`: an application and its clients that run for weeks, see
   [docs/soak.md](../docs/soak.md).
   `examples/shop`: two services that call each other and share events, see
