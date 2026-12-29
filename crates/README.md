@@ -8,3 +8,4 @@ Proven Rattle crates, one directory per building block; see
 - `request/`: a whole request: the head (milestone 2), then the body (milestone 3).
 - `body/`: the request body: its framing, with no ambiguous request accepted, and chunked bodies (milestone 3).
 - `router/`: picking a handler from the method and the path, and checking parameters (milestone 4).
+- `h2frame/`: the head of an HTTP/2 frame, the first step of a proven HTTP/2; no server uses it yet.

@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.h2frame.crate.needs use
+    parse_frame-returns-clause-settled-goal, parse_head-returns-clause-settled-goal
+from Rattle.h2frame.specs.Stable use parse_frame-append, parse_head-append
+
+pub mod Rules
+
+pub ruleset default_tactic = (with_elements)
+
+-- A decided answer never changes when more bytes arrive: see specs/Stable.antt.
+pub parse_head-returns-clause-settled {𝓁} : parse_head-returns-clause-settled-goal {𝓁}
+parse_head-returns-clause-settled known = λ np more. parse_head-append known.args.buf.now more np
+
+pub parse_frame-returns-clause-settled {𝓁} : parse_frame-returns-clause-settled-goal {𝓁}
+parse_frame-returns-clause-settled known = λ np more. parse_frame-append known.args.max known.args.buf.now more np

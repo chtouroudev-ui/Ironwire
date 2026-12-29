@@ -1,0 +1,28 @@
+:root { color-scheme: light dark; --line: #8884; --soft: light-dark(#5b6470, #a3adba); --main: light-dark(#0b6b57, #5fd0b4); --on-main: light-dark(#fff, #06251e); --minus: light-dark(#a5341f, #ff9d8a); }
+* { box-sizing: border-box; }
+body { margin: 0; font: 1rem/1.5 system-ui, sans-serif; }
+main { max-width: 36rem; margin: 0 auto; padding: 1rem 1rem 4rem; }
+h1 { font-size: 1.6rem; line-height: 1.2; margin: .5rem 0; overflow-wrap: anywhere; }
+h2 { font-size: 1.1rem; margin: 0 0 .5rem; }
+section { margin-top: 2rem; }
+a { color: var(--main); }
+header { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; }
+label { display: block; margin: .75rem 0; }
+input, select { display: block; width: 100%; min-height: 2.75rem; padding: .5rem .75rem; font: inherit; border: 1px solid var(--line); border-radius: .5rem; background: Field; color: FieldText; }
+button, .button { display: inline-block; min-height: 2.75rem; padding: .6rem 1rem; font: inherit; font-weight: 600; text-decoration: none; border: 1px solid var(--main); border-radius: .5rem; background: var(--main); color: var(--on-main); cursor: pointer; }
+button.quiet { background: none; color: var(--main); }
+:focus-visible { outline: 3px solid var(--main); outline-offset: 2px; }
+fieldset { border: 1px solid var(--line); border-radius: .5rem; margin: 1rem 0; }
+.row { display: flex; gap: 1rem; align-items: center; justify-content: space-between; }
+.row > span { overflow-wrap: anywhere; min-width: 0; }
+.row > span:last-child:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.row > input { width: 5rem; }
+.list { list-style: none; margin: 0; padding: 0; }
+.list > li { padding: .75rem 0; border-top: 1px solid var(--line); }
+.list > li > a { display: flex; justify-content: space-between; gap: 1rem; text-decoration: none; }
+.list form, details { flex: none; }
+.soft { color: var(--soft); }
+.plus { color: var(--main); }
+.minus, .error { color: var(--minus); }
+.deleted { text-decoration: line-through; color: var(--soft); }
+summary { white-space: nowrap; cursor: pointer; padding: .5rem 0; }

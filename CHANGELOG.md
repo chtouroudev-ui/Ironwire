@@ -7,6 +7,10 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 
 ## Not released yet
 
+### Added
+
+- `framework/examples/expenses`: a whole application, for friends who share expenses, and a list of what the framework did not have for it.
+
 ### Changed
 
 - `ironwire-core`: the proven core is inside the program, unchanged, so an application is

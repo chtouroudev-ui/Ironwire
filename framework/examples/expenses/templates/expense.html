@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Add an expense{% endblock %}
+{% block content %}
+<p><a href="/groups/{{ group.id }}">← {{ group.name }}</a></p>
+<h1>Add an expense</h1>
+<form method="post">
+  <input type="hidden" name="form" value="{{ form }}">
+  {% for error in errors %}<p class="error" role="alert">{{ error.message }}</p>{% endfor %}
+  <label>What for? <input name="title" value="{{ title }}" maxlength="120" required></label>
+  <label>Amount in {{ group.currency.code }} <input name="amount" value="{{ amount }}" inputmode="decimal" autocomplete="off" required></label>
+  <label>Who paid?
+    <select name="paid_by">
+      {% for it in rows %}<option value="{{ it.id }}"{% if it.has_paid %} selected{% endif %}>{{ it.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>When? <input type="date" name="paid_on" value="{{ paid_on }}" required></label>
+  <fieldset>
+    <legend>Who shares it?</legend>
+    <p class="soft">1 part for each. Write 0 for who has no part in it, or 2 for who pays for two.</p>
+    {% for it in rows %}
+    <label class="row"><span>{{ it.name }}</span> <input name="parts_{{ it.id }}" value="{{ it.parts }}" type="number" min="0" max="100" inputmode="numeric"></label>
+    {% endfor %}
+  </fieldset>
+  <button>Save</button>
+</form>
+{% endblock %}
