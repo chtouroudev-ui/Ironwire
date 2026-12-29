@@ -48,6 +48,7 @@ ironwire/
 │   ├── config/              # phase 9: the settings file
 │   ├── accesslog/           # phase 9: access log lines
 │   ├── h2frame/             # HTTP/2: the head of a frame (no server uses it yet)
+│   ├── hpack/               # HTTP/2: integers and strings of HPACK (no server uses it yet)
 │   └── paths/               # phase 12: safe static file paths
 │       ├── BUILD.bazel      # rattle_library + tests
 │       ├── src/lib.rt       # the code

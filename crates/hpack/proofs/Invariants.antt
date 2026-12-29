@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.hpack.crate.given use int_rest-given
+use Rattle.hpack.specs as specs
+from RattleGenerated.Prelude use length, ℕ, ◌*◌, ◌+◌, ◌≡◌, ◌≤◌
+
+-- `i` bytes are read and worth `acc`, and the spec goes on from there.
+abbrev pub int_rest {𝓁} : int_rest-given {𝓁, _}
+int_rest = record {
+  loop-b = λ now.
+    (specs.int_from now.i now.acc now.b-iterator ≡ specs.int_from 0 now.start now.buf.now)
+    × (now.i + length now.b-iterator ≡ length now.buf.now)
+    × (now.i ≤ 3)
+    × (now.acc ≤ 255 + now.i * 266338304);
+}

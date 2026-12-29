@@ -1,0 +1,69 @@
+-- Once the spec's answer is not `Partial`, more bytes never change it.
+
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, eqb, false, leb, length, ltb, true, ℕ, ◌%◌, ◌++◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌∷◌, refl
+from native.List use length-append
+from Rattle.hpack.specs use huffman, int_from, parse_int, parse_str, part, str_from
+from Rattle.hpack.types use Int, Str
+
+pub int_from-append : (i acc : ℕ) (buf more : List ℕ)
+  → ¬ (int_from i acc buf ≡ Int.Partial)
+  → int_from i acc (buf ++ more) ≡ int_from i acc buf
+int_from-append i acc [] more h = absurd (h refl)
+int_from-append i acc (c ∷ cs) more h =
+  step (ltb c 128) (ltb i 3) refl refl (int_from-append (i + 1) (acc + part (c - 128) i) cs more)
+  where
+    step : (a b : Bool) → ltb c 128 ≡ a → ltb i 3 ≡ b
+      → (¬ (int_from (i + 1) (acc + part (c - 128) i) cs ≡ Int.Partial)
+          → int_from (i + 1) (acc + part (c - 128) i) (cs ++ more) ≡ int_from (i + 1) (acc + part (c - 128) i) cs)
+      → int_from i acc ((c ∷ cs) ++ more) ≡ int_from i acc (c ∷ cs)
+    step true b e f ih = rw e refl
+    step false true e f ih = rw (e, f) (ih (λ q. h (rw (e, f) q)))
+    step false false e f ih = rw (e, f) refl
+
+-- What the spec says of a buffer that has a first byte.
+pub parse_int-cons : (mask b : ℕ) (rest : List ℕ)
+  → parse_int mask (b ∷ rest)
+    ≡ cond (ltb (b % (mask + 1)) mask) (Int.Complete (b % (mask + 1)) 1) (int_from 0 mask rest)
+parse_int-cons mask b rest = let e : eqb (length (b ∷ rest)) 0 ≡ false = grind in rw e refl
+
+huffman-cons : (b : ℕ) (rest : List ℕ) → huffman (b ∷ rest) ≡ leb 128 b
+huffman-cons b rest = let e : ltb 0 (length (b ∷ rest)) ≡ true = grind in rw e refl
+
+pub parse_int-append : (mask : ℕ) (buf more : List ℕ)
+  → ¬ (parse_int mask buf ≡ Int.Partial)
+  → parse_int mask (buf ++ more) ≡ parse_int mask buf
+parse_int-append mask [] more h = absurd (h refl)
+parse_int-append mask (b ∷ rest) more h =
+  rw (parse_int-cons mask b (rest ++ more), parse_int-cons mask b rest) (step (ltb (b % (mask + 1)) mask) refl)
+  where
+    step : (a : Bool) → ltb (b % (mask + 1)) mask ≡ a
+      → cond (ltb (b % (mask + 1)) mask) (Int.Complete (b % (mask + 1)) 1) (int_from 0 mask (rest ++ more))
+        ≡ cond (ltb (b % (mask + 1)) mask) (Int.Complete (b % (mask + 1)) 1) (int_from 0 mask rest)
+    step true e = rw e refl
+    step false e = rw e (int_from-append 0 mask rest more (λ q. h (rw (parse_int-cons mask b rest, e) q)))
+
+str_from-more : (max size size2 : ℕ) (h : Bool) (i : Int) → size ≤ size2
+  → ¬ (str_from max size h i ≡ Str.Partial)
+  → str_from max size2 h i ≡ str_from max size h i
+str_from-more max size size2 h Int.Partial le np = refl
+str_from-more max size size2 h Int.Invalid le np = refl
+str_from-more max size size2 h (Int.Complete n e) le np = step (leb n max) (leb (e + n) size) refl refl
+  where
+    step : (a b : Bool) → leb n max ≡ a → leb (e + n) size ≡ b
+      → str_from max size2 h (Int.Complete n e) ≡ str_from max size h (Int.Complete n e)
+    step false b p q = rw p refl
+    step true false p q = absurd (np (rw (p, q) refl))
+    step true true p q =
+      let r : leb (e + n) size2 ≡ true = grind (q, le) in
+      rw (p, q, r) refl
+
+pub parse_str-append : (max : ℕ) (buf more : List ℕ)
+  → ¬ (parse_str max buf ≡ Str.Partial)
+  → parse_str max (buf ++ more) ≡ parse_str max buf
+parse_str-append max [] more np = absurd (np refl)
+parse_str-append max (b ∷ rest) more np =
+  rw (parse_int-append 127 (b ∷ rest) more (λ q. np (rw q refl)),
+      huffman-cons b (rest ++ more), huffman-cons b rest)
+    (str_from-more max (length (b ∷ rest)) (length ((b ∷ rest) ++ more)) (leb 128 b) (parse_int 127 (b ∷ rest))
+      (omega (length-append (b ∷ rest) more)) (rw (huffman-cons b rest) at np))
