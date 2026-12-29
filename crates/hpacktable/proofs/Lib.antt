@@ -1,0 +1,26 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.hpacktable.crate.needs use
+    part-returns-goal, static_name-returns-goal, static_value-returns-goal
+from Rattle.hpacktable.crate.proofs.Static use is-part, name-part, value-part
+from Rattle.hpacktable.specs.Text use starts, text
+from std.Path use ◌∙◌
+
+pub mod Static
+
+pub ruleset default_tactic = (auto)
+
+pub part-returns {𝓁} : part-returns-goal {𝓁}
+unfolding starts text
+part-returns known =
+  rw (known.index.ensures.value, known.index-rest.ensures.value, known.start.is, known.end.is)
+    (is-part known.args.k known.element-value.value known.element-value-2.value known.requires
+      known.element-value.is known.element-value-2.is)
+
+pub static_name-returns {𝓁} : static_name-returns-goal {𝓁}
+static_name-returns known = known.part.ensures.value ∙ name-part known.args.i known.requires.0
+
+pub static_value-returns {𝓁} : static_value-returns-goal {𝓁}
+static_value-returns known = known.part.ensures.value ∙ value-part known.args.i known.requires.0

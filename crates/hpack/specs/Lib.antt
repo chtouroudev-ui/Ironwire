@@ -1,5 +1,5 @@
--- The specification of the integers and strings of HPACK (RFC 7541,
--- section 5). docs/spec-hpack.md explains it in plain English.
+-- The specification of the integers and strings of HPACK, and
+-- the first bytes of its field lines (RFC 7541, sections 5 and 6). docs/spec-hpack.md explains it in plain English.
 
 pub mod Stable
 pub mod Allows
@@ -8,7 +8,7 @@ from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, [], cond, drop, eqb, leb, length, ltb, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌∷◌
 from native.List use get_or
-from Rattle.hpack.types use Int, Str
+from Rattle.hpack.types use Int, Kind, Line, Str
 
 -- What seven bits `c` are worth in byte `i` after the prefix: the least
 -- significant group comes first.
@@ -65,3 +65,39 @@ groups (suc f) n = cond (ltb n 128) (n ∷ []) ((128 + n % 128) ∷ groups f (n 
 
 abbrev pub encode_int : ℕ → ℕ → List ℕ
 encode_int mask n = cond (ltb n mask) (n ∷ []) (mask ∷ groups 4 (n - mask))
+
+-- The number at the start of a field line. Field 0 does not exist.
+abbrev pub indexed : Int → Line
+indexed Int.Partial = Line.Partial
+indexed Int.Invalid = Line.Invalid
+indexed (Int.Complete i e) = cond (eqb i 0) Line.Invalid (Line.Indexed i e)
+
+abbrev pub literal : Kind → Int → Line
+literal kind Int.Partial = Line.Partial
+literal kind Int.Invalid = Line.Invalid
+literal kind (Int.Complete i e) = Line.Literal kind i e
+
+abbrev pub resize : Int → Line
+resize Int.Partial = Line.Partial
+resize Int.Invalid = Line.Invalid
+resize (Int.Complete n e) = Line.Resize n e
+
+-- What the first bits say (section 6): 1 is an indexed field, 01 a literal to
+-- add to the table, 001 a new size for the table, 0001 a literal never to be
+-- indexed, and 0000 one that is not added. The rest of the byte is the prefix
+-- of a number.
+abbrev pub line_from : ℕ → List ℕ → Line
+line_from b buf =
+  cond (leb 128 b) (indexed (parse_int 127 buf))
+    (cond (leb 64 b) (literal Kind.Add (parse_int 63 buf))
+      (cond (leb 32 b) (resize (parse_int 31 buf))
+        (cond (leb 16 b) (literal Kind.Never (parse_int 15 buf))
+          (literal Kind.Plain (parse_int 15 buf)))))
+
+abbrev pub parse_line : List ℕ → Line
+parse_line buf = cond (eqb (length buf) 0) Line.Partial (line_from (first buf) buf)
+
+-- The bits of `tag` in front of a number, as an encoder writes them.
+abbrev pub tagged : ℕ → List ℕ → List ℕ
+tagged tag [] = []
+tagged tag (b ∷ rest) = (tag + b) ∷ rest
