@@ -2,17 +2,15 @@
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    List, [], cond, drop, false, length, ltb, true, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌,
+    List, [], cond, drop, false, length, ltb, take, true, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌,
     ◌≤◌, ◌∷◌, refl
-from native.List use drop_of_length-le, get_elem?, get_or, length-append
+from native.List use drop_of_length-le, take_of_length-le, get_elem?, get_or, length-append, length-set, set
 from std.List use append-nil, append_assoc
 from std.Option use Option, none, some
 from std.Path use ap, sym, ◌∙◌
-from Rattle.huffman.specs.Walk use all_bits, bits, join, next, onto, read
-
--- `front` is written, and the bits left are `left` in `c`, then `rest`.
-abbrev pub Now : List ℕ → ℕ → ℕ → ℕ → List ℕ → Option (List ℕ) → Type 0
-Now front node left c rest total = join front (read node (bits left c ++ all_bits rest)) ≡ total
+from Rattle.huffman.specs use IsCode
+from Rattle.huffman.specs.Walk use Inv, Now, all_bits, bits, join, next, onto, read
+from Rattle.huffman.crate.proofs.Code use is_code-read, read-is_code
 
 -- What an index reads.
 pub element : (xs : List ℕ) (i x : ℕ) → get_elem? xs i ≡ some x → get_or xs i 0 ≡ x
@@ -27,7 +25,7 @@ drop-at (x ∷ xs) (suc i) v h =
   let n : suc i + 1 ≡ suc (i + 1) = omega in
   rw n (drop-at xs i v h)
 
-pub refill : (front : List ℕ) (node left c i v : ℕ) (src : List ℕ) (total : Option (List ℕ))
+refill : (front : List ℕ) (node left c i v : ℕ) (src : List ℕ) (total : Option (List ℕ))
   → left ≡ 0 → get_elem? src i ≡ some v
   → Now front node left c (drop i src) total → Now front node 8 v (drop (i + 1) src) total
 refill front node left c i v src total z at now =
@@ -48,7 +46,7 @@ one-bit : (front : List ℕ) (node left c : ℕ) (rest : List ℕ) (total : Opti
 one-bit front node left c rest total h lt now =
   ap (λ bs. join front (read node bs)) (sym (first node left c (all_bits rest) h lt)) ∙ now
 
-pub to-node : (front : List ℕ) (node left c child : ℕ) (rest : List ℕ) (total : Option (List ℕ))
+to-node : (front : List ℕ) (node left c child : ℕ) (rest : List ℕ) (total : Option (List ℕ))
   → 0 < left → c < 256 → child ≡ next node (c / 128) → child < 256
   → Now front node left c rest total → Now front child (left - 1) (c % 128 * 2) rest total
 to-node front node left c child rest total h lt is small now =
@@ -69,7 +67,7 @@ at-leaf front node left c child rest total h lt is big small now =
   let q : ltb (next node (c / 128)) 512 ≡ true = grind (is, small) in
   rw is (rw (p, q) at (one-bit front node left c rest total h lt now))
 
-pub to-leaf : (front : List ℕ) (node left c child : ℕ) (rest : List ℕ) (total : Option (List ℕ))
+to-leaf : (front : List ℕ) (node left c child : ℕ) (rest : List ℕ) (total : Option (List ℕ))
   → 0 < left → c < 256 → child ≡ next node (c / 128) → 256 ≤ child → child < 512
   → Now front node left c rest total
   → Now (front ++ ((child - 256) ∷ [])) 0 (left - 1) (c % 128 * 2) rest total
@@ -77,7 +75,7 @@ to-leaf front node left c child rest total h lt is big small now =
   sym (join-onto front (child - 256) (read 0 (bits (left - 1) (c % 128 * 2) ++ all_bits rest)))
   ∙ at-leaf front node left c child rest total h lt is big small now
 
-pub to-eos : (front : List ℕ) (node left c child : ℕ) (rest : List ℕ) (total : Option (List ℕ))
+to-eos : (front : List ℕ) (node left c child : ℕ) (rest : List ℕ) (total : Option (List ℕ))
   → 0 < left → c < 256 → child ≡ next node (c / 128) → 512 ≤ child
   → Now front node left c rest total → total ≡ none
 to-eos front node left c child rest total h lt is big now =
@@ -95,7 +93,7 @@ longer front x (some rest) text e =
   let r : length front < length (front ++ (x ∷ rest)) = omega (l, s) in
   rw t at r
 
-pub to-full : (front : List ℕ) (node left c child : ℕ) (rest text : List ℕ) (total : Option (List ℕ))
+to-full : (front : List ℕ) (node left c child : ℕ) (rest text : List ℕ) (total : Option (List ℕ))
   → 0 < left → c < 256 → child ≡ next node (c / 128) → 256 ≤ child → child < 512
   → Now front node left c rest total → total ≡ some text → length front < length text
 to-full front node left c child rest text total h lt is big small now e =
@@ -109,14 +107,81 @@ at-end : (front : List ℕ) (node left c i : ℕ) (src : List ℕ) (total : Opti
 at-end front node left c i src total z done now =
   rw (z, drop_of_length-le src done) at now
 
-pub ends-well : (front : List ℕ) (node left c i : ℕ) (src : List ℕ) (total : Option (List ℕ))
+ends-well : (front : List ℕ) (node left c i : ℕ) (src : List ℕ) (total : Option (List ℕ))
   → left ≡ 0 → length src ≤ i → node < 8 → Now front node left c (drop i src) total → total ≡ some front
 ends-well front node left c i src total z done small now =
   let p : ltb node 8 ≡ true = grind small in
   sym (rw p at (at-end front node left c i src total z done now)) ∙ ap some (append-nil front)
 
-pub ends-badly : (front : List ℕ) (node left c i : ℕ) (src : List ℕ) (total : Option (List ℕ))
+ends-badly : (front : List ℕ) (node left c i : ℕ) (src : List ℕ) (total : Option (List ℕ))
   → left ≡ 0 → length src ≤ i → 8 ≤ node → Now front node left c (drop i src) total → total ≡ none
 ends-badly front node left c i src total z done big now =
   let p : ltb node 8 ≡ false = grind big in
   sym (rw p at (at-end front node left c i src total z done now))
+
+-- ---- the same, for the variables of the program
+
+below : (xs : List ℕ) (i x : ℕ) → get_elem? xs i ≡ some x → i < length xs
+below [] i x h = absurd (cc h)
+below (y ∷ ys) zero x h = omega
+below (y ∷ ys) (suc i) x h = let r = below ys i x h in omega r
+
+written : (out : List ℕ) (n x : ℕ) → n < length out → take (n + 1) (set out n x) ≡ take n out ++ (x ∷ [])
+written [] n x h = absurd (omega h)
+written (y ∷ ys) zero x h = refl
+written (y ∷ ys) (suc n) x h =
+  let m : suc n + 1 ≡ suc (n + 1) = omega in
+  let r = written ys n x (omega h) in
+  rw m (ap (λ l. y ∷ l) r)
+
+pub fetched : (src out start : List ℕ) (n node i c left v : ℕ) → left ≡ 0 → get_elem? src i ≡ some v → v < 256
+  → Inv src out start n node i c left → Inv src out start n node (i + 1) v 8
+fetched src out start n node i c left v z at small inv =
+  let b = below src i v at in
+  (refill (take n out) node left c i v src _ z at inv.0, inv.1, inv.2, inv.3, omega b, small)
+
+pub went-down : (src out start : List ℕ) (n node i c left child : ℕ) → 0 < left → child ≡ next node (c / 128)
+  → child < 256 → Inv src out start n node i c left → Inv src out start n child i (c % 128 * 2) (left - 1)
+went-down src out start n node i c left child h is small inv =
+  (to-node (take n out) node left c child (drop i src) _ h inv.5 is small inv.0,
+    inv.1, inv.2, small, inv.4, omega)
+
+pub wrote : (src out start : List ℕ) (n node i c left child : ℕ) → 0 < left → child ≡ next node (c / 128)
+  → 256 ≤ child → child < 512 → n < length out → Inv src out start n node i c left
+  → Inv src (set out n (child - 256)) start (n + 1) 0 i (c % 128 * 2) (left - 1)
+wrote src out start n node i c left child h is big small room inv =
+  let l = length-set out n (child - 256) in
+  (rw (written out n (child - 256) room)
+      (to-leaf (take n out) node left c child (drop i src) _ h inv.5 is big small inv.0),
+    omega (l, room), l ∙ inv.2, omega, inv.4, omega)
+
+no-text : (src text : List ℕ) → read 0 (all_bits src) ≡ none → IsCode src text → ⊥
+no-text src text e h =
+  let t : none ≡ some text = sym e ∙ is_code-read src text h in
+  cc t
+
+pub met-eos : (src out start text : List ℕ) (n node i c left child : ℕ) → 0 < left
+  → child ≡ next node (c / 128) → 512 ≤ child → Inv src out start n node i c left → IsCode src text → ⊥
+met-eos src out start text n node i c left child h is big inv =
+  no-text src text (to-eos (take n out) node left c child (drop i src) _ h inv.5 is big inv.0)
+
+pub no-room : (src out start text : List ℕ) (n node i c left child : ℕ) → 0 < left
+  → child ≡ next node (c / 128) → 256 ≤ child → child < 512 → length out ≤ n
+  → Inv src out start n node i c left → IsCode src text → length start < length text
+no-room src out start text n node i c left child h is big small full inv code =
+  let r = to-full (take n out) node left c child (drop i src) text _ h inv.5 is big small inv.0
+    (is_code-read src text code) in
+  let same : take n out ≡ out = take_of_length-le out full in
+  let r2 = rw same at r in
+  omega (r2, inv.2)
+
+pub finished : (src out start : List ℕ) (n node i c left : ℕ) → left ≤ 0 → length src ≤ i → node < 8
+  → Inv src out start n node i c left → (n ≤ length start) × IsCode src (take n out)
+finished src out start n node i c left z done small inv =
+  (omega (inv.1, inv.2),
+    read-is_code src (take n out) (ends-well (take n out) node left c i src _ (omega z) done small inv.0))
+
+pub unfinished : (src out start text : List ℕ) (n node i c left : ℕ) → left ≤ 0 → length src ≤ i → 8 ≤ node
+  → Inv src out start n node i c left → IsCode src text → ⊥
+unfinished src out start text n node i c left z done big inv =
+  no-text src text (ends-badly (take n out) node left c i src _ (omega z) done big inv.0)

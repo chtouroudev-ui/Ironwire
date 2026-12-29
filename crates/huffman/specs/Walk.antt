@@ -4,7 +4,7 @@
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    List, [], cond, ltb, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌∷◌
+    List, [], cond, drop, length, ltb, take, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌
 from native.List use get_or
 from std.Option use Option, none, some
 from Rattle.huffman.types use TREE
@@ -39,3 +39,19 @@ bits (suc left) c = c / 128 % 2 ∷ bits left (c % 128 * 2)
 abbrev pub all_bits : List ℕ → List ℕ
 all_bits [] = []
 all_bits (b ∷ rest) = bits 8 b ++ all_bits rest
+
+-- `front` is written, `left` bits are left in `c`, and then the bytes `rest`.
+-- Read from `node` on, they give what all of the string gives, `total`.
+abbrev pub Now : List ℕ → ℕ → ℕ → ℕ → List ℕ → Option (List ℕ) → Type 0
+Now front node left c rest total = join front (read node (bits left c ++ all_bits rest)) ≡ total
+
+-- The invariant of `decode`: `n` octets are written in `out`, which was
+-- `start`, and `i` bytes of `src` are fetched.
+abbrev pub Inv : (src out start : List ℕ) (n node i c left : ℕ) → Type 0
+Inv src out start n node i c left =
+  Now (take n out) node left c (drop i src) (read 0 (all_bits src))
+  × (n ≤ length out)
+  × (length out ≡ length start)
+  × (node < 256)
+  × (i ≤ length src)
+  × (c < 256)

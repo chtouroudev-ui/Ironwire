@@ -1,11 +1,15 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use ◌*◌, ◌+◌, ◌≡◌
+from RattleGenerated.Prelude use inl, inr, length, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌
 from std.Path use sym
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.huffman.crate.needs use next-returns-goal
-from Rattle.huffman.crate.proofs.Loop use element
+from Rattle.huffman.crate.needs use
+    decode-loop-left-preserved-goal, decode-returns-clause-complete-goal, decode-returns-clause-invalid-goal,
+    decode-returns-then-child-ge512-clause-invalid-goal, decode-returns-then-n-len-clause-too_long-goal,
+    next-returns-goal
+from Rattle.huffman.crate.proofs.Loop use
+    element, fetched, finished, met-eos, no-room, unfinished, went-down, wrote
 from Rattle.huffman.specs.Walk use next, tree
 
 pub mod Code
@@ -16,3 +20,71 @@ pub ruleset default_tactic = (auto)
 pub next-returns {𝓁} : next-returns-goal {𝓁}
 unfolding next tree
 next-returns known = sym (element tree (2 * known.args.node + known.args.bit) _ known.element-value.is)
+
+pub decode-loop-left-preserved {𝓁} : decode-loop-left-preserved-goal {𝓁}
+decode-loop-left-preserved known =
+  let now = known.loop-left in
+  let src = known.args.src.now in
+  let start = known.args.out.old in
+  elim known.if-left-eq0.branch [
+    | inl way ↦
+        rw (way.out-is, way.n-is, way.node-is, way.c-is, way.i-is, way.left-is, way.i.is)
+          (fetched src now.out start now.n now.node now.i now.c now.left _ way.if-left-eq0.is
+            way.element-src.is way.ranges-src.value now.invariant)
+    | inr way ↦
+        let more : 0 < now.left = omega way.if-left-eq0.is in
+        elim way.if-child-lt256.branch [
+          | inl at ↦
+              rw (way.out-is, way.n-is, way.node-is, way.c-is, way.i-is, way.left-is,
+                  at.out-is, at.n-is, at.node-is, way.c.is, way.left.is)
+                (went-down src now.out start now.n now.node now.i now.c now.left _ more
+                  way.next-child.ensures.value at.if-child-lt256.is now.invariant)
+          | inr at ↦
+              let room : now.n < length now.out =
+                omega (at.if-n-len.is, at.len-else-child-ge512.ensures.value) in
+              rw (way.out-is, way.n-is, way.node-is, way.c-is, way.i-is, way.left-is,
+                  at.out-is, at.n-is, at.node-is, at.n.is, way.c.is, way.left.is)
+                (wrote src now.out start now.n now.node now.i now.c now.left _ more
+                  way.next-child.ensures.value at.if-child-lt256.is at.if-child-ge512.is room now.invariant)
+        ]
+  ]
+
+pub decode-returns-then-child-ge512-clause-invalid {𝓁} : decode-returns-then-child-ge512-clause-invalid-goal {𝓁}
+decode-returns-then-child-ge512-clause-invalid known = λ is text code.
+  let now = known.loop-left in
+  let more : 0 < now.left = omega known.if-left-eq0.is in
+  met-eos known.args.src.now now.out known.args.out.old text now.n now.node now.i now.c now.left _ more
+    known.next-child.ensures.value known.if-child-ge512.is now.invariant code
+
+pub decode-returns-then-n-len-clause-too_long {𝓁} : decode-returns-then-n-len-clause-too_long-goal {𝓁}
+decode-returns-then-n-len-clause-too_long known = λ is text code.
+  let now = known.loop-left in
+  let more : 0 < now.left = omega known.if-left-eq0.is in
+  let full : length now.out ≤ now.n =
+    omega (known.if-n-len.is, known.len-else-child-ge512.ensures.value) in
+  no-room known.args.src.now now.out known.args.out.old text now.n now.node now.i now.c now.left _ more
+    known.next-child.ensures.value known.if-child-lt256.is known.if-child-ge512.is full now.invariant code
+
+pub decode-returns-clause-complete {𝓁} : decode-returns-clause-complete-goal {𝓁}
+decode-returns-clause-complete known = λ n is.
+  let now = known.loop-left in
+  let done : length known.args.src.now ≤ now.i = omega (known.if-i-len.is, known.len.ensures.value) in
+  elim known.if-node-lt8.branch [
+    | inl way ↦
+        let e : n ≡ now.n = cc (way.value-is, is) in
+        rw (e, known.end-out)
+          (finished known.args.src.now now.out known.args.out.old now.n now.node now.i now.c now.left
+            known.if-left-gt0.is done way.if-node-lt8.is now.invariant)
+    | inr way ↦ absurd (cc (way.value-is, is))
+  ]
+
+pub decode-returns-clause-invalid {𝓁} : decode-returns-clause-invalid-goal {𝓁}
+decode-returns-clause-invalid known = λ is text code.
+  let now = known.loop-left in
+  let done : length known.args.src.now ≤ now.i = omega (known.if-i-len.is, known.len.ensures.value) in
+  elim known.if-node-lt8.branch [
+    | inl way ↦ absurd (cc (way.value-is, is))
+    | inr way ↦
+        unfinished known.args.src.now now.out known.args.out.old text now.n now.node now.i now.c now.left
+          known.if-left-gt0.is done way.if-node-lt8.is now.invariant code
+  ]
