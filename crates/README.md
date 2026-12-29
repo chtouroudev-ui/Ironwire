@@ -10,3 +10,4 @@ Proven Rattle crates, one directory per building block; see
 - `router/`: picking a handler from the method and the path, and checking parameters (milestone 4).
 - `h2frame/`: the head of an HTTP/2 frame, the first step of a proven HTTP/2; no server uses it yet.
 - `hpack/`: the integers and strings of HPACK, which compresses the fields of HTTP/2; no server uses it yet.
+- `huffman/`: the Huffman code of those strings; no server uses it yet.

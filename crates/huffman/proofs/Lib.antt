@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌*◌, ◌+◌, ◌≡◌
+from std.Path use sym
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.huffman.crate.needs use next-returns-goal
+from Rattle.huffman.crate.proofs.Loop use element
+from Rattle.huffman.specs.Walk use next, tree
+
+pub mod Code
+pub mod Loop
+
+pub ruleset default_tactic = (auto)
+
+pub next-returns {𝓁} : next-returns-goal {𝓁}
+unfolding next tree
+next-returns known = sym (element _ (2 * known.args.node + known.args.bit) _ known.element-value.is)

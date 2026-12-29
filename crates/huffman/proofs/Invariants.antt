@@ -1,0 +1,22 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.huffman.crate.given use decode-given
+from Rattle.huffman.specs.Walk use all_bits, bits, join, read
+from RattleGenerated.Prelude use drop, length, take, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+
+-- `n` octets are written, and what is left, read from `node` on, gives the
+-- others. The first part is `Now` of proofs/Loop.antt. A byte of `src` takes
+-- nine turns: one to fetch it, and one for each bit.
+abbrev pub decode {𝓁} : decode-given {𝓁, _}
+decode = record {
+  loop-left = λ now.
+    (join (take now.n now.out.old) (read now.node (bits now.left now.c ++ all_bits (drop now.i now.src.now)))
+      ≡ read 0 (all_bits now.src.now))
+    × (now.n ≤ length now.out.old)
+    × (length now.out.old ≡ length now.args.out.old)
+    × (now.node < 256)
+    × (now.i ≤ length now.src.now)
+    × (now.c < 256);
+  loop-left-measure = λ now. now.left + 9 * (length now.src - now.i);
+}

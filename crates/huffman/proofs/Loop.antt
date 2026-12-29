@@ -1,0 +1,122 @@
+-- One turn of the loop of `decode`, for the walk of specs/Walk.antt.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, [], cond, drop, false, length, ltb, true, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌,
+    ◌≤◌, ◌∷◌, refl
+from native.List use drop_of_length-le, get_elem?, get_or, length-append
+from std.List use append-nil, append_assoc
+from std.Option use Option, none, some
+from std.Path use ap, sym, ◌∙◌
+from Rattle.huffman.specs.Walk use all_bits, bits, join, next, onto, read
+
+-- `front` is written, and the bits left are `left` in `c`, then `rest`.
+abbrev pub Now : List ℕ → ℕ → ℕ → ℕ → List ℕ → Option (List ℕ) → Type 0
+Now front node left c rest total = join front (read node (bits left c ++ all_bits rest)) ≡ total
+
+-- What an index reads.
+pub element : (xs : List ℕ) (i x : ℕ) → get_elem? xs i ≡ some x → get_or xs i 0 ≡ x
+element [] i x h = absurd (cc h)
+element (y ∷ ys) zero x h = cc h
+element (y ∷ ys) (suc i) x h = element ys i x h
+
+drop-at : (src : List ℕ) (i v : ℕ) → get_elem? src i ≡ some v → drop i src ≡ v ∷ drop (i + 1) src
+drop-at [] i v h = absurd (cc h)
+drop-at (x ∷ xs) zero v h = let e : x ≡ v = cc h in rw e refl
+drop-at (x ∷ xs) (suc i) v h =
+  let n : suc i + 1 ≡ suc (i + 1) = omega in
+  rw n (drop-at xs i v h)
+
+pub refill : (front : List ℕ) (node left c i v : ℕ) (src : List ℕ) (total : Option (List ℕ))
+  → left ≡ 0 → get_elem? src i ≡ some v
+  → Now front node left c (drop i src) total → Now front node 8 v (drop (i + 1) src) total
+refill front node left c i v src total z at now =
+  ap (λ r. join front (read node (all_bits r))) (sym (drop-at src i v at)) ∙ rw z at now
+
+-- The next bit.
+first : (node left c : ℕ) (rest : List ℕ) → 0 < left → c < 256
+  → bits left c ++ rest ≡ c / 128 ∷ (bits (left - 1) (c % 128 * 2) ++ rest)
+first node zero c rest h lt = absurd (omega h)
+first node (suc left) c rest h lt =
+  let e : c / 128 % 2 ≡ c / 128 = omega lt in
+  let p : suc left - 1 ≡ left = omega in
+  rw (e, p) refl
+
+one-bit : (front : List ℕ) (node left c : ℕ) (rest : List ℕ) (total : Option (List ℕ))
+  → 0 < left → c < 256 → Now front node left c rest total
+  → join front (read node (c / 128 ∷ (bits (left - 1) (c % 128 * 2) ++ all_bits rest))) ≡ total
+one-bit front node left c rest total h lt now =
+  ap (λ bs. join front (read node bs)) (sym (first node left c (all_bits rest) h lt)) ∙ now
+
+pub to-node : (front : List ℕ) (node left c child : ℕ) (rest : List ℕ) (total : Option (List ℕ))
+  → 0 < left → c < 256 → child ≡ next node (c / 128) → child < 256
+  → Now front node left c rest total → Now front child (left - 1) (c % 128 * 2) rest total
+to-node front node left c child rest total h lt is small now =
+  let p : ltb (next node (c / 128)) 256 ≡ true = grind (is, small) in
+  rw is (rw p at (one-bit front node left c rest total h lt now))
+
+join-onto : (front : List ℕ) (x : ℕ) (o : Option (List ℕ))
+  → join front (onto x o) ≡ join (front ++ (x ∷ [])) o
+join-onto front x none = refl
+join-onto front x (some text) = ap some (sym (append_assoc front (x ∷ []) text))
+
+at-leaf : (front : List ℕ) (node left c child : ℕ) (rest : List ℕ) (total : Option (List ℕ))
+  → 0 < left → c < 256 → child ≡ next node (c / 128) → 256 ≤ child → child < 512
+  → Now front node left c rest total
+  → join front (onto (child - 256) (read 0 (bits (left - 1) (c % 128 * 2) ++ all_bits rest))) ≡ total
+at-leaf front node left c child rest total h lt is big small now =
+  let p : ltb (next node (c / 128)) 256 ≡ false = grind (is, big) in
+  let q : ltb (next node (c / 128)) 512 ≡ true = grind (is, small) in
+  rw is (rw (p, q) at (one-bit front node left c rest total h lt now))
+
+pub to-leaf : (front : List ℕ) (node left c child : ℕ) (rest : List ℕ) (total : Option (List ℕ))
+  → 0 < left → c < 256 → child ≡ next node (c / 128) → 256 ≤ child → child < 512
+  → Now front node left c rest total
+  → Now (front ++ ((child - 256) ∷ [])) 0 (left - 1) (c % 128 * 2) rest total
+to-leaf front node left c child rest total h lt is big small now =
+  sym (join-onto front (child - 256) (read 0 (bits (left - 1) (c % 128 * 2) ++ all_bits rest)))
+  ∙ at-leaf front node left c child rest total h lt is big small now
+
+pub to-eos : (front : List ℕ) (node left c child : ℕ) (rest : List ℕ) (total : Option (List ℕ))
+  → 0 < left → c < 256 → child ≡ next node (c / 128) → 512 ≤ child
+  → Now front node left c rest total → total ≡ none
+to-eos front node left c child rest total h lt is big now =
+  let p : ltb (next node (c / 128)) 256 ≡ false = grind (is, big) in
+  let q : ltb (next node (c / 128)) 512 ≡ false = grind (is, big) in
+  sym (rw (p, q) at (one-bit front node left c rest total h lt now))
+
+longer : (front : List ℕ) (x : ℕ) (o : Option (List ℕ)) (text : List ℕ)
+  → join front (onto x o) ≡ some text → length front < length text
+longer front x none text e = absurd (cc e)
+longer front x (some rest) text e =
+  let t : front ++ (x ∷ rest) ≡ text = cc e in
+  let l : length (front ++ (x ∷ rest)) ≡ length front + length (x ∷ rest) = length-append front (x ∷ rest) in
+  let s : length (x ∷ rest) ≡ length rest + 1 = grind in
+  let r : length front < length (front ++ (x ∷ rest)) = omega (l, s) in
+  rw t at r
+
+pub to-full : (front : List ℕ) (node left c child : ℕ) (rest text : List ℕ) (total : Option (List ℕ))
+  → 0 < left → c < 256 → child ≡ next node (c / 128) → 256 ≤ child → child < 512
+  → Now front node left c rest total → total ≡ some text → length front < length text
+to-full front node left c child rest text total h lt is big small now e =
+  longer front (child - 256) (read 0 (bits (left - 1) (c % 128 * 2) ++ all_bits rest)) text
+    (at-leaf front node left c child rest total h lt is big small now ∙ e)
+
+-- After the last bit.
+at-end : (front : List ℕ) (node left c i : ℕ) (src : List ℕ) (total : Option (List ℕ))
+  → left ≡ 0 → length src ≤ i → Now front node left c (drop i src) total
+  → join front (cond (ltb node 8) (some []) none) ≡ total
+at-end front node left c i src total z done now =
+  rw (z, drop_of_length-le src done) at now
+
+pub ends-well : (front : List ℕ) (node left c i : ℕ) (src : List ℕ) (total : Option (List ℕ))
+  → left ≡ 0 → length src ≤ i → node < 8 → Now front node left c (drop i src) total → total ≡ some front
+ends-well front node left c i src total z done small now =
+  let p : ltb node 8 ≡ true = grind small in
+  sym (rw p at (at-end front node left c i src total z done now)) ∙ ap some (append-nil front)
+
+pub ends-badly : (front : List ℕ) (node left c i : ℕ) (src : List ℕ) (total : Option (List ℕ))
+  → left ≡ 0 → length src ≤ i → 8 ≤ node → Now front node left c (drop i src) total → total ≡ none
+ends-badly front node left c i src total z done big now =
+  let p : ltb node 8 ≡ false = grind big in
+  sym (rw p at (at-end front node left c i src total z done now))

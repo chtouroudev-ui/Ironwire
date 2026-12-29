@@ -6,7 +6,8 @@ says. The AnTT file is the reference; this text is a reading aid. Source:
 
 HPACK compresses the fields of HTTP/2. This is its lowest layer, and **no
 server uses it yet**: `ironwire-web` decodes HPACK with the crate `h2`. The
-Huffman code, the tables and the fields themselves come later
+[Huffman code](spec-huffman.md) has its own crate; the tables and the fields themselves
+come later
 ([ROADMAP.md](../ROADMAP.md#http2-proven-step-by-step)).
 
 ## An integer (`parse_int`, section 5.1)
@@ -48,7 +49,7 @@ One bit H, a length with a prefix of seven bits, and that many octets.
 
 A length over `max` is `Invalid` before any octet has arrived. `max` counts the
 octets as they are sent; a Huffman string can be up to 1.6 times as long once it
-is decoded, which the decoder will have to bound by itself.
+is decoded, which `crates/huffman` bounds by the room it is given.
 
 An answer of either function other than `Partial` is proven to stay the same
 whatever bytes come after (`specs/Stable.antt`).

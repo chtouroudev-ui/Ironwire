@@ -1,0 +1,112 @@
+// The Huffman code of HPACK, the compression of HTTP/2 fields (RFC 7541,
+// section 5.2 and appendix B). HTTP/2, step 3.
+
+#![targets("x86_64-linux")]
+
+ghost { from Rattle.huffman.specs.Walk use next as step_of };
+
+#[cfg(test)]
+mod tests;
+
+/// The code of appendix B as a tree. Node 0 is the root, and node `n` has
+/// its children for the bits 0 and 1 at `2 * n` and `2 * n + 1`. A child
+/// below 256 is a node; `256 + s` is the end of the code of the octet `s`,
+/// and 512 that of EOS. The first 30 nodes are those that a run of ones
+/// goes through. `proofs/Code.antt` checks it against the table of the RFC.
+pub static TREE: [u16; 512] = [
+    30, 1, 33, 2, 40, 3, 55, 4, 76, 5, 93, 6, 96, 7, 97, 8, 100, 9, 102, 10, 104, 11, 107, 12, 108,
+    13, 109, 14, 379, 15, 110, 16, 113, 17, 120, 18, 132, 19, 149, 20, 171, 21, 190, 22, 200, 23,
+    209, 24, 224, 25, 240, 26, 254, 27, 505, 28, 255, 29, 278, 512, 31, 32, 34, 35, 36, 37, 38, 39,
+    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 304, 305, 306, 353, 355, 357, 361, 367,
+    371, 372, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 288,
+    293, 301, 302, 303, 307, 308, 309, 310, 311, 312, 313, 317, 321, 351, 354, 356, 358, 359, 360,
+    364, 365, 366, 368, 370, 373, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92,
+    314, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339,
+    340, 341, 342, 343, 345, 362, 363, 369, 374, 375, 376, 377, 378, 94, 95, 294, 298, 300, 315,
+    344, 346, 98, 99, 289, 290, 296, 297, 319, 101, 295, 299, 380, 103, 291, 318, 105, 106, 256,
+    292, 320, 347, 349, 382, 350, 381, 316, 352, 111, 112, 114, 115, 116, 117, 118, 119, 348, 451,
+    464, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 384, 386, 387, 418, 440, 450, 480,
+    482, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 409, 417,
+    423, 428, 432, 433, 435, 465, 472, 473, 483, 485, 486, 150, 151, 152, 153, 154, 155, 156, 157,
+    158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 385, 388, 389, 390, 392, 402,
+    410, 412, 416, 419, 420, 425, 426, 429, 434, 437, 441, 442, 443, 445, 446, 452, 454, 484, 488,
+    489, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189,
+    257, 391, 393, 394, 395, 396, 397, 399, 403, 405, 406, 407, 408, 411, 413, 414, 421, 422, 424,
+    430, 431, 436, 438, 439, 444, 447, 453, 487, 495, 191, 192, 193, 194, 195, 196, 197, 198, 199,
+    265, 398, 400, 401, 404, 415, 427, 462, 471, 481, 492, 493, 201, 202, 203, 204, 205, 206, 207,
+    208, 455, 463, 490, 491, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223,
+    448, 449, 456, 457, 458, 461, 466, 469, 474, 475, 494, 496, 498, 499, 511, 225, 226, 227, 228,
+    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 459, 460, 467, 468, 470, 477, 478, 479,
+    497, 500, 501, 502, 503, 504, 506, 507, 508, 509, 510, 241, 242, 243, 244, 245, 246, 247, 248,
+    249, 250, 251, 252, 253, 258, 259, 260, 261, 262, 263, 264, 267, 268, 270, 271, 272, 273, 274,
+    275, 276, 277, 279, 280, 281, 282, 283, 284, 285, 286, 287, 383, 476, 266, 269,
+];
+
+/// The child of `node` for `bit`.
+#[total]
+pub fn next(node: usize, bit: usize) -> usize
+    requires { (node < 256) × (bit < 2) }
+    ensures { result ≡ step_of node bit }
+{
+    TREE[2 * node + bit] as usize
+}
+
+/// What `decode` says of a string.
+#[derive(Copy, Clone, Drop)]
+pub enum Decoded {
+    /// `Complete(n)`: the text is the first `n` bytes of the output.
+    Complete(usize),
+    /// The text is longer than the output.
+    TooLong,
+    /// Not the code of any text: EOS is in it, or its padding is longer than
+    /// seven bits or is not all ones.
+    Invalid,
+}
+
+/// Decodes `src` into the start of `out`, which bounds the text.
+#[total]
+pub fn decode(src: &[u8], out: &mut [u8]) -> Decoded
+    ensures complete {
+        (n : ℕ) → result ≡ types.Decoded.Complete n
+        → (n ≤ length out.old) × specs.IsCode src.now (take n out.new)
+    }
+    ensures too_long {
+        result ≡ types.Decoded.TooLong
+        → (text : List ℕ) → specs.IsCode src.now text → length out.old < length text
+    }
+    ensures invalid { result ≡ types.Decoded.Invalid → (text : List ℕ) → ¬ specs.IsCode src.now text }
+{
+    let mut n = 0;
+    let mut node = 0;
+    let mut i = 0;
+    // The `left` bits still to read of a byte, first in `c`.
+    let mut c: usize = 0;
+    let mut left = 0;
+    while left > 0 || i < src.len() {
+        if left == 0 {
+            c = src[i] as usize;
+            i += 1;
+            left = 8;
+        } else {
+            let child = next(node, c / 128);
+            c = c % 128 * 2;
+            left -= 1;
+            if child < 256 {
+                node = child;
+            } else if child >= 512 {
+                return Decoded::Invalid;
+            } else if n >= out.len() {
+                return Decoded::TooLong;
+            } else {
+                out[n] = (child - 256) as u8;
+                n += 1;
+                node = 0;
+            }
+        }
+    }
+    if node < 8 {
+        Decoded::Complete(n)
+    } else {
+        Decoded::Invalid
+    }
+}
