@@ -8,13 +8,7 @@ from native.Bool use of_all_below
 from native.List use get_elem?, get_or
 from std.Option use some
 from Rattle.hpacktable.specs use fields, part, static_name, static_value
-from Rattle.hpacktable.types use STARTS, TEXT
-
-unfoldable pub text : List ℕ
-text = TEXT
-
-unfoldable pub starts : List ℕ
-starts = STARTS
+from Rattle.hpacktable.specs.Text use starts, text
 
 -- What an index reads.
 pub element : (xs : List ℕ) (i x : ℕ) → get_elem? xs i ≡ some x → get_or xs i 0 ≡ x

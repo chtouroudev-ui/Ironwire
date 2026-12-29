@@ -1,6 +1,7 @@
 -- The specification of the static table of HPACK (RFC 7541, appendix A).
 -- docs/spec-hpacktable.md explains it in plain English.
 
+pub mod Text
 pub mod Allows
 
 from RattleGenerated.Prelude use List, [], cond, eqb, ℕ, ◌%◌, ◌-◌, ◌/◌, ◌∷◌

@@ -1,0 +1,11 @@
+-- The bytes of the program, for its proof. No contract of the crate names them:
+-- proofs/Static.antt shows that they are the table of specs/Lib.antt.
+
+from RattleGenerated.Prelude use List, ℕ
+from Rattle.hpacktable.types use STARTS, TEXT
+
+unfoldable pub text : List ℕ
+text = TEXT
+
+unfoldable pub starts : List ℕ
+starts = STARTS
