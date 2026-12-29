@@ -3,8 +3,9 @@
 from RattleGenerated.Prelude use
     Bool, List, [], cond, eqb, false, leb, length, ltb, true, ℕ, ◌%◌, ◌++◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌∷◌, refl
 from native.List use length-append
-from Rattle.hpack.specs use huffman, int_from, parse_int, parse_str, part, str_from
-from Rattle.hpack.types use Int, Str
+from Rattle.hpack.specs use
+    huffman, indexed, int_from, line_from, literal, parse_int, parse_line, parse_str, part, resize, str_from
+from Rattle.hpack.types use Int, Kind, Line, Str
 
 pub int_from-append : (i acc : ℕ) (buf more : List ℕ)
   → ¬ (int_from i acc buf ≡ Int.Partial)
@@ -67,3 +68,47 @@ parse_str-append max (b ∷ rest) more np =
       huffman-cons b (rest ++ more), huffman-cons b rest)
     (str_from-more max (length (b ∷ rest)) (length ((b ∷ rest) ++ more)) (leb 128 b) (parse_int 127 (b ∷ rest))
       (omega (length-append (b ∷ rest) more)) (rw (huffman-cons b rest) at np))
+
+indexed-more : (a b : Int) → (¬ (a ≡ Int.Partial) → b ≡ a) → ¬ (indexed a ≡ Line.Partial) → indexed b ≡ indexed a
+indexed-more Int.Partial b same np = absurd (np refl)
+indexed-more Int.Invalid b same np = rw (same (λ q. absurd (cc q))) refl
+indexed-more (Int.Complete n e) b same np = rw (same (λ q. absurd (cc q))) refl
+
+literal-more : (k : Kind) (a b : Int) → (¬ (a ≡ Int.Partial) → b ≡ a) → ¬ (literal k a ≡ Line.Partial)
+  → literal k b ≡ literal k a
+literal-more k Int.Partial b same np = absurd (np refl)
+literal-more k Int.Invalid b same np = rw (same (λ q. absurd (cc q))) refl
+literal-more k (Int.Complete n e) b same np = rw (same (λ q. absurd (cc q))) refl
+
+resize-more : (a b : Int) → (¬ (a ≡ Int.Partial) → b ≡ a) → ¬ (resize a ≡ Line.Partial) → resize b ≡ resize a
+resize-more Int.Partial b same np = absurd (np refl)
+resize-more Int.Invalid b same np = rw (same (λ q. absurd (cc q))) refl
+resize-more (Int.Complete n e) b same np = rw (same (λ q. absurd (cc q))) refl
+
+pub parse_line-cons : (b : ℕ) (rest : List ℕ) → parse_line (b ∷ rest) ≡ line_from b (b ∷ rest)
+parse_line-cons b rest = let e : eqb (length (b ∷ rest)) 0 ≡ false = grind in rw e refl
+
+pub parse_line-append : (buf more : List ℕ)
+  → ¬ (parse_line buf ≡ Line.Partial)
+  → parse_line (buf ++ more) ≡ parse_line buf
+parse_line-append [] more np = absurd (np refl)
+parse_line-append (b ∷ rest) more np =
+  rw (parse_line-cons b (rest ++ more), parse_line-cons b rest)
+    (step (leb 128 b) (leb 64 b) (leb 32 b) (leb 16 b) refl refl refl refl (rw (parse_line-cons b rest) at np))
+  where
+    same : (mask : ℕ) → ¬ (parse_int mask (b ∷ rest) ≡ Int.Partial)
+      → parse_int mask ((b ∷ rest) ++ more) ≡ parse_int mask (b ∷ rest)
+    same mask = parse_int-append mask (b ∷ rest) more
+    step : (p q r s : Bool) → leb 128 b ≡ p → leb 64 b ≡ q → leb 32 b ≡ r → leb 16 b ≡ s
+      → ¬ (line_from b (b ∷ rest) ≡ Line.Partial)
+      → line_from b (b ∷ (rest ++ more)) ≡ line_from b (b ∷ rest)
+    step true q r s ep eq er es n =
+      rw ep (indexed-more (parse_int 127 (b ∷ rest)) _ (same 127) (rw ep at n))
+    step false true r s ep eq er es n =
+      rw (ep, eq) (literal-more Kind.Add (parse_int 63 (b ∷ rest)) _ (same 63) (rw (ep, eq) at n))
+    step false false true s ep eq er es n =
+      rw (ep, eq, er) (resize-more (parse_int 31 (b ∷ rest)) _ (same 31) (rw (ep, eq, er) at n))
+    step false false false true ep eq er es n =
+      rw (ep, eq, er, es) (literal-more Kind.Never (parse_int 15 (b ∷ rest)) _ (same 15) (rw (ep, eq, er, es) at n))
+    step false false false false ep eq er es n =
+      rw (ep, eq, er, es) (literal-more Kind.Plain (parse_int 15 (b ∷ rest)) _ (same 15) (rw (ep, eq, er, es) at n))

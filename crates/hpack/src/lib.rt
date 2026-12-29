@@ -1,5 +1,6 @@
-// The integers and strings of HPACK, the compression of HTTP/2 fields
-// (RFC 7541, section 5). HTTP/2, step 2.
+// The integers and strings of HPACK, the compression of HTTP/2 fields, and
+// the first bytes of its field lines (RFC 7541, sections 5 and 6). HTTP/2,
+// steps 2 and 4.
 
 #![targets("x86_64-linux")]
 
@@ -127,5 +128,94 @@ pub fn parse_str(max: usize, buf: &[u8]) -> Str
                 Str::Partial
             }
         }
+    }
+}
+
+/// What to do with a literal field once it is decoded.
+#[derive(Copy, Clone, Drop)]
+pub enum Kind {
+    /// Add it to the dynamic table (section 6.2.1).
+    Add,
+    /// Do not add it (section 6.2.2).
+    Plain,
+    /// Do not add it, and whoever sends it on must not either (section 6.2.3).
+    Never,
+}
+
+/// What the start of a buffer says about a field line.
+#[derive(Copy, Clone, Drop)]
+pub enum Line {
+    /// `Indexed(i, e)`: field `i` of the tables, in the first `e` bytes.
+    Indexed(usize, usize),
+    /// `Literal(k, i, e)`: a field with the name of field `i`, or, if `i` is
+    /// 0, with a name of its own, a string at `e`. The string of its value
+    /// is next.
+    Literal(Kind, usize, usize),
+    /// `Resize(n, e)`: the dynamic table holds at most `n` from here on.
+    Resize(usize, usize),
+    /// More bytes are needed.
+    Partial,
+    /// Field 0, or a number that is not well formed.
+    Invalid,
+}
+
+#[total]
+fn literal(kind: Kind, n: Int) -> Line
+    ensures { result ≡ specs.literal kind n }
+{
+    match n {
+        Int::Complete(i, e) => Line::Literal(kind, i, e),
+        Int::Partial => Line::Partial,
+        Int::Invalid => Line::Invalid,
+    }
+}
+
+/// Reads the start of the field line at the start of `buf`, up to its first
+/// string if it has one.
+#[total]
+pub fn parse_line(buf: &[u8]) -> Line
+    ensures { result ≡ specs.parse_line buf.now }
+    ensures indexed_bounds {
+        (i e : ℕ) → result ≡ types.Line.Indexed i e → (1 ≤ i) × (1 ≤ e) × (e ≤ length buf.now)
+    }
+    ensures literal_bounds {
+        (k : types.Kind) (i e : ℕ) → result ≡ types.Line.Literal k i e → (1 ≤ e) × (e ≤ length buf.now)
+    }
+    ensures resize_bounds {
+        (n e : ℕ) → result ≡ types.Line.Resize n e → (1 ≤ e) × (e ≤ length buf.now)
+    }
+    ensures settled {
+        ¬ (specs.parse_line buf.now ≡ types.Line.Partial)
+        → (more : List ℕ) → specs.parse_line (buf.now ++ more) ≡ specs.parse_line buf.now
+    }
+{
+    if buf.len() == 0 {
+        return Line::Partial;
+    }
+    let b = buf[0];
+    if b >= 128 {
+        match parse_int(127, buf) {
+            Int::Complete(i, e) => {
+                if i == 0 {
+                    Line::Invalid
+                } else {
+                    Line::Indexed(i, e)
+                }
+            }
+            Int::Partial => Line::Partial,
+            Int::Invalid => Line::Invalid,
+        }
+    } else if b >= 64 {
+        literal(Kind::Add, parse_int(63, buf))
+    } else if b >= 32 {
+        match parse_int(31, buf) {
+            Int::Complete(n, e) => Line::Resize(n, e),
+            Int::Partial => Line::Partial,
+            Int::Invalid => Line::Invalid,
+        }
+    } else if b >= 16 {
+        literal(Kind::Never, parse_int(15, buf))
+    } else {
+        literal(Kind::Plain, parse_int(15, buf))
     }
 }

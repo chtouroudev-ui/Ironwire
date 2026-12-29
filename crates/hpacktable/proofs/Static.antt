@@ -1,0 +1,95 @@
+-- The bytes of the program are those of the table of RFC 7541, appendix A.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], drop, eqb, false, leb, take, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌,
+    ◌∷◌, refl
+from native.Bool use of_all_below
+from native.List use get_elem?, get_or
+from std.Option use some
+from Rattle.hpacktable.specs use fields, part, static_name, static_value
+from Rattle.hpacktable.types use STARTS, TEXT
+
+unfoldable pub text : List ℕ
+text = TEXT
+
+unfoldable pub starts : List ℕ
+starts = STARTS
+
+-- What an index reads.
+pub element : (xs : List ℕ) (i x : ℕ) → get_elem? xs i ≡ some x → get_or xs i 0 ≡ x
+element [] i x h = absurd (cc h)
+element (y ∷ ys) zero x h = cc h
+element (y ∷ ys) (suc i) x h = element ys i x h
+
+abbrev same : List ℕ → List ℕ → Bool
+same [] [] = true
+same [] (y ∷ ys) = false
+same (x ∷ xs) [] = false
+same (x ∷ xs) (y ∷ ys) = eqb x y && same xs ys
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true true e = (refl, refl)
+both true false e = absurd (cc e)
+both false b e = absurd (cc e)
+
+are-same : (xs ys : List ℕ) → same xs ys ≡ true → xs ≡ ys
+are-same [] [] e = refl
+are-same [] (y ∷ ys) e = absurd (cc e)
+are-same (x ∷ xs) [] e = absurd (cc e)
+are-same (x ∷ xs) (y ∷ ys) e =
+  let is = both (eqb x y) (same xs ys) e in
+  let h : x ≡ y = grind is.0 in
+  rw (h, are-same xs ys is.1) refl
+
+abbrev start : ℕ → ℕ
+start k = get_or starts k 0
+
+abbrev fine : ℕ → Bool
+fine k =
+  (leb (start k) (start (k + 1)) && leb (start (k + 1)) 684)
+  && same (take (start (k + 1) - start k) (drop (start k) text)) (part k)
+
+all_fine : (k : ℕ) → k < 122 → fine k ≡ true
+unfolding text starts part fields
+all_fine = of_all_below 122 fine refl
+
+ordered : (k : ℕ) → k < 122 → (start k ≤ start (k + 1)) × (start (k + 1) ≤ 684)
+ordered k h =
+  let o = both (leb (start k) (start (k + 1)) && leb (start (k + 1)) 684)
+    (same (take (start (k + 1) - start k) (drop (start k) text)) (part k)) (all_fine k h) in
+  let is = both (leb (start k) (start (k + 1))) (leb (start (k + 1)) 684) o.0 in
+  (grind is.0, grind is.1)
+
+parted : (k : ℕ) → k < 122 → take (start (k + 1) - start k) (drop (start k) text) ≡ part k
+parted k h =
+  let o = both (leb (start k) (start (k + 1)) && leb (start (k + 1)) 684)
+    (same (take (start (k + 1) - start k) (drop (start k) text)) (part k)) (all_fine k h) in
+  are-same (take (start (k + 1) - start k) (drop (start k) text)) (part k) o.1
+
+pub in-order : (k a b : ℕ) → k < 122 → get_elem? starts k ≡ some a → get_elem? starts (k + 1) ≡ some b
+  → (a ≤ b) × (b ≤ 684)
+in-order k a b h p q =
+  let r = ordered k h in
+  rw (element starts k a p, element starts (k + 1) b q) at r
+
+pub is-part : (k a b : ℕ) → k < 122 → get_elem? starts k ≡ some a → get_elem? starts (k + 1) ≡ some b
+  → take (b - a) (drop a text) ≡ part k
+is-part k a b h p q =
+  let r = parted k h in
+  rw (element starts k a p, element starts (k + 1) b q) at r
+
+-- Names have the even numbers, and values the odd ones.
+pub name-part : (i : ℕ) → 1 ≤ i → part (2 * i - 2) ≡ static_name i
+unfolding part static_name
+name-part i h =
+  let m : (2 * i - 2) % 2 ≡ 0 = omega h in
+  let d : (2 * i - 2) / 2 ≡ i - 1 = omega h in
+  rw (m, d) refl
+
+pub value-part : (i : ℕ) → 1 ≤ i → part (2 * i - 1) ≡ static_value i
+unfolding part static_value
+value-part i h =
+  let m : (2 * i - 1) % 2 ≡ 1 = omega h in
+  let d : (2 * i - 1) / 2 ≡ i - 1 = omega h in
+  rw (m, d) refl

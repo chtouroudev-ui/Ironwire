@@ -48,3 +48,47 @@ fn strings() {
     check(matches!(parse_str(2, &[3]), Str::Invalid) && matches!(parse_str(100, &[127, 0]), Str::Invalid));
     check(matches!(parse_str(100, &[255, 255, 255, 255, 255]), Str::Invalid));
 }
+
+fn is_indexed(buf: &[u8], index: usize, end: usize) -> bool {
+    match parse_line(buf) {
+        Line::Indexed(i, e) => i == index && e == end,
+        _ => false,
+    }
+}
+
+fn is_resize(buf: &[u8], size: usize, end: usize) -> bool {
+    match parse_line(buf) {
+        Line::Resize(n, e) => n == size && e == end,
+        _ => false,
+    }
+}
+
+fn number(kind: Kind) -> usize {
+    match kind {
+        Kind::Add => 0,
+        Kind::Plain => 1,
+        Kind::Never => 2,
+    }
+}
+
+fn is_literal(buf: &[u8], kind: Kind, index: usize, end: usize) -> bool {
+    match parse_line(buf) {
+        Line::Literal(k, i, e) => number(k) == number(kind) && i == index && e == end,
+        _ => false,
+    }
+}
+
+#[test]
+fn lines() {
+    // The first bytes of RFC 7541, appendix C.2.
+    check(is_literal(&[0x40, 0x0a], Kind::Add, 0, 1) && is_literal(&[0x04, 0x0c], Kind::Plain, 4, 1));
+    check(is_literal(&[0x10, 0x08], Kind::Never, 0, 1) && is_indexed(&[0x82], 2, 1));
+    // Longer numbers, and new sizes for the table.
+    check(is_indexed(&[0xff, 0x00], 127, 2) && is_literal(&[0x7f, 0x01], Kind::Add, 64, 2));
+    check(is_literal(&[0x1f, 0x02], Kind::Never, 17, 2) && is_literal(&[0x0f, 0x02], Kind::Plain, 17, 2));
+    check(is_resize(&[0x20], 0, 1) && is_resize(&[0x3f, 0xe1, 0x1f], 4096, 3));
+    // Field 0, a number that is too long, and lines cut short.
+    check(matches!(parse_line(&[0x80]), Line::Invalid));
+    check(matches!(parse_line(&[0x3f, 255, 255, 255, 255]), Line::Invalid));
+    check(matches!(parse_line(&[]), Line::Partial) && matches!(parse_line(&[0xff, 0x80]), Line::Partial));
+}

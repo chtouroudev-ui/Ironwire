@@ -553,8 +553,11 @@ request over HTTP/2 meets proven code that it did not meet before.
    overflow, no length over the limit, and what the RFC's encoder writes is read back. (Done.)
 3. **The Huffman code** of those strings (`crates/huffman`, [spec](docs/spec-huffman.md); RFC 7541,
    section 5.2 and appendix B): bad padding refused, and a bound on what is decoded. (Done.)
-4. **The HPACK decoder** with its tables: the dynamic one never larger than its limit, and a bound on the
-   whole list of fields.
+4. **The HPACK decoder** with its tables, in three parts:
+   - The start of a field line (`parse_line` in `crates/hpack`; RFC 7541, section 6) and the static table
+     (`crates/hpacktable`, [spec](docs/spec-hpacktable.md); appendix A). (Done.)
+   - The dynamic table, never larger than its limit.
+   - A whole block of fields, with a bound on what it decodes to.
 5. **The states of a stream**, with limits on open streams, resets and CONTINUATION, and flow control.
 
 **To use step 1**, export it in `ffi/`, and let `ironwire-web` count frames with it (`Frames` in

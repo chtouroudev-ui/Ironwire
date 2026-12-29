@@ -2,12 +2,12 @@
 -- number, for every number that four bytes after the prefix can hold.
 
 from RattleGenerated.Prelude use
-    Bool, List, false, ltb, true, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, refl
+    Bool, List, [], eqb, false, leb, ltb, true, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, refl
 from native.Nat use mod-eq_of_lt
 from std.Path use ◌∙◌
-from Rattle.hpack.specs use encode_int, groups, int_from, parse_int, part
-from Rattle.hpack.specs.Stable use parse_int-cons
-from Rattle.hpack.types use Int
+from Rattle.hpack.specs use encode_int, groups, int_from, parse_int, parse_line, part, tagged
+from Rattle.hpack.specs.Stable use parse_int-cons, parse_line-cons
+from Rattle.hpack.types use Int, Kind, Line
 
 -- One group: the last, or one that says that another follows.
 last-group : (i acc c : ℕ) (rest : List ℕ) → c < 128
@@ -78,3 +78,73 @@ int-reads mask n more h = step (ltb n mask) refl
       let later = read0 mask (n - mask) more (omega (h, big)) in
       let sum : mask + (n - mask) ≡ n = omega big in
       (later.0, rw (e, parse_int-cons mask mask (groups 4 (n - mask) ++ more), m, full) (rw sum at later.1))
+
+-- ---- field lines
+
+-- Bits above the prefix change nothing.
+above : (tag mask b : ℕ) (rest : List ℕ) → (tag + b) % (mask + 1) ≡ b % (mask + 1)
+  → parse_int mask ((tag + b) ∷ rest) ≡ parse_int mask (b ∷ rest)
+above tag mask b rest e = rw (parse_int-cons mask (tag + b) rest, parse_int-cons mask b rest, e) refl
+
+-- What an encoder writes for each kind of line is read as that line.
+starts : (mask n : ℕ) → (b : ℕ) × (rest : List ℕ) × (encode_int mask n ≡ b ∷ rest) × (b ≤ mask)
+starts mask n = step (ltb n mask) refl
+  where
+    step : (p : Bool) → ltb n mask ≡ p → (b : ℕ) × (rest : List ℕ) × (encode_int mask n ≡ b ∷ rest) × (b ≤ mask)
+    step true e = (n, [], rw e refl, grind e)
+    step false e = (mask, groups 4 (n - mask), rw e refl, omega)
+
+pub indexed-reads : (i : ℕ) (more : List ℕ) → 1 ≤ i → i < 127 + 268435456
+  → (e : ℕ) × (parse_line (tagged 128 (encode_int 127 i) ++ more) ≡ Line.Indexed i e)
+indexed-reads i more one h =
+  let s = starts 127 i in
+  let r = int-reads 127 i more h in
+  let r2 = rw s.2 at r.1 in
+  let p : leb 128 (128 + s.0) ≡ true = grind in
+  let z : eqb i 0 ≡ false = grind one in
+  (r.0, rw (s.2, parse_line-cons (128 + s.0) (s.1 ++ more), p, above 128 127 s.0 (s.1 ++ more) omega, r2, z) refl)
+
+pub add-reads : (i : ℕ) (more : List ℕ) → i < 63 + 268435456
+  → (e : ℕ) × (parse_line (tagged 64 (encode_int 63 i) ++ more) ≡ Line.Literal Kind.Add i e)
+add-reads i more h =
+  let s = starts 63 i in
+  let r = int-reads 63 i more h in
+  let r2 = rw s.2 at r.1 in
+  let p : leb 128 (64 + s.0) ≡ false = grind s.3 in
+  let q : leb 64 (64 + s.0) ≡ true = grind in
+  (r.0, rw (s.2, parse_line-cons (64 + s.0) (s.1 ++ more), p, q, above 64 63 s.0 (s.1 ++ more) omega, r2) refl)
+
+pub resize-reads : (n : ℕ) (more : List ℕ) → n < 31 + 268435456
+  → (e : ℕ) × (parse_line (tagged 32 (encode_int 31 n) ++ more) ≡ Line.Resize n e)
+resize-reads n more h =
+  let s = starts 31 n in
+  let r = int-reads 31 n more h in
+  let r2 = rw s.2 at r.1 in
+  let p : leb 128 (32 + s.0) ≡ false = grind s.3 in
+  let q : leb 64 (32 + s.0) ≡ false = grind s.3 in
+  let t : leb 32 (32 + s.0) ≡ true = grind in
+  (r.0, rw (s.2, parse_line-cons (32 + s.0) (s.1 ++ more), p, q, t, above 32 31 s.0 (s.1 ++ more) omega, r2) refl)
+
+pub never-reads : (i : ℕ) (more : List ℕ) → i < 15 + 268435456
+  → (e : ℕ) × (parse_line (tagged 16 (encode_int 15 i) ++ more) ≡ Line.Literal Kind.Never i e)
+never-reads i more h =
+  let s = starts 15 i in
+  let r = int-reads 15 i more h in
+  let r2 = rw s.2 at r.1 in
+  let p : leb 128 (16 + s.0) ≡ false = grind s.3 in
+  let q : leb 64 (16 + s.0) ≡ false = grind s.3 in
+  let t : leb 32 (16 + s.0) ≡ false = grind s.3 in
+  let u : leb 16 (16 + s.0) ≡ true = grind in
+  (r.0, rw (s.2, parse_line-cons (16 + s.0) (s.1 ++ more), p, q, t, u, above 16 15 s.0 (s.1 ++ more) omega, r2) refl)
+
+pub plain-reads : (i : ℕ) (more : List ℕ) → i < 15 + 268435456
+  → (e : ℕ) × (parse_line (encode_int 15 i ++ more) ≡ Line.Literal Kind.Plain i e)
+plain-reads i more h =
+  let s = starts 15 i in
+  let r = int-reads 15 i more h in
+  let r2 = rw s.2 at r.1 in
+  let p : leb 128 s.0 ≡ false = grind s.3 in
+  let q : leb 64 s.0 ≡ false = grind s.3 in
+  let t : leb 32 s.0 ≡ false = grind s.3 in
+  let u : leb 16 s.0 ≡ false = grind s.3 in
+  (r.0, rw (s.2, parse_line-cons s.0 (s.1 ++ more), p, q, t, u, r2) refl)

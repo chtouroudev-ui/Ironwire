@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# HTTP/2, step 4: the tables of HPACK (RFC 7541, section 2.3).
+rattle_library(
+    name = "hpacktable",
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "tests",
+    size = "small",
+    crate = ":hpacktable",
+)
