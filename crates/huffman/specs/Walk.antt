@@ -1,0 +1,57 @@
+-- Reading the code with the tree of the program, bit by bit. No contract of
+-- the crate says this: proofs/Code.antt shows that it is the code of
+-- specs/Lib.antt.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, [], cond, drop, length, ltb, take, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌
+from native.List use get_or
+from std.Option use Option, none, some
+from Rattle.huffman.types use TREE
+
+unfoldable pub tree : List ℕ
+tree = TREE
+
+unfoldable pub next : ℕ → ℕ → ℕ
+next node bit = get_or tree (2 * node + bit) 0
+
+-- One octet in front of a text, if there is one.
+abbrev pub onto : ℕ → Option (List ℕ) → Option (List ℕ)
+onto x none = none
+onto x (some text) = some (x ∷ text)
+
+abbrev pub join : List ℕ → Option (List ℕ) → Option (List ℕ)
+join front none = none
+join front (some text) = some (front ++ text)
+
+-- The text that the bits give from `node` on.
+abbrev pub read : ℕ → List ℕ → Option (List ℕ)
+read node [] = cond (ltb node 8) (some []) none
+read node (b ∷ bs) =
+  cond (ltb (next node b) 256) (read (next node b) bs)
+    (cond (ltb (next node b) 512) (onto (next node b - 256) (read 0 bs)) none)
+
+-- The `left` bits that a byte still has, first in `c`.
+abbrev pub bits : ℕ → ℕ → List ℕ
+bits zero c = []
+bits (suc left) c = c / 128 % 2 ∷ bits left (c % 128 * 2)
+
+abbrev pub all_bits : List ℕ → List ℕ
+all_bits [] = []
+all_bits (b ∷ rest) = bits 8 b ++ all_bits rest
+
+-- `front` is written, `left` bits are left in `c`, and then the bytes `rest`.
+-- Read from `node` on, they give what all of the string gives, `total`.
+abbrev pub Now : List ℕ → ℕ → ℕ → ℕ → List ℕ → Option (List ℕ) → Type 0
+Now front node left c rest total = join front (read node (bits left c ++ all_bits rest)) ≡ total
+
+-- The invariant of `decode`: `n` octets are written in `out`, which was
+-- `start`, and `i` bytes of `src` are fetched.
+abbrev pub Inv : (src out start : List ℕ) (n node i c left : ℕ) → Type 0
+Inv src out start n node i c left =
+  Now (take n out) node left c (drop i src) (read 0 (all_bits src))
+  × (n ≤ length out)
+  × (length out ≡ length start)
+  × (node < 256)
+  × (i ≤ length src)
+  × (c < 256)

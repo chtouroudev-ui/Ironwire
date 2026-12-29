@@ -551,8 +551,8 @@ request over HTTP/2 meets proven code that it did not meet before.
    - Gate: `bazel build` checks it with no admitted proof and no added axiom.
 2. **HPACK integers and strings** (`crates/hpack`, [spec](docs/spec-hpack.md); RFC 7541, section 5): no
    overflow, no length over the limit, and what the RFC's encoder writes is read back. (Done.)
-3. **The Huffman code** of those strings (RFC 7541, section 5.2 and appendix B): bad padding refused, and a
-   bound on what is decoded.
+3. **The Huffman code** of those strings (`crates/huffman`, [spec](docs/spec-huffman.md); RFC 7541,
+   section 5.2 and appendix B): bad padding refused, and a bound on what is decoded. (Done.)
 4. **The HPACK decoder** with its tables: the dynamic one never larger than its limit, and a bound on the
    whole list of fields.
 5. **The states of a stream**, with limits on open streams, resets and CONTINUATION, and flow control.
