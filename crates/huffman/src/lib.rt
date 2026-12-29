@@ -81,7 +81,7 @@ pub fn decode(src: &[u8], out: &mut [u8]) -> Decoded
     let mut i = 0;
     // The `left` bits still to read of a byte, first in `c`.
     let mut c: usize = 0;
-    let mut left = 0;
+    let mut left: usize = 0;
     while left > 0 || i < src.len() {
         if left == 0 {
             c = src[i] as usize;

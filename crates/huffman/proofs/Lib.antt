@@ -15,4 +15,4 @@ pub ruleset default_tactic = (auto)
 
 pub next-returns {𝓁} : next-returns-goal {𝓁}
 unfolding next tree
-next-returns known = sym (element _ (2 * known.args.node + known.args.bit) _ known.element-value.is)
+next-returns known = sym (element tree (2 * known.args.node + known.args.bit) _ known.element-value.is)
