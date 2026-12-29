@@ -3,8 +3,11 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.hpacktable.crate.needs use
-    part-returns-goal, static_name-returns-goal, static_value-returns-goal
-from Rattle.hpacktable.crate.proofs.Static use is-part, name-part, value-part
+    add-returns-clause-added-goal, pair-returns-goal, part-returns-goal, static_name-returns-goal,
+    static_value-returns-goal, write-loop-i-init-goal, write-loop-i-preserved-goal, write-returns-goal
+from Rattle.hpacktable.crate.proofs.Dynamic use all-added, copied, write-end, write-next, write-start
+from Rattle.hpacktable.crate.proofs.Static use element, is-part, name-part, value-part
+from RattleGenerated.Prelude use length, refl, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
 from Rattle.hpacktable.specs.Text use starts, text
 from std.Path use ◌∙◌
 
@@ -25,3 +28,47 @@ static_name-returns known = known.part.ensures.value ∙ name-part known.args.i 
 
 pub static_value-returns {𝓁} : static_value-returns-goal {𝓁}
 static_value-returns known = known.part.ensures.value ∙ value-part known.args.i known.requires.0
+
+pub pair-returns {𝓁} : pair-returns-goal {𝓁}
+pair-returns known =
+  let bytes = known.args.bytes.now in
+  rw (element bytes known.args.at _ known.element-bytes.is,
+      element bytes (known.args.at + 1) _ known.element-bytes-2.is) refl
+
+pub write-loop-i-init {𝓁} : write-loop-i-init-goal {𝓁}
+write-loop-i-init known = (write-start known.args.out.old known.args.bytes.now known.args.at, omega)
+
+pub write-loop-i-preserved {𝓁} : write-loop-i-preserved-goal {𝓁}
+write-loop-i-preserved known =
+  let now = known.loop-i in
+  (rw (now.invariant.0, known.i.is)
+      (write-next known.args.out.old known.args.bytes.now known.args.at now.i known.element-bytes.value
+        known.requires known.element-bytes.is),
+    omega (known.i.is, known.loop-i-test.is, known.len.ensures.value))
+
+pub write-returns {𝓁} : write-returns-goal {𝓁}
+write-returns known =
+  let now = known.loop-i in
+  let all : length known.args.bytes.now ≤ now.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  known.end-out ∙ now.invariant.0
+  ∙ write-end known.args.out.old known.args.bytes.now known.args.at now.i all now.invariant.1
+
+pub add-returns-clause-added {𝓁} : add-returns-clause-added-goal {𝓁}
+add-returns-clause-added known = λ table holds.
+  let old = known.args.store.old in
+  let bytes = known.index.result.now in
+  let n = known.len-n.result in
+  let v = known.len-v.result in
+  let k = known.resize-k.result in
+  let is = known.index.ensures.value in
+  let copy = known.copy_within.ensures.value in
+  let bounds = known.resize-k.ensures.in_bounds in
+  let at = rw (copy.2, copy.3) at copy.7 in
+  rw known.end-store
+    (all-added old bytes known.borrow-copy_within.new known.borrow-write.new known.borrow-write-2.new
+      known.borrow-write-3.new known.args.name.now known.args.value.now n v k known.args.used known.args.limit table
+      known.len-n.ensures.value known.len-v.ensures.value is known.requires.0 known.requires.1
+      (omega known.if-n-limit.is) bounds.0 bounds.1
+      (copied old known.borrow-copy_within.new (4 + n + v) k (k - 0) omega at)
+      known.write.ensures.value known.write-2.ensures.value known.write-3.ensures.value
+      (known.resize-k.ensures.kept table (is ∙ holds)))

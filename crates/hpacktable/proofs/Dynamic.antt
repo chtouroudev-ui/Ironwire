@@ -7,7 +7,8 @@ from RattleGenerated.Prelude use
     ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, refl
 from native.List use
     drop-drop, drop-eq-get_or-cons, drop_left, get_elem?, get_or, get_or-drop, length-append, length-drop,
-    length-take_of_le, set, take-add, take-take, take_left
+    length-take_of_le, set, take-add, take-append-drop, take-length,
+    take-take, take_left
 from std.Option use some
 from std.List use append-nil, append_assoc
 from std.Path use ap, sym, ◌∙◌
@@ -354,3 +355,36 @@ write-next old bytes at i x h is =
   ∙ append_assoc (take at old) (take i bytes) (x ∷ rest)
   ∙ ap (λ r. take at old ++ r) (sym (append_assoc (take i bytes) (x ∷ []) rest))
   ∙ ap (λ r. take at old ++ (r ++ rest)) (sym t)
+
+pub write-start : (old bytes : List ℕ) (at : ℕ) → old ≡ take at old ++ (take 0 bytes ++ drop (at + 0) old)
+write-start old bytes at =
+  let z : at + 0 ≡ at = omega in
+  rw z (sym (take-append-drop at old))
+
+pub write-end : (old bytes : List ℕ) (at i : ℕ) → length bytes ≤ i → i ≤ length bytes
+  → take at old ++ (take i bytes ++ drop (at + i) old) ≡ over old at bytes
+write-end old bytes at i low high =
+  let e : i ≡ length bytes = omega (low, high) in
+  rw (e, take-length bytes) refl
+
+-- ---- `add`, in the variables of the program
+
+pub copied : (old new : List ℕ) (to k d : ℕ) → d ≡ k
+  → new ≡ take to old ++ (take d (drop 0 old) ++ drop (to + d) old) → new ≡ moved old to k
+copied old new to k d e is = is ∙ rw e refl
+
+pub all-added : (old bytes m w1 w2 w3 name value : List ℕ) (n v k used limit : ℕ) (table : List Field)
+  → n ≡ length name → v ≡ length value → bytes ≡ take used old → used ≤ length old
+  → limit ≤ length old → n + v + 32 ≤ limit → k ≤ length bytes → k ≤ limit - (n + v + 32)
+  → m ≡ moved old (4 + n + v) k → w1 ≡ over m 0 (lengths n v) → w2 ≡ over w1 4 name
+  → w3 ≡ over w2 (4 + n) value
+  → take k bytes ≡ stored_all (keep (limit - (n + v + 32)) table)
+  → take (4 + n + v + k) w3 ≡ stored_all (keep limit ((name, value) ∷ table))
+all-added old bytes m w1 w2 w3 name value n v k used limit table nn vv eb u1 u2 fit k1 k2 em e1 e2 e3 kept =
+  let all : w3 ≡ over (over (over (moved old (4 + n + v) k) 0 (lengths n v)) 4 name) (4 + n) value =
+    rw (e3, e2, e1, em) refl in
+  let within : k ≤ used = omega (k1, ap length eb, length-take_of_le used old u1) in
+  let room : 4 + length name + length value + k ≤ length old = omega (nn, vv, fit, k2, u2) in
+  let fit2 : length name + length value + 32 ≤ limit = omega (nn, vv, fit) in
+  let kept2 = rw (nn, vv, eb) at kept in
+  rw (all, nn, vv) (added old used k limit name value table room within fit2 kept2)

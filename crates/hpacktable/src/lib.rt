@@ -89,7 +89,7 @@ pub fn resize(bytes: &[u8], limit: usize) -> usize
 {
     let mut pos = 0;
     let mut room = limit;
-    while bytes.len() - pos >= 4 {
+    while pos + 4 <= bytes.len() {
         let n = pair(bytes, pos);
         let v = pair(bytes, pos + 2);
         // The second is never so for a table that these functions wrote.
@@ -130,7 +130,7 @@ pub fn lookup(bytes: &[u8], index: usize) -> Entry
 {
     let mut pos = 0;
     let mut left = index;
-    while bytes.len() - pos >= 4 {
+    while pos + 4 <= bytes.len() {
         let n = pair(bytes, pos);
         let v = pair(bytes, pos + 2);
         // Never so for a table that these functions wrote.
@@ -173,7 +173,7 @@ pub fn add(store: &mut [u8], used: usize, limit: usize, name: &[u8], value: &[u8
 {
     let n = name.len();
     let v = value.len();
-    if n + v + 32 > limit {
+    if n > limit || v > limit || n + v + 32 > limit {
         return 0;
     }
     let k = resize(&store[..used], limit - (n + v + 32));
