@@ -1,0 +1,50 @@
+use super::*;
+
+fn check(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+fn is_int(mask: usize, buf: &[u8], value: usize, end: usize) -> bool {
+    if mask > 255 {
+        return false;
+    }
+    match parse_int(mask, buf) {
+        Int::Complete(n, e) => n == value && e == end,
+        _ => false,
+    }
+}
+
+fn is_str(max: usize, buf: &[u8], coded: bool, start: usize, len: usize) -> bool {
+    match parse_str(max, buf) {
+        Str::Complete(h, s, n) => h == coded && s == start && n == len,
+        _ => false,
+    }
+}
+
+#[test]
+fn integers() {
+    // RFC 7541, appendix C.1.
+    check(is_int(31, &[10], 10, 1) && is_int(31, &[31, 154, 10], 1337, 3) && is_int(255, &[42], 42, 1));
+    // The bits above the prefix are left out, and what follows too.
+    check(is_int(31, &[234, 99], 10, 1) && is_int(31, &[255, 154, 10, 99], 1337, 3));
+    check(is_int(127, &[126], 126, 1) && is_int(127, &[127, 0], 127, 2) && is_int(127, &[127, 1], 128, 2));
+    // Zeros at the end are allowed, up to four bytes.
+    check(is_int(127, &[127, 128, 128, 128, 0], 127, 5));
+    check(is_int(255, &[255, 255, 255, 255, 127], 268435710, 5));
+    check(matches!(parse_int(127, &[127, 255, 255, 255, 255]), Int::Invalid));
+    check(matches!(parse_int(127, &[127, 128, 128, 128, 128, 0]), Int::Invalid));
+    check(matches!(parse_int(127, &[]), Int::Partial) && matches!(parse_int(127, &[127]), Int::Partial));
+    check(matches!(parse_int(127, &[127, 255, 255, 255]), Int::Partial));
+}
+
+#[test]
+fn strings() {
+    check(is_str(100, &[3, 97, 98, 99], false, 1, 3) && is_str(100, &[3, 97, 98, 99, 7], false, 1, 3));
+    check(is_str(100, &[0], false, 1, 0) && is_str(100, &[130, 1, 2], true, 1, 2));
+    check(matches!(parse_str(100, &[3, 97, 98]), Str::Partial) && matches!(parse_str(100, &[]), Str::Partial));
+    // Refused before its octets are there.
+    check(matches!(parse_str(2, &[3]), Str::Invalid) && matches!(parse_str(100, &[127, 0]), Str::Invalid));
+    check(matches!(parse_str(100, &[255, 255, 255, 255, 255]), Str::Invalid));
+}

@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.hpack.crate.needs use
+    parse_int-returns-clause-settled-goal, parse_str-returns-clause-settled-goal
+from Rattle.hpack.specs.Stable use parse_int-append, parse_str-append
+
+pub mod Roundtrip
+
+pub ruleset default_tactic = (with_elements)
+
+-- A decided answer never changes when more bytes arrive: see specs/Stable.antt.
+pub parse_int-returns-clause-settled {𝓁} : parse_int-returns-clause-settled-goal {𝓁}
+parse_int-returns-clause-settled known = λ np more. parse_int-append known.args.mask known.args.buf.now more np
+
+pub parse_str-returns-clause-settled {𝓁} : parse_str-returns-clause-settled-goal {𝓁}
+parse_str-returns-clause-settled known = λ np more. parse_str-append known.args.max known.args.buf.now more np

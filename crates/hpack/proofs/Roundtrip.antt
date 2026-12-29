@@ -1,0 +1,80 @@
+-- What the encoder of RFC 7541, section 5.1 writes is read back as the same
+-- number, for every number that four bytes after the prefix can hold.
+
+from RattleGenerated.Prelude use
+    Bool, List, false, ltb, true, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, refl
+from native.Nat use mod-eq_of_lt
+from std.Path use ◌∙◌
+from Rattle.hpack.specs use encode_int, groups, int_from, parse_int, part
+from Rattle.hpack.specs.Stable use parse_int-cons
+from Rattle.hpack.types use Int
+
+-- One group: the last, or one that says that another follows.
+last-group : (i acc c : ℕ) (rest : List ℕ) → c < 128
+  → int_from i acc (c ∷ rest) ≡ Int.Complete (acc + part c i) (i + 2)
+last-group i acc c rest h = let e : ltb c 128 ≡ true = grind h in rw e refl
+
+next-group : (i acc c : ℕ) (rest : List ℕ) → i < 3
+  → int_from i acc ((128 + c) ∷ rest) ≡ int_from (i + 1) (acc + part c i) rest
+next-group i acc c rest h =
+  let e : ltb (128 + c) 128 ≡ false = grind in
+  let f : ltb i 3 ≡ true = grind h in
+  let g : 128 + c - 128 ≡ c = omega in
+  rw (e, f, g) refl
+
+-- `buf` is read, from byte `i` after the prefix, as the value `n`.
+abbrev Reads : ℕ → ℕ → List ℕ → ℕ → Type 0
+Reads i acc buf n = (e : ℕ) × (int_from i acc buf ≡ Int.Complete n e)
+
+read3 : (acc n : ℕ) (more : List ℕ) → n < 128 → Reads 3 acc (groups 1 n ++ more) (acc + n * 2097152)
+read3 acc n more h =
+  let e : ltb n 128 ≡ true = grind h in
+  (5, rw e (last-group 3 acc n more h))
+
+read2 : (acc n : ℕ) (more : List ℕ) → n < 16384 → Reads 2 acc (groups 2 n ++ more) (acc + n * 16384)
+read2 acc n more h = step (ltb n 128) refl
+  where
+    step : (b : Bool) → ltb n 128 ≡ b → Reads 2 acc (groups 2 n ++ more) (acc + n * 16384)
+    step true e = (4, rw e (last-group 2 acc n more (grind e)))
+    step false e =
+      let later = read3 (acc + n % 128 * 16384) (n / 128) more omega in
+      let sum : acc + n % 128 * 16384 + n / 128 * 2097152 ≡ acc + n * 16384 = omega in
+      (later.0, rw e (next-group 2 acc (n % 128) (groups 1 (n / 128) ++ more) omega ∙ rw sum at later.1))
+
+read1 : (acc n : ℕ) (more : List ℕ) → n < 2097152 → Reads 1 acc (groups 3 n ++ more) (acc + n * 128)
+read1 acc n more h = step (ltb n 128) refl
+  where
+    step : (b : Bool) → ltb n 128 ≡ b → Reads 1 acc (groups 3 n ++ more) (acc + n * 128)
+    step true e = (3, rw e (last-group 1 acc n more (grind e)))
+    step false e =
+      let later = read2 (acc + n % 128 * 128) (n / 128) more omega in
+      let sum : acc + n % 128 * 128 + n / 128 * 16384 ≡ acc + n * 128 = omega in
+      (later.0, rw e (next-group 1 acc (n % 128) (groups 2 (n / 128) ++ more) omega ∙ rw sum at later.1))
+
+read0 : (acc n : ℕ) (more : List ℕ) → n < 268435456 → Reads 0 acc (groups 4 n ++ more) (acc + n)
+read0 acc n more h = step (ltb n 128) refl
+  where
+    step : (b : Bool) → ltb n 128 ≡ b → Reads 0 acc (groups 4 n ++ more) (acc + n)
+    step true e = (2, rw e (last-group 0 acc n more (grind e)))
+    step false e =
+      let later = read1 (acc + n % 128) (n / 128) more omega in
+      let sum : acc + n % 128 + n / 128 * 128 ≡ acc + n = omega in
+      (later.0, rw e (next-group 0 acc (n % 128) (groups 3 (n / 128) ++ more) omega ∙ rw sum at later.1))
+
+-- The theorem, whatever bytes follow. A prefix of N bits has the largest value
+-- `mask`; the bits above it are 0 here.
+pub int-reads : (mask n : ℕ) (more : List ℕ) → n < mask + 268435456
+  → (e : ℕ) × (parse_int mask (encode_int mask n ++ more) ≡ Int.Complete n e)
+int-reads mask n more h = step (ltb n mask) refl
+  where
+    step : (b : Bool) → ltb n mask ≡ b → (e : ℕ) × (parse_int mask (encode_int mask n ++ more) ≡ Int.Complete n e)
+    step true e =
+      let m : n % (mask + 1) ≡ n = mod-eq_of_lt (grind e) in
+      (1, rw (e, parse_int-cons mask n more, m, e) refl)
+    step false e =
+      let m : mask % (mask + 1) ≡ mask = mod-eq_of_lt omega in
+      let full : ltb mask mask ≡ false = grind in
+      let big : mask ≤ n = grind e in
+      let later = read0 mask (n - mask) more (omega (h, big)) in
+      let sum : mask + (n - mask) ≡ n = omega big in
+      (later.0, rw (e, parse_int-cons mask mask (groups 4 (n - mask) ++ more), m, full) (rw sum at later.1))

@@ -1,0 +1,131 @@
+// The integers and strings of HPACK, the compression of HTTP/2 fields
+// (RFC 7541, section 5). HTTP/2, step 2.
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+/// What the start of a buffer says about an integer.
+#[derive(Copy, Clone, Drop)]
+pub enum Int {
+    /// `Complete(n, e)`: the value is `n`, in the first `e` bytes.
+    Complete(usize, usize),
+    /// More bytes are needed.
+    Partial,
+    /// More than four bytes after the prefix.
+    Invalid,
+}
+
+/// What the seven bits `c` are worth in byte `i` after the prefix.
+#[total]
+pub fn part(c: u8, i: usize) -> usize
+    requires { c < 128 }
+    ensures { result ≡ specs.part c i }
+    ensures small { result ≤ 266338304 }
+{
+    let n = c as usize;
+    if i == 0 {
+        n
+    } else if i == 1 {
+        n * 128
+    } else if i == 2 {
+        n * 16384
+    } else {
+        n * 2097152
+    }
+}
+
+/// Reads the bytes after a full prefix, which is worth `start`.
+#[total]
+pub fn int_rest(start: usize, buf: &[u8]) -> Int
+    requires { start ≤ 255 }
+    ensures { result ≡ specs.int_from 0 start buf.now }
+    ensures in_bounds { (n e : ℕ) → result ≡ types.Int.Complete n e → (e ≤ length buf.now + 1) × (2 ≤ e) }
+{
+    let mut i = 0;
+    let mut acc = start;
+    for &b in buf {
+        if b < 128 {
+            return Int::Complete(acc + part(b, i), i + 2);
+        }
+        if i >= 3 {
+            return Int::Invalid;
+        }
+        acc += part(b - 128, i);
+        i += 1;
+    }
+    Int::Partial
+}
+
+/// Reads the integer at the start of `buf`. `mask` is the largest value of
+/// its prefix, `2^N - 1` for N bits; the bits above it are left out.
+#[total]
+pub fn parse_int(mask: usize, buf: &[u8]) -> Int
+    requires { mask ≤ 255 }
+    ensures { result ≡ specs.parse_int mask buf.now }
+    ensures in_bounds { (n e : ℕ) → result ≡ types.Int.Complete n e → (e ≤ length buf.now) × (1 ≤ e) }
+    ensures settled {
+        ¬ (specs.parse_int mask buf.now ≡ types.Int.Partial)
+        → (more : List ℕ) → specs.parse_int mask (buf.now ++ more) ≡ specs.parse_int mask buf.now
+    }
+{
+    if buf.len() == 0 {
+        return Int::Partial;
+    }
+    let n = buf[0] as usize % (mask + 1);
+    if n < mask {
+        Int::Complete(n, 1)
+    } else {
+        int_rest(mask, &buf[1..])
+    }
+}
+
+/// Whether the string at the start of `buf` is Huffman coded.
+#[total]
+pub fn huffman(buf: &[u8]) -> bool
+    ensures { result ≡ specs.huffman buf.now }
+{
+    buf.len() > 0 && buf[0] >= 128
+}
+
+/// What the start of a buffer says about a string.
+#[derive(Copy, Clone, Drop)]
+pub enum Str {
+    /// `Complete(h, s, n)`: the octets are `buf[s..s + n]`, Huffman coded if
+    /// `h`.
+    Complete(bool, usize, usize),
+    /// More bytes are needed.
+    Partial,
+    /// A length that is not well formed, or over the limit.
+    Invalid,
+}
+
+/// Reads the string at the start of `buf`, of at most `max` octets as they
+/// are sent. The octets are not decoded.
+#[total]
+pub fn parse_str(max: usize, buf: &[u8]) -> Str
+    ensures { result ≡ specs.parse_str max buf.now }
+    ensures in_bounds {
+        (h : Bool) (s n : ℕ) → result ≡ types.Str.Complete h s n → (s + n ≤ length buf.now) × (n ≤ max)
+    }
+    ensures settled {
+        ¬ (specs.parse_str max buf.now ≡ types.Str.Partial)
+        → (more : List ℕ) → specs.parse_str max (buf.now ++ more) ≡ specs.parse_str max buf.now
+    }
+{
+    let h = huffman(buf);
+    match parse_int(127, buf) {
+        Int::Partial => Str::Partial,
+        Int::Invalid => Str::Invalid,
+        Int::Complete(n, e) => {
+            if n > max {
+                Str::Invalid
+            } else if n <= buf.len() - e {
+                Str::Complete(h, e, n)
+            } else {
+                Str::Partial
+            }
+        }
+    }
+}
