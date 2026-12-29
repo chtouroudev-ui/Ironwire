@@ -9,6 +9,7 @@ from Rattle.hpacktable.specs.Text use starts, text
 from std.Path use ◌∙◌
 
 pub mod Static
+pub mod Dynamic
 
 pub ruleset default_tactic = (auto)
 

@@ -1,0 +1,356 @@
+-- The dynamic table: what `keep` leaves, and the walk over the fields in
+-- memory.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Some, [], drop, false, leb, length, min, take, true, ℕ, ⊤, ◌%◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, refl
+from native.List use
+    drop-drop, drop-eq-get_or-cons, drop_left, get_elem?, get_or, get_or-drop, length-append, length-drop,
+    length-take_of_le, set, take-add, take-take, take_left
+from std.Option use some
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+from Rattle.hpacktable.specs use
+    Field, keep, lengths, nth, over, pair, size, stored, stored_all, total
+from Rattle.hpacktable.specs.Memory use Ahead, Kept
+
+-- ---- the limit
+
+pub keep-fits : (limit : ℕ) (table : List Field) → total (keep limit table) ≤ limit
+keep-fits limit [] = omega
+keep-fits limit (f ∷ table) = step (leb (size f) limit) refl (keep-fits (limit - size f) table)
+  where
+    step : (p : Bool) → leb (size f) limit ≡ p → total (keep (limit - size f) table) ≤ limit - size f
+      → total (keep limit (f ∷ table)) ≤ limit
+    step true e ih = let h : size f ≤ limit = grind e in rw e (omega (h, ih))
+    step false e ih = rw e omega
+
+-- What is kept are the newest fields, and the next one would not fit.
+abbrev Next : ℕ → List Field → List Field → Type 0
+Next limit kept [] = ⊤
+Next limit kept (f ∷ rest) = limit < total kept + size f
+
+pub keep-longest : (limit : ℕ) (table : List Field)
+  → (rest : List Field) × (table ≡ keep limit table ++ rest) × Next limit (keep limit table) rest
+keep-longest limit [] = ([], refl, tt)
+keep-longest limit (f ∷ table) = step (leb (size f) limit) refl (keep-longest (limit - size f) table)
+  where
+    more : (rest kept : List Field) → size f ≤ limit → Next (limit - size f) kept rest → Next limit (f ∷ kept) rest
+    more [] kept h n = tt
+    more (g ∷ rest) kept h n = omega (h, n)
+    step : (p : Bool) → leb (size f) limit ≡ p
+      → (rest : List Field) × (table ≡ keep (limit - size f) table ++ rest) × Next (limit - size f) (keep (limit - size f) table) rest
+      → (rest : List Field) × (f ∷ table ≡ keep limit (f ∷ table) ++ rest) × Next limit (keep limit (f ∷ table)) rest
+    step true e ih =
+      let h : size f ≤ limit = grind e in
+      rw e (ih.0, ap (λ l. f ∷ l) ih.1, more ih.0 (keep (limit - size f) table) h ih.2)
+    step false e ih =
+      let h : limit < 0 + size f = grind e in
+      rw e (f ∷ table, refl, h)
+
+-- ---- a field in memory
+
+length-stored : (f : Field) → length (stored f) ≡ 4 + length f.0 + length f.1
+length-stored f = let l = length-append f.0 f.1 in omega l
+
+join-lengths : (n : ℕ) → n / 256 * 256 + n % 256 ≡ n
+join-lengths n = omega
+
+-- At `pos` there is a field `f`, and then `rest`.
+abbrev At : List ℕ → ℕ → Field → List ℕ → Type 0
+At bytes pos f rest = drop pos bytes ≡ stored f ++ rest
+
+read-at : (bytes : List ℕ) (pos k : ℕ) (l : List ℕ) → drop pos bytes ≡ l → get_or bytes (pos + k) 0 ≡ get_or l k 0
+read-at bytes pos k l e = sym (get_or-drop pos bytes k 0) ∙ ap (λ x. get_or x k 0) e
+
+first-pair : (bytes : List ℕ) (pos : ℕ) (f : Field) (rest : List ℕ) → At bytes pos f rest
+  → pair bytes pos ≡ length f.0
+first-pair bytes pos f rest at =
+  let a : get_or bytes (pos + 0) 0 ≡ length f.0 / 256 = read-at bytes pos 0 (stored f ++ rest) at in
+  let b : get_or bytes (pos + 1) 0 ≡ length f.0 % 256 = read-at bytes pos 1 (stored f ++ rest) at in
+  let z : pos + 0 ≡ pos = omega in
+  let a2 = rw z at a in
+  rw (a2, b) (join-lengths (length f.0))
+
+second-pair : (bytes : List ℕ) (pos : ℕ) (f : Field) (rest : List ℕ) → At bytes pos f rest
+  → pair bytes (pos + 2) ≡ length f.1
+second-pair bytes pos f rest at =
+  let a : get_or bytes (pos + 2) 0 ≡ length f.1 / 256 = read-at bytes pos 2 (stored f ++ rest) at in
+  let b : get_or bytes (pos + 3) 0 ≡ length f.1 % 256 = read-at bytes pos 3 (stored f ++ rest) at in
+  let z : pos + 2 + 1 ≡ pos + 3 = omega in
+  rw (z, a, b) (join-lengths (length f.1))
+
+fits : (bytes : List ℕ) (pos : ℕ) (f : Field) (rest : List ℕ) → At bytes pos f rest
+  → 4 + length f.0 + length f.1 ≤ length bytes - pos
+fits bytes pos f rest at =
+  omega (sym (length-drop pos bytes), ap length at, length-append (stored f) rest, length-stored f)
+
+after : (bytes : List ℕ) (pos : ℕ) (f : Field) (rest : List ℕ) → At bytes pos f rest
+  → drop (pos + (4 + length f.0 + length f.1)) bytes ≡ rest
+after bytes pos f rest at =
+  sym (drop-drop (4 + length f.0 + length f.1) pos bytes)
+  ∙ ap (drop (4 + length f.0 + length f.1)) at
+  ∙ ap (λ n. drop n (stored f ++ rest)) (sym (length-stored f))
+  ∙ drop_left (stored f) rest
+
+before : (bytes : List ℕ) (pos : ℕ) (f : Field) (rest : List ℕ) → At bytes pos f rest
+  → take (pos + (4 + length f.0 + length f.1)) bytes ≡ take pos bytes ++ stored f
+before bytes pos f rest at =
+  take-add pos (4 + length f.0 + length f.1) bytes
+  ∙ ap (λ l. take pos bytes ++ take (4 + length f.0 + length f.1) l) at
+  ∙ ap (λ n. take pos bytes ++ take n (stored f ++ rest)) (sym (length-stored f))
+  ∙ ap (λ l. take pos bytes ++ l) (take_left (stored f) rest)
+
+-- ---- the walk of `resize`
+
+-- `n` and `v` are the two lengths at `pos`.
+abbrev pub Read : List ℕ → (pos n v : ℕ) → Type 0
+Read bytes pos n v = (n ≡ pair bytes pos) × (v ≡ pair bytes (pos + 2))
+
+are-lengths : (bytes : List ℕ) (pos n v : ℕ) (f : Field) (rest : List ℕ) → At bytes pos f rest
+  → Read bytes pos n v → (n ≡ length f.0) × (v ≡ length f.1)
+are-lengths bytes pos n v f rest at r =
+  (r.0 ∙ first-pair bytes pos f rest at, r.1 ∙ second-pair bytes pos f rest at)
+
+pub kept-start : (bytes : List ℕ) (limit : ℕ) (table : List Field) → bytes ≡ stored_all table
+  → Kept bytes limit 0 limit table
+kept-start bytes limit table e = (table, e, refl)
+
+pub kept-end : (bytes : List ℕ) (limit pos room : ℕ) (table : List Field) → length bytes < pos + 4
+  → Kept bytes limit pos room table → take pos bytes ≡ stored_all (keep limit table)
+kept-end bytes limit pos room table done ([], at, k) = sym (k ∙ append-nil (take pos bytes))
+kept-end bytes limit pos room table done (f ∷ rest, at, k) =
+  absurd (omega (fits bytes pos f (stored_all rest) at, done))
+
+pub kept-full : (bytes : List ℕ) (limit pos room n v : ℕ) (table : List Field) → Read bytes pos n v
+  → pos + 4 ≤ length bytes → room < n + v + 32
+  → Kept bytes limit pos room table → take pos bytes ≡ stored_all (keep limit table)
+kept-full bytes limit pos room n v table r here full ([], at, k) = sym (k ∙ append-nil (take pos bytes))
+kept-full bytes limit pos room n v table r here full (f ∷ rest, at, k) =
+  let l = are-lengths bytes pos n v f (stored_all rest) at r in
+  let e : leb (size f) room ≡ false = grind (l, full) in
+  sym (rw e at k ∙ append-nil (take pos bytes))
+
+pub kept-whole : (bytes : List ℕ) (limit pos room n v : ℕ) (table : List Field) → Read bytes pos n v
+  → pos + 4 ≤ length bytes → length bytes - pos < 4 + n + v → Kept bytes limit pos room table → ⊥
+kept-whole bytes limit pos room n v table r here cut ([], at, k) =
+  absurd (omega (sym (length-drop pos bytes), ap length at, here))
+kept-whole bytes limit pos room n v table r here cut (f ∷ rest, at, k) =
+  let l = are-lengths bytes pos n v f (stored_all rest) at r in
+  omega (fits bytes pos f (stored_all rest) at, l, cut)
+
+pub kept-next : (bytes : List ℕ) (limit pos room n v : ℕ) (table : List Field) → Read bytes pos n v
+  → pos + 4 ≤ length bytes → n + v + 32 ≤ room → Kept bytes limit pos room table
+  → Kept bytes limit (pos + (4 + n + v)) (room - (n + v + 32)) table
+kept-next bytes limit pos room n v table r here more ([], at, k) =
+  absurd (omega (sym (length-drop pos bytes), ap length at, here))
+kept-next bytes limit pos room n v table r here more (f ∷ rest, at, k) =
+  let l = are-lengths bytes pos n v f (stored_all rest) at r in
+  let e : leb (size f) room ≡ true = grind (l, more) in
+  rw (l.0, l.1)
+    (rest, after bytes pos f (stored_all rest) at,
+      rw e at k
+      ∙ sym (append_assoc (take pos bytes) (stored f) (stored_all (keep (room - size f) rest)))
+      ∙ ap (λ x. x ++ stored_all (keep (room - size f) rest)) (sym (before bytes pos f (stored_all rest) at)))
+
+-- ---- the walk of `lookup`
+
+pub ahead-start : (bytes : List ℕ) (index : ℕ) (table : List Field) → bytes ≡ stored_all table
+  → Ahead bytes index 0 index table
+ahead-start bytes index table e = (table, e, refl)
+
+pub ahead-end : (bytes : List ℕ) (index pos left : ℕ) (table : List Field) → length bytes < pos + 4
+  → Ahead bytes index pos left table → nth index table ≡ None
+ahead-end bytes index pos left table done ([], at, k) = sym k
+ahead-end bytes index pos left table done (f ∷ rest, at, k) =
+  absurd (omega (fits bytes pos f (stored_all rest) at, done))
+
+pub ahead-whole : (bytes : List ℕ) (index pos left n v : ℕ) (table : List Field) → Read bytes pos n v
+  → pos + 4 ≤ length bytes → length bytes - pos < 4 + n + v → Ahead bytes index pos left table → ⊥
+ahead-whole bytes index pos left n v table r here cut ([], at, k) =
+  absurd (omega (sym (length-drop pos bytes), ap length at, here))
+ahead-whole bytes index pos left n v table r here cut (f ∷ rest, at, k) =
+  let l = are-lengths bytes pos n v f (stored_all rest) at r in
+  omega (fits bytes pos f (stored_all rest) at, l, cut)
+
+pub ahead-next : (bytes : List ℕ) (index pos left n v : ℕ) (table : List Field) → Read bytes pos n v
+  → pos + 4 ≤ length bytes → 0 < left → Ahead bytes index pos left table
+  → Ahead bytes index (pos + (4 + n + v)) (left - 1) table
+ahead-next bytes index pos left n v table r here more ([], at, k) =
+  absurd (omega (sym (length-drop pos bytes), ap length at, here))
+ahead-next bytes index pos zero n v table r here more (f ∷ rest, at, k) = absurd (omega more)
+ahead-next bytes index pos (suc left) n v table r here more (f ∷ rest, at, k) =
+  let l = are-lengths bytes pos n v f (stored_all rest) at r in
+  let p : suc left - 1 ≡ left = omega in
+  rw (l.0, l.1, p) (rest, after bytes pos f (stored_all rest) at, k)
+
+pub ahead-here : (bytes : List ℕ) (index pos left n v : ℕ) (table : List Field) → Read bytes pos n v
+  → pos + 4 ≤ length bytes → left ≡ 0 → Ahead bytes index pos left table
+  → nth index table ≡ Some (take n (drop (pos + 4) bytes), take v (drop (pos + 4 + n) bytes))
+ahead-here bytes index pos left n v table r here z ([], at, k) =
+  absurd (omega (sym (length-drop pos bytes), ap length at, here))
+ahead-here bytes index pos (suc left) n v table r here z (f ∷ rest, at, k) = absurd (omega z)
+ahead-here bytes index pos zero n v table r here z (f ∷ rest, at, k) =
+  let l = are-lengths bytes pos n v f (stored_all rest) at r in
+  let d : drop (pos + 4) bytes ≡ f.0 ++ (f.1 ++ stored_all rest) =
+    sym (drop-drop 4 pos bytes) ∙ ap (drop 4) at ∙ append_assoc f.0 f.1 (stored_all rest) in
+  let d2 : drop (pos + 4 + length f.0) bytes ≡ f.1 ++ stored_all rest =
+    sym (drop-drop (length f.0) (pos + 4) bytes) ∙ ap (drop (length f.0)) d
+    ∙ drop_left f.0 (f.1 ++ stored_all rest) in
+  sym k ∙ rw (l.0, l.1, d, d2, take_left f.0 (f.1 ++ stored_all rest), take_left f.1 (stored_all rest)) refl
+
+-- ---- the writes of `add`
+
+over-take : (old : List ℕ) (at : ℕ) (bytes : List ℕ) → at ≤ length old
+  → take (at + length bytes) (over old at bytes) ≡ take at old ++ bytes
+over-take old at bytes h =
+  let t = length-take_of_le at old h in
+  let l : at + length bytes ≡ length (take at old ++ bytes) = omega (length-append (take at old) bytes, t) in
+  ap (λ x. take (at + length bytes) x) (sym (append_assoc (take at old) bytes (drop (at + length bytes) old)))
+  ∙ ap (λ n. take n ((take at old ++ bytes) ++ drop (at + length bytes) old)) l
+  ∙ take_left (take at old ++ bytes) (drop (at + length bytes) old)
+
+over-drop : (old : List ℕ) (at : ℕ) (bytes : List ℕ) → at ≤ length old
+  → drop (at + length bytes) (over old at bytes) ≡ drop (at + length bytes) old
+over-drop old at bytes h =
+  let t = length-take_of_le at old h in
+  let l : at + length bytes ≡ length (take at old ++ bytes) = omega (length-append (take at old) bytes, t) in
+  ap (λ x. drop (at + length bytes) x) (sym (append_assoc (take at old) bytes (drop (at + length bytes) old)))
+  ∙ ap (λ n. drop n ((take at old ++ bytes) ++ drop (at + length bytes) old)) l
+  ∙ drop_left (take at old ++ bytes) (drop (at + length bytes) old)
+
+-- The `k` bytes that stay are moved to `(4 + n) + v`, and the new field is
+-- written before them in three parts.
+abbrev pub moved : List ℕ → (to k : ℕ) → List ℕ
+moved old to k = take to old ++ (take k old ++ drop (to + k) old)
+
+abbrev pub written : List ℕ → ℕ → List ℕ → List ℕ → List ℕ
+written old k name value =
+  over
+    (over (over (moved old (4 + length name + length value) k) 0 (lengths (length name) (length value))) 4 name)
+    (4 + length name) value
+
+length-over : (old : List ℕ) (at : ℕ) (bytes : List ℕ) → at + length bytes ≤ length old
+  → length (over old at bytes) ≡ length old
+length-over old at bytes h =
+  omega (h, length-take_of_le at old omega, length-drop (at + length bytes) old,
+    length-append (take at old) (bytes ++ drop (at + length bytes) old),
+    length-append bytes (drop (at + length bytes) old))
+
+length-moved : (old : List ℕ) (to k : ℕ) → to + k ≤ length old → length (moved old to k) ≡ length old
+length-moved old to k h =
+  omega (h, length-take_of_le to old omega, length-take_of_le k old omega, length-drop (to + k) old,
+    length-append (take to old) (take k old ++ drop (to + k) old),
+    length-append (take k old) (drop (to + k) old))
+
+moved-drop : (old : List ℕ) (to k : ℕ) → to + k ≤ length old → take k (drop to (moved old to k)) ≡ take k old
+moved-drop old to k h =
+  let a = length-take_of_le to old (omega h) in
+  let b = length-take_of_le k old (omega h) in
+  ap (λ n. take k (drop n (moved old to k))) (sym a)
+  ∙ ap (take k) (drop_left (take to old) (take k old ++ drop (to + k) old))
+  ∙ ap (λ n. take n (take k old ++ drop (to + k) old)) (sym b)
+  ∙ take_left (take k old) (drop (to + k) old)
+
+-- Bytes that are written do not change those after them.
+over-later : (old : List ℕ) (at : ℕ) (bytes : List ℕ) (more : ℕ) → at ≤ length old
+  → drop (at + length bytes + more) (over old at bytes) ≡ drop (at + length bytes + more) old
+over-later old at bytes more h =
+  sym (drop-drop more (at + length bytes) (over old at bytes))
+  ∙ ap (drop more) (over-drop old at bytes h)
+  ∙ drop-drop more (at + length bytes) old
+
+pub written-is : (old : List ℕ) (k : ℕ) (name value : List ℕ)
+  → 4 + length name + length value + k ≤ length old
+  → take (4 + length name + length value + k) (written old k name value) ≡ stored (name, value) ++ take k old
+written-is old k name value h =
+  let n = length name in
+  let v = length value in
+  let m = moved old (4 + n + v) k in
+  let w1 = over m 0 (lengths n v) in
+  let w2 = over w1 4 name in
+  let w3 = over w2 (4 + n) value in
+  let lm : length m ≡ length old = length-moved old (4 + n + v) k h in
+  let l1 : length w1 ≡ length old = length-over m 0 (lengths n v) (omega (lm, h)) ∙ lm in
+  let l2 : length w2 ≡ length old = length-over w1 4 name (omega (l1, h)) ∙ l1 in
+  let t1 : take 4 w1 ≡ lengths n v = over-take m 0 (lengths n v) omega in
+  let t2 : take (4 + n) w2 ≡ lengths n v ++ name =
+    over-take w1 4 name (omega (l1, h)) ∙ ap (λ x. x ++ name) t1 in
+  let t3 : take (4 + n + v) w3 ≡ stored (name, value) =
+    over-take w2 (4 + n) value (omega (l2, h)) ∙ ap (λ x. x ++ value) t2
+    ∙ append_assoc (lengths n v) name value in
+  let d3 : drop (4 + n + v) w3 ≡ drop (4 + n + v) w2 = over-drop w2 (4 + n) value (omega (l2, h)) in
+  let d2 : drop (4 + n + v) w2 ≡ drop (4 + n + v) w1 = over-later w1 4 name v (omega (l1, h)) in
+  let d1a : drop (4 + (n + v)) w1 ≡ drop (4 + (n + v)) m = over-later m 0 (lengths n v) (n + v) omega in
+  let assoc : 4 + (n + v) ≡ 4 + n + v = omega in
+  let d1 = rw assoc at d1a in
+  take-add (4 + n + v) k w3
+  ∙ ap (λ x. x ++ take k (drop (4 + n + v) w3)) t3
+  ∙ ap (λ x. stored (name, value) ++ take k x) (d3 ∙ d2 ∙ d1)
+  ∙ ap (λ x. stored (name, value) ++ x) (moved-drop old (4 + n + v) k h)
+
+least : (a b : ℕ) → a ≤ b → min a b ≡ a
+least a b h = omega h
+
+-- What `add` leaves, once `k` is what `resize` said of the bytes in use.
+pub added : (old : List ℕ) (used k limit : ℕ) (name value : List ℕ) (table : List Field)
+  → 4 + length name + length value + k ≤ length old → k ≤ used → length name + length value + 32 ≤ limit
+  → take k (take used old) ≡ stored_all (keep (limit - (length name + length value + 32)) table)
+  → take (4 + length name + length value + k) (written old k name value)
+    ≡ stored_all (keep limit ((name, value) ∷ table))
+added old used k limit name value table room within fit kept =
+  let e : leb (length name + length value + 32) limit ≡ true = grind fit in
+  let inner : take k (take used old) ≡ take k old =
+    take-take k used old ∙ ap (λ n. take n old) (least k used within) in
+  written-is old k name value room
+  ∙ ap (λ x. stored (name, value) ++ x) (sym inner ∙ kept)
+  ∙ rw e refl
+
+pub too-large : (limit : ℕ) (name value : List ℕ) (table : List Field)
+  → limit < length name + length value + 32 → stored_all (keep limit ((name, value) ∷ table)) ≡ []
+too-large limit name value table h =
+  let e : leb (length name + length value + 32) limit ≡ false = grind h in
+  rw e refl
+
+-- ---- the loop of `write`
+
+in-range : (xs : List ℕ) (i x : ℕ) → get_elem? xs i ≡ some x → i < length xs
+in-range [] i x h = absurd (cc h)
+in-range (y ∷ ys) zero x h = omega
+in-range (y ∷ ys) (suc i) x h = let r = in-range ys i x h in omega r
+
+take-one : (xs : List ℕ) (i x : ℕ) → get_elem? xs i ≡ some x → take (i + 1) xs ≡ take i xs ++ (x ∷ [])
+take-one [] i x h = absurd (cc h)
+take-one (y ∷ ys) zero x h = let e : y ≡ x = cc h in rw e refl
+take-one (y ∷ ys) (suc i) x h =
+  let n : suc i + 1 ≡ suc (i + 1) = omega in
+  rw n (ap (λ l. y ∷ l) (take-one ys i x h))
+
+set-mid : (p : List ℕ) (y x : ℕ) (r : List ℕ) → set (p ++ (y ∷ r)) (length p) x ≡ p ++ (x ∷ r)
+set-mid [] y x r = refl
+set-mid (z ∷ p) y x r = ap (λ l. z ∷ l) (set-mid p y x r)
+
+-- `i` of the bytes are written.
+pub write-next : (old bytes : List ℕ) (at i x : ℕ) → at + length bytes ≤ length old
+  → get_elem? bytes i ≡ some x
+  → set (take at old ++ (take i bytes ++ drop (at + i) old)) (at + i) x
+    ≡ take at old ++ (take (i + 1) bytes ++ drop (at + (i + 1)) old)
+write-next old bytes at i x h is =
+  let below : i < length bytes = in-range bytes i x is in
+  let front = take at old ++ take i bytes in
+  let a = length-take_of_le at old (omega h) in
+  let b = length-take_of_le i bytes (omega below) in
+  let l : length front ≡ at + i = length-append (take at old) (take i bytes) ∙ omega (a, b) in
+  let d = drop-eq-get_or-cons old (at + i) 0 (omega (h, below)) in
+  let y = get_or old (at + i) 0 in
+  let s : suc (at + i) ≡ at + (i + 1) = omega in
+  let t : take (i + 1) bytes ≡ take i bytes ++ (x ∷ []) = take-one bytes i x is in
+  let rest = drop (at + (i + 1)) old in
+  ap (λ r. set (take at old ++ (take i bytes ++ r)) (at + i) x) (d ∙ ap (λ n. y ∷ drop n old) s)
+  ∙ ap (λ r. set r (at + i) x) (sym (append_assoc (take at old) (take i bytes) (y ∷ rest)))
+  ∙ ap (λ n. set (front ++ (y ∷ rest)) n x) (sym l)
+  ∙ set-mid front y x rest
+  ∙ append_assoc (take at old) (take i bytes) (x ∷ rest)
+  ∙ ap (λ r. take at old ++ r) (sym (append_assoc (take i bytes) (x ∷ []) rest))
+  ∙ ap (λ r. take at old ++ (r ++ rest)) (sym t)
