@@ -43,4 +43,5 @@ lines which crates and settings it needs. CI runs all tests, on real servers. Un
     cargo test -p recipes                          # those that need no server
     scripts/test-recipes.sh                        # all, from the top folder; needs Docker
 
-A larger one: [`examples/shop`](../shop), two services that call each other and share events.
+Larger ones: [`examples/expenses`](../expenses), pages for people who sign in, with groups, invitations and changes that open pages show; and
+[`examples/shop`](../shop), two services that call each other and share events.

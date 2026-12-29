@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}{{ group.name }}{% endblock %}
+{% block content %}
+<p><a href="/">← Your groups</a></p>
+<header data-events="/groups/{{ group.id }}/events?from={{ from|urlencode }}">
+  <h1>{{ group.name }}</h1>
+  <a class="button" href="/groups/{{ group.id }}/expenses">Add an expense</a>
+</header>
+
+<section>
+  <h2>Who owes whom</h2>
+  {% if owed.is_empty() %}<p class="soft">All are even.</p>{% endif %}
+  <ul class="list">
+    {% for it in owed %}
+    <li class="row">
+      <span>{{ it.from }} pays {{ it.to }} <strong>{{ group.currency.show(it.transfer.amount) }}</strong></span>
+      {% if it.is_mine %}
+      <form method="post" action="/groups/{{ group.id }}/payments">
+        <input type="hidden" name="from" value="{{ it.transfer.from }}">
+        <input type="hidden" name="to" value="{{ it.transfer.to }}">
+        <input type="hidden" name="amount" value="{{ it.transfer.amount }}">
+        <button class="quiet">It is paid</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section>
+  <h2>Balances</h2>
+  <ul class="list">
+    {% for it in members %}
+    <li class="row">
+      <span>{{ it.name }}{% if it.id == me %} (you){% endif %}</span>
+      <span class="{% if it.balance > 0 %}plus{% else if it.balance < 0 %}minus{% else %}soft{% endif %}">{{ group.currency.show(it.balance) }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section>
+  <h2>Expenses and payments</h2>
+  {% if entries.is_empty() %}<p class="soft">Nothing yet.</p>{% endif %}
+  <ul class="list">
+    {% for it in entries %}
+    <li>
+      <div class="row{% if it.deleted_by.is_some() %} deleted{% endif %}">
+        <span>{{ it.title }}</span>
+        <span>{{ group.currency.show(it.amount) }}</span>
+      </div>
+      <div class="row soft">
+        <span>{{ it.paid_on }} · {{ it.paid_by }} {% if it.is_payment %}paid{% else %}paid for{% endif %} {{ it.shared_by }}</span>
+        {% if let Some(name) = it.deleted_by %}<span>deleted by {{ name }}</span>
+        {% else %}
+        <details>
+          <summary>Delete</summary>
+          <form method="post" action="/groups/{{ group.id }}/entries/{{ it.id }}/delete"><button class="quiet">Yes, delete it</button></form>
+        </details>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section>
+  <h2>Invite a friend</h2>
+  {% if let Some(invitation) = invitation %}
+  <p class="soft">Whoever has this link can join. It ends after 7 days.</p>
+  <label>Link <input readonly value="{{ url }}/join/{{ invitation }}"></label>
+  {% else %}<p class="soft">The last link has ended.</p>{% endif %}
+  <form method="post" action="/groups/{{ group.id }}/invitation"><button class="quiet">Make a new link</button></form>
+</section>
+{% endblock %}

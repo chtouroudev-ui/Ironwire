@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Your groups{% endblock %}
+{% block content %}
+<header>
+  <h1>Your groups</h1>
+  <form method="post" action="/logout"><button class="quiet">Sign out {{ person }}</button></form>
+</header>
+{% if groups.is_empty() %}
+<p class="soft">You are in no group yet. Make one, or open the link that a friend has sent you.</p>
+{% else %}
+<ul class="list">
+  {% for (group, owed) in groups %}
+  <li><a href="/groups/{{ group.id }}">
+    <span>{{ group.name }}</span>
+    {% if *owed > 0 %}<span class="plus">you get {{ group.currency.show(owed) }}</span>
+    {% else if *owed < 0 %}<span class="minus">you owe {{ group.currency.show(&owed.abs()) }}</span>
+    {% else %}<span class="soft">even</span>{% endif %}
+  </a></li>
+  {% endfor %}
+</ul>
+{% endif %}
+<section>
+  <h2>New group</h2>
+  <form method="post" action="/groups">
+    {% for error in errors %}<p class="error" role="alert">{{ error.message }}</p>{% endfor %}
+    <label>Name <input name="name" value="{{ name }}" maxlength="80" placeholder="Weekend in Rome" required></label>
+    <label>Currency
+      <select name="currency">
+        {% for it in currencies %}<option>{{ it.code }}</option>{% endfor %}
+      </select>
+    </label>
+    <button>Make the group</button>
+  </form>
+</section>
+{% endblock %}

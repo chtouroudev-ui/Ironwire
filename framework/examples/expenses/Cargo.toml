@@ -1,0 +1,28 @@
+[package]
+name = "expenses"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Shared expenses of friends: who paid, and who owes whom"
+license = "Apache-2.0"
+
+[dependencies]
+async-trait = "0.1"
+ironwire-data = { path = "../../ironwire-data" }
+ironwire-html = { path = "../../ironwire-html" }
+ironwire-limits = { path = "../../ironwire-limits", features = ["security"] }
+ironwire-security = { path = "../../ironwire-security", features = ["postgres"] }
+ironwire-sse = { path = "../../ironwire-sse" }
+ironwire-web = { path = "../../ironwire-web" }
+# `with-time` lets `sqlx` know the dates of `time`.
+sea-orm = { version = "2.0", default-features = false, features = ["macros", "with-time"] }
+sea-orm-migration = { version = "2.0", default-features = false }
+serde = { version = "1", features = ["derive"] }
+time = { version = "0.3", features = ["macros", "parsing"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tracing = "0.1"
+
+[dev-dependencies]
+ironwire-data = { path = "../../ironwire-data", features = ["testing"] }
+ironwire-test = { path = "../../ironwire-test" }
+tokio = { version = "1", features = ["io-util", "time"] }

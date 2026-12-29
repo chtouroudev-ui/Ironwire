@@ -5,6 +5,12 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 [docs/upgrading.md](docs/upgrading.md). Releases up to 0.13.0 are described on the
 [page of releases](https://github.com/chtouroudev-ui/Ironwire/releases).
 
+## Not released yet
+
+### Added
+
+- `framework/examples/expenses`: a whole application, for friends who share expenses, and a list of what the framework did not have for it.
+
 ## 0.15.0, 2026-12-28
 
 The proven crates and the library that `framework/` calls have not changed since 0.14.0. What is new is Rust around them, tested and not

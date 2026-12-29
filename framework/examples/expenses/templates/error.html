@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+{% if !detail.is_empty() %}<p>{{ detail }}</p>{% endif %}
+<p><a href="/">Back to your groups</a></p>
+{% endblock %}

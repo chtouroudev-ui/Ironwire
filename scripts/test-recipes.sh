@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs the tests of framework/examples/recipes, the examples to copy from, and compiles the code in
+# Runs the tests of framework/examples/recipes, the examples to copy from, and of examples/expenses, and compiles the code in
 # llms.txt and framework/starter/AGENTS.md; then those of ironwire-tenants, which need the same servers. They are containers that this
 # makes and deletes, on 127.0.0.1 only: PostgreSQL, Redis, MongoDB, OpenLDAP and OpenSearch.
 #
@@ -32,5 +32,5 @@ done
 [ -x framework/target/nats-server ] || scripts/nats-server.sh >&2
 
 # In a subshell: the containers are deleted from here.
-(cd framework && cargo test --locked --no-fail-fast -p recipes -- --include-ignored &&
+(cd framework && cargo test --locked --no-fail-fast -p recipes -p expenses -- --include-ignored &&
   cargo test --locked --no-fail-fast -p ironwire-tenants --all-features -- --include-ignored)

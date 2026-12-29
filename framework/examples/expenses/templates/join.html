@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Join {{ group.name }}{% endblock %}
+{% block content %}
+<h1>{{ group.name }}</h1>
+<p>You are invited to share expenses in this group. Its members will see your name.</p>
+<form method="post" action="/join/{{ invitation|urlencode }}"><button>Join the group</button></form>
+{% endblock %}
