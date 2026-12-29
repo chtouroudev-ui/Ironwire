@@ -114,10 +114,6 @@ are-lengths : (bytes : List ℕ) (pos n v : ℕ) (f : Field) (rest : List ℕ) �
 are-lengths bytes pos n v f rest at r =
   (r.0 ∙ first-pair bytes pos f rest at, r.1 ∙ second-pair bytes pos f rest at)
 
-pub kept-start : (bytes : List ℕ) (limit : ℕ) (table : List Field) → bytes ≡ stored_all table
-  → Kept bytes limit 0 limit table
-kept-start bytes limit table e = (table, e, refl)
-
 pub kept-end : (bytes : List ℕ) (limit pos room : ℕ) (table : List Field) → length bytes < pos + 4
   → Kept bytes limit pos room table → take pos bytes ≡ stored_all (keep limit table)
 kept-end bytes limit pos room table done ([], at, k) = sym (k ∙ append-nil (take pos bytes))
@@ -156,10 +152,6 @@ kept-next bytes limit pos room n v table r here more (f ∷ rest, at, k) =
       ∙ ap (λ x. x ++ stored_all (keep (room - size f) rest)) (sym (before bytes pos f (stored_all rest) at)))
 
 -- ---- the walk of `lookup`
-
-pub ahead-start : (bytes : List ℕ) (index : ℕ) (table : List Field) → bytes ≡ stored_all table
-  → Ahead bytes index 0 index table
-ahead-start bytes index table e = (table, e, refl)
 
 pub ahead-end : (bytes : List ℕ) (index pos left : ℕ) (table : List Field) → length bytes < pos + 4
   → Ahead bytes index pos left table → nth index table ≡ None
