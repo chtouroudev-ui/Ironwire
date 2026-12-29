@@ -1,0 +1,171 @@
+// The head of an HTTP/2 frame (RFC 9113, section 4.1), and which frames a
+// server refuses by their head alone (sections 4.2 and 6). HTTP/2, step 1.
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+/// The length of the head of a frame.
+pub const HEAD: usize = 9;
+
+/// Byte `i` of `buf`.
+#[total]
+pub fn byte(buf: &[u8], i: usize) -> u8
+    requires { i < length buf.now }
+    ensures { result ≡ specs.byte buf.now i }
+{
+    buf[i]
+}
+
+/// What the start of a buffer says about the head of a frame.
+#[derive(Copy, Clone, Drop)]
+pub enum Head {
+    /// `Complete(len, kind, flags, stream)`: the payload has `len` bytes and
+    /// starts at `buf[9]`. The reserved bit is left out of `stream`.
+    Complete(usize, u8, u8, usize),
+    /// More bytes are needed.
+    Partial,
+}
+
+/// Reads the head of a frame at the start of `buf`.
+#[total]
+pub fn parse_head(buf: &[u8]) -> Head
+    ensures { result ≡ specs.parse_head buf.now }
+    ensures in_bounds {
+        (n k f s : ℕ) → result ≡ types.Head.Complete n k f s
+        → (9 ≤ length buf.now) × (n < 16777216) × (s < 2147483648)
+    }
+    ensures settled {
+        ¬ (specs.parse_head buf.now ≡ types.Head.Partial)
+        → (more : List ℕ) → specs.parse_head (buf.now ++ more) ≡ specs.parse_head buf.now
+    }
+{
+    if buf.len() < 9 {
+        return Head::Partial;
+    }
+    let len = byte(buf, 0) as usize * 65536 + byte(buf, 1) as usize * 256 + byte(buf, 2) as usize;
+    let stream = (byte(buf, 5) % 128) as usize * 16777216
+        + byte(buf, 6) as usize * 65536
+        + byte(buf, 7) as usize * 256
+        + byte(buf, 8) as usize;
+    Head::Complete(len, byte(buf, 3), byte(buf, 4), stream)
+}
+
+/// Why a frame is refused. Each is an error of the connection.
+#[derive(Copy, Clone, Drop, PartialEq)]
+pub enum Fault {
+    /// FRAME_SIZE_ERROR (0x06).
+    FrameSize,
+    /// PROTOCOL_ERROR (0x01).
+    Protocol,
+}
+
+/// What the head of a frame says about the frame.
+#[derive(Copy, Clone, Drop)]
+pub enum Check {
+    /// A client may send it, or its type is not known and it is ignored.
+    Fine,
+    /// The connection ends with this error.
+    Bad(Fault),
+}
+
+/// Whether a payload of `len` bytes can be one of a frame of type `kind`.
+#[total]
+pub fn size_ok(len: usize, kind: u8, flags: u8) -> bool
+    ensures { result ≡ specs.size_ok len kind flags }
+{
+    let padding = (flags / 8 % 2) as usize;
+    if kind == 0 {
+        padding <= len
+    } else if kind == 1 {
+        padding + (flags / 32 % 2) as usize * 5 <= len
+    } else if kind == 2 {
+        len == 5
+    } else if kind == 3 {
+        len == 4
+    } else if kind == 4 {
+        if flags % 2 == 1 { len == 0 } else { len % 6 == 0 }
+    } else if kind == 6 {
+        len == 8
+    } else if kind == 7 {
+        8 <= len
+    } else if kind == 8 {
+        len == 4
+    } else {
+        true
+    }
+}
+
+/// Whether a client may send a frame of type `kind` on `stream`.
+#[total]
+pub fn stream_ok(kind: u8, stream: usize) -> bool
+    ensures { result ≡ specs.stream_ok kind stream }
+{
+    if kind == 4 || kind == 6 || kind == 7 {
+        stream == 0
+    } else if kind <= 3 || kind == 9 {
+        0 < stream
+    } else if kind == 5 {
+        false
+    } else {
+        true
+    }
+}
+
+/// What the head of a frame from a client says, when the server allows
+/// payloads of `max` bytes (its SETTINGS_MAX_FRAME_SIZE).
+#[total]
+pub fn check(max: usize, len: usize, kind: u8, flags: u8, stream: usize) -> Check
+    ensures { result ≡ specs.check max len kind flags stream }
+{
+    if len <= max && size_ok(len, kind, flags) {
+        if stream_ok(kind, stream) {
+            Check::Fine
+        } else {
+            Check::Bad(Fault::Protocol)
+        }
+    } else {
+        Check::Bad(Fault::FrameSize)
+    }
+}
+
+/// What the start of a buffer says about a frame.
+#[derive(Copy, Clone, Drop)]
+pub enum Frame {
+    /// `Complete(len, kind, flags, stream)`: the payload is
+    /// `buf[9..9 + len]`, and `check` accepts the head.
+    Complete(usize, u8, u8, usize),
+    /// More bytes are needed.
+    Partial,
+    /// The head is refused; the payload may not be there yet.
+    Bad(Fault),
+}
+
+/// Reads the frame at the start of `buf`, from a client, when the server
+/// allows payloads of `max` bytes.
+#[total]
+pub fn parse_frame(max: usize, buf: &[u8]) -> Frame
+    ensures { result ≡ specs.parse_frame max buf.now }
+    ensures in_bounds {
+        (n k f s : ℕ) → result ≡ types.Frame.Complete n k f s → (9 + n ≤ length buf.now) × (n ≤ max)
+    }
+    ensures settled {
+        ¬ (specs.parse_frame max buf.now ≡ types.Frame.Partial)
+        → (more : List ℕ) → specs.parse_frame max (buf.now ++ more) ≡ specs.parse_frame max buf.now
+    }
+{
+    match parse_head(buf) {
+        Head::Partial => Frame::Partial,
+        Head::Complete(len, kind, flags, stream) => match check(max, len, kind, flags, stream) {
+            Check::Bad(e) => Frame::Bad(e),
+            Check::Fine => {
+                if 9 + len <= buf.len() {
+                    Frame::Complete(len, kind, flags, stream)
+                } else {
+                    Frame::Partial
+                }
+            }
+        },
+    }
+}

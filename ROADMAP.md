@@ -444,7 +444,8 @@ proven. Caddy stays the default, in `deploy/` and in the docs, and is what gets 
 itself: this feature does not. TLS written in Rattle stays out of scope.
 **HTTP/2** is one more option there, with the crate `h2`, tested and not proven, and **HTTP/3**
 an experimental one, with `quinn` and `h3`. The decision
-of the [study](docs/study-http2.md) not to write it in Rattle stands.
+of the [study](docs/study-http2.md) was not to write it in Rattle; since 2026-12-28 it is
+[proven step by step](#http2-proven-step-by-step), and nothing of that is in use yet.
 
 ## Backlog
 
@@ -538,6 +539,25 @@ copied into this repository.
      next to nothing. Reopen for gRPC, a deployment with no proxy, or a
      measured bottleneck on the hop. For a deployment with no proxy, the
      Rust framework has it since 2026-12-23 as an option, not proven.
+
+### HTTP/2, proven step by step
+
+Decided on 2026-12-28 by the owner, against the "not now" of number 4 above. The parts are those of
+the [study](docs/study-http2.md#what-would-be-worth-proving), smallest first. Until step 2 is done, no
+request over HTTP/2 meets proven code that it did not meet before.
+
+1. **The head of a frame** (`crates/h2frame`, [spec](docs/spec-h2frame.md)): length, type, flags and
+   stream, and the frames that a server refuses by their head alone. (Done.)
+   - Gate: `bazel build` checks it with no admitted proof and no added axiom.
+2. **Use it**: export it in `ffi/`, and let `ironwire-web` count frames with it (`Frames` in
+   `src/http2.rs`), which today reads heads by itself to stop floods. `h2` goes on reading them after it.
+   - Gate: the tests of floods and h2spec pass as before, and the cost for each request is published.
+3. **HPACK integers and strings**, with Huffman (RFC 7541, section 5): no overflow, and bad padding refused.
+4. **The HPACK decoder** with its tables: the dynamic one never larger than its limit, and a bound on the
+   whole list of fields.
+5. **The states of a stream**, with limits on open streams, resets and CONTINUATION, and flow control.
+
+Whether `h2` can be replaced is a question for after step 5, with a measurement.
 
 ### Toward a framework that others can use
 
