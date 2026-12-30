@@ -77,6 +77,18 @@ pub fn lookup(bytes: &[u8], index: usize) -> Entry
     }
 ```
 
+### `write`
+
+Writes `bytes` at `at`.
+
+Marks: `#[total]`
+
+```
+pub fn write(out: &mut [u8], at: usize, bytes: &[u8])
+    requires { at + length bytes.now ≤ length out.old }
+    ensures { out.new ≡ specs.over out.old at bytes.now }
+```
+
 ### `add`
 
 Adds a field to the table in the first `used` bytes of `store`, after taking away the oldest ones that no longer fit in `limit`, and says how many bytes are in use. A field that is too large for the table leaves it empty.
