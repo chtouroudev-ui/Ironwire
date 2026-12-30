@@ -7,7 +7,7 @@ description = "A page with the health and the version of all applications: a pro
 license = "Apache-2.0"
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 http = "1"
 ironwire-client = { path = "../ironwire-client" }
 ironwire-html = { path = "../ironwire-html" }
