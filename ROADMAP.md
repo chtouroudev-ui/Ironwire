@@ -558,7 +558,8 @@ request over HTTP/2 meets proven code that it did not meet before.
      (`crates/hpacktable`, [spec](docs/spec-hpacktable.md); appendix A). (Done.)
    - The dynamic table, never larger than its limit (`add`, `resize` and `lookup` in the same crate;
      sections 2.3.2 and 4). (Done.)
-   - A whole block of fields, with a bound on what it decodes to.
+   - A whole block of fields, with a bound on what it decodes to (`crates/hpackblock`,
+     [spec](docs/spec-hpackblock.md); sections 3, 4.2 and 6). (Done.) Left: a proof that each refusal is right.
 5. **The states of a stream**, with limits on open streams, resets and CONTINUATION, and flow control.
 
 **To use step 1**, export it in `ffi/`, and let `ironwire-web` count frames with it (`Frames` in

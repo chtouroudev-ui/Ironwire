@@ -1,0 +1,391 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.hpackblock.crate.needs use
+    both-returns-goal, decode_block-loop-pos-init-goal, decode_block-loop-pos-preserved-goal,
+    decode_block-returns-clause-read-goal, indexed-returns-clause-read-goal, known-returns-clause-read-goal,
+    line-returns-clause-field-goal, line-returns-clause-size-goal, literal-returns-clause-read-goal,
+    text-returns-clause-read-goal
+from Rattle.hpackblock.crate.proofs.Block use Does, read-end, read-next, read-start
+from Rattle.hpackblock.crate.proofs.Parts use
+    Gives, Named, added, both-is, field-name, field-value, gives-dynamic, gives-static, grown, indexed-written,
+    line-indexed, line-literal, line-resize, literal-written, named-known, named-string, not-added, resized,
+    text-coded, text-plain
+from Rattle.hpack.types use Kind
+from Rattle.hpackblock.specs use Field, after_literal, keep, stored, stored_all
+from RattleGenerated.Prelude use
+    List, [], drop, false, inl, inr, length, take, true, ℕ, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌, ◌∷◌, refl
+from native.List use length-drop
+from std.List use append-nil
+from std.Path use ap, sym, ◌∙◌
+
+pub mod Block
+pub mod Parts
+
+pub ruleset default_tactic = (auto)
+
+pub text-returns-clause-read {𝓁} : text-returns-clause-read-goal {𝓁}
+text-returns-clause-read known = λ n e is.
+  let buf = known.args.buf.now in
+  let max = known.len.ensures.value in
+  let value = known.parse_str.ensures.value in
+  elim known.match-parse_str.branch [
+    | inl way ↦
+        let s = way.in-Complete.field-1 in
+        let k = way.in-Complete.field-2 in
+        let fits = (known.parse_str.ensures.in_bounds _ s k way.in-Complete.is).0 in
+        let octets : way.index-octets.result.now ≡ take k (drop s buf) =
+          way.index-octets.ensures.value ∙ ap (take k) way.index-rest.ensures.value in
+        elim way.if-h.branch [
+          | inl at ↦
+              elim at.match-decode.branch [
+                | inl it ↦
+                    let m = it.in-Complete-decode.field-0 in
+                    let en : n ≡ m = cc (is, way.value-is, at.value-is, it.value-is) in
+                    let ee : e ≡ s + k = cc (is, way.value-is, at.value-is, it.value-is) in
+                    rw (en, ee, known.end-out, way.out-is, at.out-is)
+                      (text-coded buf way.index-octets.result.now (take m at.borrow-decode.new) known.len.result s k
+                        way.in-Complete.field-0 known.parse_str.result max value way.in-Complete.is octets
+                        at.if-h.is (at.decode.ensures.complete m it.in-Complete-decode.is).1)
+                | inr (inl it) ↦ absurd (cc (is, way.value-is, at.value-is, it.value-is))
+                | inr (inr it) ↦ absurd (cc (is, way.value-is, at.value-is, it.value-is))
+              ]
+          | inr at ↦
+              elim at.if-n-len.branch [
+                | inl it ↦
+                    let en : n ≡ k = cc (is, way.value-is, at.value-is, it.value-is) in
+                    let ee : e ≡ s + k = cc (is, way.value-is, at.value-is, it.value-is) in
+                    rw (en, ee, known.end-out, way.out-is, at.out-is, it.out-is)
+                      (text-plain buf way.index-octets.result.now known.args.out.old it.borrow-write.new
+                        known.len.result s k way.in-Complete.field-0 known.parse_str.result max value
+                        way.in-Complete.is octets at.if-h.is fits it.write.ensures.value)
+                | inr it ↦ absurd (cc (is, way.value-is, at.value-is, it.value-is))
+              ]
+        ]
+    | inr (inl way) ↦ absurd (cc (is, way.value-is))
+    | inr (inr way) ↦ absurd (cc (is, way.value-is))
+  ]
+
+pub both-returns {𝓁} : both-returns-goal {𝓁}
+both-returns known = λ n v is.
+  let en : n ≡ known.len-n.result = cc is in
+  let ev : v ≡ known.len-v.result = cc is in
+  let nn = known.len-n.ensures.value in
+  let vv = known.len-v.ensures.value in
+  rw (en, ev)
+    (nn, vv, omega (known.if-n-len.is, known.if-v-len.is, known.len.ensures.value, known.len-else-n-len.ensures.value),
+      rw known.end-out
+        (both-is known.args.out.old known.borrow-write.new known.borrow-write-2.new known.args.name.now
+          known.args.value.now known.len-n.result known.len-v.result nn vv known.write.ensures.value
+          known.write-2.ensures.value))
+
+pub known-returns-clause-read {𝓁} : known-returns-clause-read-goal {𝓁}
+known-returns-clause-read known = λ fields n v holds is.
+  let i = known.args.i in
+  let whole = known.args.whole in
+  let table = known.args.table.now in
+  elim known.if-i-le61.branch [
+    | inl way ↦
+        elim way.if-whole.branch [
+          | inl at ↦
+              let b = at.both.ensures.value n v (sym (at.value-is) ∙ sym way.value-is ∙ is) in
+              rw (known.end-out, way.out-is, at.out-is)
+                (gives-static i whole fields n v at.borrow-both.new at.static_name.result.now
+                  at.static_value.result.now known.if-i-eq0.is way.if-i-le61.is at.static_name.ensures.value
+                  (rw at.if-whole.is at.static_value.ensures.value) b.0 b.1 b.3)
+          | inr at ↦
+              let b = at.both-else-whole.ensures.value n v (sym (at.value-is) ∙ sym way.value-is ∙ is) in
+              rw (known.end-out, way.out-is, at.out-is)
+                (gives-static i whole fields n v at.borrow-both-else-whole.new
+                  at.static_name-else-whole.result.now [] known.if-i-eq0.is way.if-i-le61.is
+                  at.static_name-else-whole.ensures.value (rw at.if-whole.is refl) b.0 b.1 b.3)
+        ]
+    | inr way ↦
+        elim way.match-lookup.branch [
+          | inl at ↦
+              let s = at.in-At.field-0 in
+              let n0 = at.in-At.field-1 in
+              let v0 = at.in-At.field-2 in
+              let found = way.lookup.ensures.found fields s n0 v0 holds at.in-At.is in
+              let rest = at.index-rest in
+              let after = at.index-after in
+              elim at.if-whole-in-At.branch [
+                | inl it ↦
+                    let b = it.both-then-whole.ensures.value n v
+                      (sym it.value-is ∙ sym at.value-is ∙ sym way.value-is ∙ is) in
+                    rw (known.end-out, way.out-is, at.out-is, it.out-is)
+                      (gives-dynamic i whole fields n v it.borrow-both-then-whole.new it.index.result.now
+                        it.index-then-whole.result.now table rest.result.now after.result.now s n0 v0
+                        way.if-i-le61.is found rest.ensures.value after.ensures.value it.index.ensures.value
+                        (rw it.if-whole-in-At.is it.index-then-whole.ensures.value) b.0 b.1 b.3)
+                | inr it ↦
+                    let b = it.both-else-whole-2.ensures.value n v
+                      (sym it.value-is ∙ sym at.value-is ∙ sym way.value-is ∙ is) in
+                    rw (known.end-out, way.out-is, at.out-is, it.out-is)
+                      (gives-dynamic i whole fields n v it.borrow-both-else-whole-2.new
+                        it.index-else-whole.result.now [] table rest.result.now after.result.now s n0 v0
+                        way.if-i-le61.is found rest.ensures.value after.ensures.value
+                        it.index-else-whole.ensures.value (rw it.if-whole-in-At.is refl) b.0 b.1 b.3)
+              ]
+          | inr at ↦ absurd (cc (is, way.value-is, at.value-is))
+        ]
+  ]
+
+pub indexed-returns-clause-read {𝓁} : indexed-returns-clause-read-goal {𝓁}
+indexed-returns-clause-read known = λ fields n v e holds is.
+  let room : 4 ≤ length known.args.out.old = omega (known.if-len-lt4.is, known.len.ensures.value) in
+  elim known.match-known.branch [
+    | inl way ↦
+        let en : n ≡ way.in-At.field-0 = cc (is, way.value-is) in
+        let ev : v ≡ way.in-At.field-1 = cc (is, way.value-is) in
+        let ee : e ≡ 0 = cc (is, way.value-is) in
+        let whole = known.index.ensures.value.1 ∙ ap (λ x. take 4 known.args.out.old ++ x) known.end-value in
+        rw (known.end-out, way.out-is, en, ev)
+          (indexed-written known.args.i fields way.in-At.field-0 way.in-At.field-1 e known.args.out.old
+            known.borrow-index.new known.borrow.new way.borrow-put_lengths.new room whole
+            way.put_lengths.ensures.value ee
+            (known.known.ensures.read fields way.in-At.field-0 way.in-At.field-1 holds way.in-At.is))
+    | inr (inl way) ↦ absurd (cc (is, way.value-is))
+    | inr (inr way) ↦ absurd (cc (is, way.value-is))
+  ]
+
+pub literal-returns-clause-read {𝓁} : literal-returns-clause-read-goal {𝓁}
+literal-returns-clause-read known = λ fields n v e holds is.
+  let old = known.args.out.old in
+  let i = known.args.i in
+  let buf = known.args.buf.now in
+  let now = known.if-i-eq0 in
+  let room : 4 ≤ length old = omega (known.if-len-lt4.is, known.len.ensures.value) in
+  let named : Named i fields buf now.e now.n now.out = elim now.branch [
+    | inl way ↦
+        let m = way.in-At.field-0 in
+        let d = way.in-At.field-1 in
+        let fits : m ≤ length way.borrow.new =
+          omega ((way.text.ensures.in_bounds m d way.in-At.is).0, way.borrow.length) in
+        rw (way.out-is, way.n-is, way.e-is)
+          (named-string i fields buf old way.borrow-index.new way.borrow.new d m way.if-i-eq0.is room
+            (way.index.ensures.value.1 ∙ ap (λ x. take 4 old ++ x) way.end-value) fits
+            (way.text.ensures.read m d way.in-At.is))
+    | inr way ↦
+        let m = way.in-At-known.field-0 in
+        let w = way.in-At-known.field-1 in
+        rw (way.out-is, way.n-is)
+          (named-known i fields buf old way.borrow-index-else-i-eq0.new way.borrow.new now.e m w way.if-i-eq0.is room
+            (way.index-else-i-eq0.ensures.value.1 ∙ ap (λ x. take 4 old ++ x) way.end-value) way.e-is
+            (way.known.ensures.read fields m w holds way.in-At-known.is))
+  ] in
+  let room2 : 4 ≤ length now.out = omega (room, now.out-keeps_length) in
+  elim known.match-text-2.branch [
+    | inl way ↦
+        let w = way.in-At-text.field-0 in
+        let d = way.in-At-text.field-1 in
+        let en : n ≡ now.n = cc (is, way.value-is) in
+        let ev : v ≡ w = cc (is, way.value-is) in
+        let ee : e ≡ now.e + d = cc (is, way.value-is) in
+        let fits : w ≤ length known.borrow.new =
+          omega ((known.text-2.ensures.in_bounds w d way.in-At-text.is).0, known.borrow.length) in
+        rw (known.end-out, way.out-is, en, ev, ee)
+          (literal-written i fields buf known.index-2.result.now now.out known.borrow-index-2.new known.borrow.new
+            way.borrow-put_lengths.new now.e d now.n w room2 known.index-2.ensures.value
+            (known.index-3.ensures.value.1 ∙ ap (λ x. take (4 + now.n) now.out ++ x) known.end-value)
+            way.put_lengths.ensures.value fits (known.text-2.ensures.read w d way.in-At-text.is) named)
+    | inr (inl way) ↦ absurd (cc (is, way.value-is))
+    | inr (inr way) ↦ absurd (cc (is, way.value-is))
+  ]
+
+pub line-returns-clause-field {𝓁} : line-returns-clause-field-goal {𝓁}
+line-returns-clause-field known = λ table n e u holds is.
+  let buf = known.args.buf.now in
+  let max = known.args.max in
+  let fresh = known.args.fresh in
+  let limit = known.args.limit in
+  let value = known.parse_line.ensures.value in
+  elim known.match-parse_line.branch [
+    | inl way ↦
+        let i = way.in-Indexed.field-0 in
+        let d = way.in-Indexed.field-1 in
+        elim way.match-indexed.branch [
+          | inl at ↦
+              let n0 = at.in-At.field-0 in
+              let v0 = at.in-At.field-1 in
+              let en : n ≡ 4 + n0 + v0 = cc (is, way.value-is, at.value-is) in
+              let ee : e ≡ d = cc (is, way.value-is, at.value-is) in
+              let eu : u ≡ known.args.used = cc (is, way.value-is, at.value-is) in
+              let r = way.indexed.ensures.read table n0 v0 at.in-At.field-2 (way.index.ensures.value ∙ holds)
+                at.in-At.is in
+              rw (known.end-out, way.out-is, known.end-store, way.store-is, en, ee, eu)
+                (r.0, table,
+                  line-indexed max fresh limit table buf known.parse_line.result i d r.0 value way.in-Indexed.is r.1,
+                  r.3, holds)
+          | inr (inl at) ↦ absurd (cc (is, way.value-is, at.value-is))
+          | inr (inr at) ↦ absurd (cc (is, way.value-is, at.value-is))
+        ]
+    | inr (inl way) ↦
+        let kind = way.in-Literal.field-0 in
+        let i = way.in-Literal.field-1 in
+        let e0 = way.in-Literal.field-2 in
+        elim way.match-literal.branch [
+          | inl at ↦
+              let n0 = at.in-At-literal.field-0 in
+              let v0 = at.in-At-literal.field-1 in
+              let d = at.in-At-literal.field-2 in
+              let now = at.match-kind in
+              let en : n ≡ 4 + n0 + v0 = cc (is, way.value-is, at.value-is) in
+              let ee : e ≡ e0 + d = cc (is, way.value-is, at.value-is) in
+              let eu : u ≡ now.now = cc (is, way.value-is, at.value-is) in
+              let r = way.literal.ensures.read table n0 v0 d (way.index-in-Literal.ensures.value ∙ holds)
+                at.in-At-literal.is in
+              let f = r.0 in
+              let left : take now.now now.store ≡ stored_all (after_literal kind limit f table) = elim now.branch [
+                | inl it ↦
+                    let out = way.borrow-literal.new in
+                    let field = it.index-field in
+                    let name = it.index-in-Add.result.now in
+                    let text = it.index-in-Add-2.result.now in
+                    let one = field-name out field.result.now name n0 v0 f r.1 r.4 field.ensures.value
+                      it.index-in-Add.ensures.value in
+                    let two = field-value out field.result.now it.index-after.result.now text n0 v0 f r.1 r.4
+                      field.ensures.value it.index-after.ensures.value it.index-in-Add-2.ensures.value in
+                    rw (it.store-is, it.now-is)
+                      (added kind limit f table name text (take it.add-now.result it.borrow-add.new) it.in-Add.is
+                        one two (it.add-now.ensures.added table holds))
+                | inr (inl it) ↦
+                    rw (it.store-is, it.now-is)
+                      (not-added kind Kind.Plain limit f table (take known.args.used known.args.store.old)
+                        it.in-Plain.is refl holds)
+                | inr (inr it) ↦
+                    rw (it.store-is, it.now-is)
+                      (not-added kind Kind.Never limit f table (take known.args.used known.args.store.old)
+                        it.in-Never.is refl holds)
+              ] in
+              rw (known.end-out, way.out-is, known.end-store, way.store-is, at.store-is, en, ee, eu)
+                (f, after_literal kind limit f table,
+                  line-literal max fresh limit table buf way.index-in-Literal-2.result.now known.parse_line.result
+                    kind i e0 d f value way.in-Literal.is way.index-in-Literal-2.ensures.value r.3,
+                  r.4, left)
+          | inr (inl at) ↦ absurd (cc (is, way.value-is, at.value-is))
+          | inr (inr at) ↦ absurd (cc (is, way.value-is, at.value-is))
+        ]
+    | inr (inr (inl way)) ↦
+        elim way.after-if-not-fresh.branch [
+          | inl at ↦ absurd (cc (is, way.value-is, at.value-is))
+          | inr at ↦ absurd (cc (is, way.value-is, at.value-is))
+        ]
+    | inr (inr (inr (inl way))) ↦ absurd (cc (is, way.value-is))
+    | inr (inr (inr (inr way))) ↦ absurd (cc (is, way.value-is))
+  ]
+
+pub line-returns-clause-size {𝓁} : line-returns-clause-size-goal {𝓁}
+line-returns-clause-size known = λ table l e u holds is.
+  elim known.match-parse_line.branch [
+    | inl way ↦
+        elim way.match-indexed.branch [
+          | inl at ↦ absurd (cc (is, way.value-is, at.value-is))
+          | inr (inl at) ↦ absurd (cc (is, way.value-is, at.value-is))
+          | inr (inr at) ↦ absurd (cc (is, way.value-is, at.value-is))
+        ]
+    | inr (inl way) ↦
+        elim way.match-literal.branch [
+          | inl at ↦ absurd (cc (is, way.value-is, at.value-is))
+          | inr (inl at) ↦ absurd (cc (is, way.value-is, at.value-is))
+          | inr (inr at) ↦ absurd (cc (is, way.value-is, at.value-is))
+        ]
+    | inr (inr (inl way)) ↦
+        elim way.after-if-not-fresh.branch [
+          | inl at ↦ absurd (cc (is, way.value-is, at.value-is))
+          | inr at ↦
+              let l0 = way.in-Resize.field-0 in
+              let d = way.in-Resize.field-1 in
+              let k = at.resize.result in
+              let el : l ≡ l0 = cc (is, way.value-is, at.value-is) in
+              let ee : e ≡ d = cc (is, way.value-is, at.value-is) in
+              let eu : u ≡ k = cc (is, way.value-is, at.value-is) in
+              let bytes = at.index-else-l-max in
+              rw (known.end-store, way.store-is, el, ee, eu)
+                (keep l0 table,
+                  line-resize known.args.max known.args.fresh known.args.limit table known.args.buf.now
+                    known.parse_line.result l0 d known.parse_line.ensures.value way.in-Resize.is at.if-not-fresh.is
+                    at.if-l-max.is,
+                  resized known.args.store.old bytes.result.now known.args.used k l0 table known.requires.0
+                    bytes.ensures.value at.resize.ensures.in_bounds.0
+                    (at.resize.ensures.kept table (bytes.ensures.value ∙ holds)))
+        ]
+    | inr (inr (inr (inl way))) ↦ absurd (cc (is, way.value-is))
+    | inr (inr (inr (inr way))) ↦ absurd (cc (is, way.value-is))
+  ]
+
+pub decode_block-loop-pos-init {𝓁} : decode_block-loop-pos-init-goal {𝓁}
+decode_block-loop-pos-init known =
+  (omega, omega, refl, refl, known.requires.0, known.requires.1,
+    λ table holds.
+      read-start known.args.max known.args.limit table known.args.block.now
+        (take known.args.used known.args.store.old) holds)
+
+pub decode_block-loop-pos-preserved {𝓁} : decode_block-loop-pos-preserved-goal {𝓁}
+decode_block-loop-pos-preserved known =
+  let now = known.loop-pos in
+  let inv = now.invariant in
+  let block = known.args.block.now in
+  let max = known.args.max in
+  let bytes = known.index.ensures.value in
+  let old = take now.u now.store in
+  let new = known.borrow-line.new in
+  let sub = known.borrow.new in
+  let inside : now.n ≤ length now.out = omega (inv.1, inv.2) in
+  let whole : known.borrow-index.new ≡ take now.n now.out ++ sub =
+    known.index-2.ensures.value.1 ∙ ap (λ x. take now.n now.out ++ x) known.end-value in
+  let lb = ap length bytes ∙ length-drop now.pos block in
+  let lo = ap length known.index-2.ensures.value.0 ∙ length-drop now.n now.out in
+  let out-length = known.borrow-index.length ∙ inv.2 in
+  let store-length = known.borrow-line.length ∙ inv.3 in
+  elim known.match-line.branch [
+    | inl way ↦
+        let m = way.in-Field.field-0 in
+        let e = way.in-Field.field-1 in
+        let w = way.in-Field.field-2 in
+        let b = known.line.ensures.field_bounds m e w way.in-Field.is in
+        let does : Does max (drop now.pos block) e now.fresh now.l old false now.l (take w new) (take m sub) =
+          λ table s.
+            let r = known.line.ensures.field table m e w s way.in-Field.is in
+            let line = rw bytes at r.2 in
+            (r.0 ∷ [], r.1, line, r.3 ∙ sym (append-nil (stored r.0)), r.4) in
+        rw (way.l-is, way.n-is, way.pos-is, way.u-is, way.fresh-is, way.n.is, way.pos.is)
+          (omega (b.2, lb, inv.0), omega (b.0, lo, inside, inv.2), out-length, store-length,
+            omega (b.3, inv.3), inv.5,
+            λ table holds.
+              rw (grown now.out known.borrow-index.new sub now.n m inside whole)
+                (read-next max (true, known.args.limit, table) block now.pos e now.fresh false now.l now.l
+                  (take now.n now.out) old (take m sub) (take w new) (inv.6 table holds) does))
+    | inr way ↦
+        let k = way.in-Size.field-0 in
+        let e = way.in-Size.field-1 in
+        let w = way.in-Size.field-2 in
+        let b = known.line.ensures.size_bounds k e w way.in-Size.is in
+        let does : Does max (drop now.pos block) e now.fresh now.l old now.fresh k (take w new) [] =
+          λ table s.
+            let r = known.line.ensures.size table k e w s way.in-Size.is in
+            let line = rw bytes at r.1 in
+            ([], r.0, line, refl, r.2) in
+        let same : take now.n known.borrow-index.new ≡ take now.n now.out ++ [] =
+          let z : now.n + 0 ≡ now.n = omega in
+          ap (λ x. take x known.borrow-index.new) (sym z) ∙ grown now.out known.borrow-index.new sub now.n 0 inside whole in
+        rw (way.l-is, way.n-is, way.pos-is, way.u-is, way.fresh-is, way.pos.is)
+          (omega (b.2, lb, inv.0), inv.1, out-length, store-length, omega (b.3, inv.3),
+            omega (b.0, known.requires.2),
+            λ table holds.
+              rw same
+                (read-next max (true, known.args.limit, table) block now.pos e now.fresh now.fresh now.l k
+                  (take now.n now.out) old [] (take w new) (inv.6 table holds) does))
+  ]
+
+pub decode_block-returns-clause-read {𝓁} : decode_block-returns-clause-read-goal {𝓁}
+decode_block-returns-clause-read known = λ table n u l holds is.
+  let now = known.loop-pos in
+  let en : n ≡ now.n = cc is in
+  let eu : u ≡ now.u = cc is in
+  let el : l ≡ now.l = cc is in
+  let done : length known.args.block.now ≤ now.pos = omega (known.loop-pos-test.is, known.len.ensures.value) in
+  rw (known.end-out, known.end-store, en, eu, el)
+    (read-end known.args.max known.args.limit table known.args.block.now now.pos now.fresh now.l
+      (take now.n now.out) (take now.u now.store) done (now.invariant.6 table holds))

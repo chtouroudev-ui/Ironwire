@@ -148,7 +148,7 @@ pub fn lookup(bytes: &[u8], index: usize) -> Entry
 
 /// Writes `bytes` at `at`.
 #[total]
-fn write(out: &mut [u8], at: usize, bytes: &[u8])
+pub fn write(out: &mut [u8], at: usize, bytes: &[u8])
     requires { at + length bytes.now ≤ length out.old }
     ensures { out.new ≡ specs.over out.old at bytes.now }
 {

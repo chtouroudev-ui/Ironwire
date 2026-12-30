@@ -1,0 +1,377 @@
+// A whole block of compressed HTTP/2 fields (RFC 7541, sections 3, 4.2 and 6),
+// read with the strings, the Huffman code and the tables of the crates `hpack`,
+// `huffman` and `hpacktable`. HTTP/2, step 4.
+
+#![targets("x86_64-linux")]
+
+use hpack::{Kind, Line, Str, parse_line, parse_str};
+use hpacktable::{Entry, add, lookup, resize, static_name, static_value, write};
+use huffman::{Decoded, decode};
+
+#[cfg(test)]
+mod tests;
+
+/// What the start of a buffer says about a string, once it is decoded.
+#[derive(Copy, Clone, Drop)]
+pub enum Text {
+    /// `At(n, e)`: the text is the first `n` bytes of the output, and the
+    /// string is the first `e` bytes of the buffer.
+    At(usize, usize),
+    /// The text is longer than the output.
+    TooLong,
+    /// Not a whole string, or not a Huffman code.
+    Invalid,
+}
+
+/// Decodes the string at the start of `buf` into the start of `out`.
+#[total]
+pub fn text(buf: &[u8], out: &mut [u8]) -> Text
+    ensures in_bounds {
+        (n e : ℕ) → result ≡ types.Text.At n e → (n ≤ length out.old) × (e ≤ length buf.now)
+    }
+    ensures read {
+        (n e : ℕ) → result ≡ types.Text.At n e → specs.TextAt buf.now (take n out.new) (drop e buf.now)
+    }
+{
+    match parse_str(buf.len(), buf) {
+        Str::Complete(h, s, n) => {
+            let rest = &buf[s..];
+            let octets = &rest[..n];
+            if h {
+                match decode(octets, out) {
+                    Decoded::Complete(m) => Text::At(m, s + n),
+                    Decoded::TooLong => Text::TooLong,
+                    Decoded::Invalid => Text::Invalid,
+                }
+            } else if n <= out.len() {
+                write(out, 0, octets);
+                Text::At(n, s + n)
+            } else {
+                Text::TooLong
+            }
+        }
+        Str::Partial => Text::Invalid,
+        Str::Invalid => Text::Invalid,
+    }
+}
+
+/// What is known of a field that a table gives.
+#[derive(Copy, Clone, Drop)]
+pub enum Known {
+    /// `At(n, v)`: its name is the first `n` bytes of the output, and what was
+    /// asked of its value the `v` bytes after them.
+    At(usize, usize),
+    /// It is longer than the output.
+    TooLong,
+    /// No table has this field.
+    Missing,
+}
+
+/// Writes a name and a value, one after the other.
+#[total]
+fn both(name: &[u8], value: &[u8], out: &mut [u8]) -> Known
+    ensures {
+        (n v : ℕ) → result ≡ types.Known.At n v
+        → (n ≡ length name.now) × (v ≡ length value.now) × (n + v ≤ length out.old)
+        × (take (n + v) out.new ≡ name.now ++ value.now)
+    }
+{
+    let n = name.len();
+    let v = value.len();
+    if n > out.len() || v > out.len() - n {
+        return Known::TooLong;
+    }
+    write(out, 0, name);
+    write(out, n, value);
+    Known::At(n, v)
+}
+
+/// Writes the name of field `i` of the two tables, and its value if `whole`.
+/// `table` is the dynamic one.
+#[total]
+pub fn known(table: &[u8], i: usize, whole: bool, out: &mut [u8]) -> Known
+    ensures in_bounds { (n v : ℕ) → result ≡ types.Known.At n v → n + v ≤ length out.old }
+    ensures read {
+        (fields : List specs.Field) (n v : ℕ) → table.now ≡ specs.stored_all fields → result ≡ types.Known.At n v
+        → (f : specs.Field) × (specs.field_at i fields ≡ Some f) × (n ≡ length f.0)
+        × (v ≡ length (cond whole f.1 [])) × (take (n + v) out.new ≡ f.0 ++ cond whole f.1 [])
+    }
+{
+    if i == 0 {
+        return Known::Missing;
+    }
+    if i <= 61 {
+        if whole {
+            both(static_name(i), static_value(i), out)
+        } else {
+            both(static_name(i), &[], out)
+        }
+    } else {
+        match lookup(table, i - 62) {
+            Entry::At(s, n, v) => {
+                let rest = &table[s..];
+                let after = &rest[n..];
+                if whole {
+                    both(&rest[..n], &after[..v], out)
+                } else {
+                    both(&rest[..n], &[], out)
+                }
+            }
+            Entry::Missing => Known::Missing,
+        }
+    }
+}
+
+/// What is known of a field line.
+#[derive(Copy, Clone, Drop)]
+pub enum Stored {
+    /// `At(n, v, e)`: a field with a name of `n` bytes and a value of `v`, as
+    /// the output has it. The line ends `e` bytes on.
+    At(usize, usize, usize),
+    /// It is longer than the output.
+    TooLong,
+    /// Not well formed, or no table has the field.
+    Invalid,
+}
+
+/// Writes the two lengths in front of a field, as `hpacktable` stores them.
+#[total]
+fn put_lengths(out: &mut [u8], n: usize, v: usize)
+    requires { (4 ≤ length out.old) × (n ≤ 65535) × (v ≤ 65535) }
+    ensures { out.new ≡ specs.lengths n v ++ drop 4 out.old }
+{
+    write(out, 0, &[(n / 256) as u8, (n % 256) as u8, (v / 256) as u8, (v % 256) as u8]);
+}
+
+/// Writes field `i` of the two tables, as `hpacktable` stores a field.
+#[total]
+pub fn indexed(table: &[u8], i: usize, out: &mut [u8]) -> Stored
+    requires { length out.old ≤ 65535 }
+    ensures in_bounds { (n v e : ℕ) → result ≡ types.Stored.At n v e → 4 + n + v ≤ length out.old }
+    ensures read {
+        (fields : List specs.Field) (n v e : ℕ) → table.now ≡ specs.stored_all fields → result ≡ types.Stored.At n v e
+        → (f : specs.Field) × (specs.field_at i fields ≡ Some f) × (e ≡ 0)
+        × (take (4 + n + v) out.new ≡ specs.stored f)
+    }
+{
+    if out.len() < 4 {
+        return Stored::TooLong;
+    }
+    match known(table, i, true, &mut out[4..]) {
+        Known::At(n, v) => {
+            put_lengths(out, n, v);
+            Stored::At(n, v, 0)
+        }
+        Known::TooLong => Stored::TooLong,
+        Known::Missing => Stored::Invalid,
+    }
+}
+
+/// Reads the strings of a literal field at the start of `buf`: its name, if `i`
+/// is 0 and no table gives it, and its value. Writes the field as `hpacktable`
+/// stores one.
+#[total]
+pub fn literal(table: &[u8], i: usize, buf: &[u8], out: &mut [u8]) -> Stored
+    requires { length out.old ≤ 65535 }
+    ensures in_bounds {
+        (n v e : ℕ) → result ≡ types.Stored.At n v e → (4 + n + v ≤ length out.old) × (e ≤ length buf.now)
+    }
+    ensures read {
+        (fields : List specs.Field) (n v e : ℕ) → table.now ≡ specs.stored_all fields → result ≡ types.Stored.At n v e
+        → (f : specs.Field) × (n ≡ length f.0) × (v ≡ length f.1)
+        × specs.LiteralAt i fields buf.now f (drop e buf.now)
+        × (take (4 + n + v) out.new ≡ specs.stored f)
+    }
+{
+    if out.len() < 4 {
+        return Stored::TooLong;
+    }
+    let mut n = 0;
+    let mut e = 0;
+    if i == 0 {
+        match text(buf, &mut out[4..]) {
+            Text::At(m, d) => {
+                n = m;
+                e = d;
+            }
+            Text::TooLong => return Stored::TooLong,
+            Text::Invalid => return Stored::Invalid,
+        }
+    } else {
+        match known(table, i, false, &mut out[4..]) {
+            Known::At(m, _) => {
+                n = m;
+            }
+            Known::TooLong => return Stored::TooLong,
+            Known::Missing => return Stored::Invalid,
+        }
+    }
+    if n > out.len() - 4 {
+        return Stored::TooLong;
+    }
+    match text(&buf[e..], &mut out[4 + n..]) {
+        Text::At(v, d) => {
+            put_lengths(out, n, v);
+            Stored::At(n, v, e + d)
+        }
+        Text::TooLong => Stored::TooLong,
+        Text::Invalid => Stored::Invalid,
+    }
+}
+
+/// What one line of a block did.
+#[derive(Copy, Clone, Drop)]
+pub enum Step {
+    /// `Field(n, e, u)`: it is a field, in the first `n` bytes of the output.
+    /// The line is the first `e` bytes, and the dynamic table now takes `u`.
+    Field(usize, usize, usize),
+    /// `Size(l, e, u)`: the limit of the dynamic table is now `l`.
+    Size(usize, usize, usize),
+    /// The field is longer than the output.
+    TooLong,
+    /// Not well formed.
+    Invalid,
+}
+
+/// Reads the line at the start of `buf`. The dynamic table is in the first
+/// `used` bytes of `store`, and `limit` is its limit. A new limit is only
+/// allowed in front of all fields, when `fresh`, and up to `max`.
+#[total]
+pub fn line(
+    buf: &[u8],
+    store: &mut [u8],
+    used: usize,
+    limit: usize,
+    max: usize,
+    fresh: bool,
+    out: &mut [u8],
+) -> Step
+    requires {
+        (used ≤ length store.old) × (limit ≤ length store.old) × (max ≤ length store.old)
+        × (length store.old ≤ 65535) × (length out.old ≤ 65535)
+    }
+    ensures field_bounds {
+        (n e u : ℕ) → result ≡ types.Step.Field n e u
+        → (n ≤ length out.old) × (1 ≤ e) × (e ≤ length buf.now) × (u ≤ length store.old)
+    }
+    ensures size_bounds {
+        (l e u : ℕ) → result ≡ types.Step.Size l e u
+        → (l ≤ max) × (1 ≤ e) × (e ≤ length buf.now) × (u ≤ length store.old)
+    }
+    ensures same_length { length store.new ≡ length store.old }
+    ensures field {
+        (table : List specs.Field) (n e u : ℕ) → take used store.old ≡ specs.stored_all table
+        → result ≡ types.Step.Field n e u
+        → (f : specs.Field) × (after : List specs.Field)
+        × specs.LineAt max (fresh, limit, table) buf.now (f ∷ []) (false, limit, after) (drop e buf.now)
+        × (take n out.new ≡ specs.stored f) × (take u store.new ≡ specs.stored_all after)
+    }
+    ensures size {
+        (table : List specs.Field) (l e u : ℕ) → take used store.old ≡ specs.stored_all table
+        → result ≡ types.Step.Size l e u
+        → (after : List specs.Field)
+        × specs.LineAt max (fresh, limit, table) buf.now [] (fresh, l, after) (drop e buf.now)
+        × (take u store.new ≡ specs.stored_all after)
+    }
+{
+    match parse_line(buf) {
+        Line::Indexed(i, e) => match indexed(&store[..used], i, out) {
+            Stored::At(n, v, _) => Step::Field(4 + n + v, e, used),
+            Stored::TooLong => Step::TooLong,
+            Stored::Invalid => Step::Invalid,
+        },
+        Line::Literal(kind, i, e) => match literal(&store[..used], i, &buf[e..], out) {
+            Stored::At(n, v, d) => {
+                let now = match kind {
+                    Kind::Add => {
+                        let field = &out[4..];
+                        let after = &field[n..];
+                        add(store, used, limit, &field[..n], &after[..v])
+                    }
+                    Kind::Plain => used,
+                    Kind::Never => used,
+                };
+                Step::Field(4 + n + v, e + d, now)
+            }
+            Stored::TooLong => Step::TooLong,
+            Stored::Invalid => Step::Invalid,
+        },
+        Line::Resize(l, e) => {
+            if !fresh || l > max {
+                Step::Invalid
+            } else {
+                Step::Size(l, e, resize(&store[..used], l))
+            }
+        }
+        Line::Partial => Step::Invalid,
+        Line::Invalid => Step::Invalid,
+    }
+}
+
+/// What `decode_block` says of a block.
+#[derive(Copy, Clone, Drop)]
+pub enum Block {
+    /// `Complete(n, u, l)`: its fields are in the first `n` bytes of the
+    /// output, the dynamic table takes `u` bytes, and its limit is `l`.
+    Complete(usize, usize, usize),
+    /// Its fields are longer than the output.
+    TooLong,
+    /// Not well formed.
+    Invalid,
+}
+
+/// Decodes the whole block `block` into the start of `out`, which bounds what
+/// it decodes to: each field takes its name, its value and 4 bytes, as
+/// `hpacktable` stores one, so `hpacktable::lookup` finds them again. The
+/// dynamic table is in the first `used` bytes of `store`, with the limit
+/// `limit`, and a block may set a new one up to `max`. After `TooLong` or
+/// `Invalid` the table is of no more use, and the connection has to end.
+#[total]
+pub fn decode_block(
+    block: &[u8],
+    store: &mut [u8],
+    used: usize,
+    limit: usize,
+    max: usize,
+    out: &mut [u8],
+) -> Block
+    requires {
+        (used ≤ length store.old) × (limit ≤ length store.old) × (max ≤ length store.old)
+        × (length store.old ≤ 65535) × (length out.old ≤ 65535)
+    }
+    ensures in_bounds {
+        (n u l : ℕ) → result ≡ types.Block.Complete n u l
+        → (n ≤ length out.old) × (u ≤ length store.old) × (l ≤ length store.old)
+    }
+    ensures read {
+        (table : List specs.Field) (n u l : ℕ) → take used store.old ≡ specs.stored_all table
+        → result ≡ types.Block.Complete n u l
+        → (fields : List specs.Field) × (after : List specs.Field)
+        × specs.IsBlock max limit table block.now fields l after
+        × (take n out.new ≡ specs.stored_all fields) × (take u store.new ≡ specs.stored_all after)
+    }
+{
+    let mut pos = 0;
+    let mut n = 0;
+    let mut u = used;
+    let mut l = limit;
+    let mut fresh = true;
+    while pos < block.len() {
+        match line(&block[pos..], store, u, l, max, fresh, &mut out[n..]) {
+            Step::Field(m, e, w) => {
+                n += m;
+                pos += e;
+                u = w;
+                fresh = false;
+            }
+            Step::Size(k, e, w) => {
+                l = k;
+                pos += e;
+                u = w;
+            }
+            Step::TooLong => return Block::TooLong,
+            Step::Invalid => return Block::Invalid,
+        }
+    }
+    Block::Complete(n, u, l)
+}
