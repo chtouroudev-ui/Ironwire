@@ -1,0 +1,445 @@
+-- The rules that the states keep, over every state and every frame.
+
+from RattleGenerated.Prelude use Bool, None, Some, false, not, true, ◌&&◌, ◌≡◌, refl
+from Rattle.h2stream.specs use
+    after, has_answered, is_active, is_closed, is_content, is_silent, is_taken, receive, send
+from Rattle.h2stream.types use Frame, State
+
+-- A request or its body is only taken from a client that has not ended, on a
+-- stream that is not closed.
+pub content-in-time : (state : State) (frame : Frame)
+  → (is_content frame && is_taken (receive state frame)) ≡ true → is_silent state ≡ false
+content-in-time State.Idle (Frame.Headers true) h = refl
+content-in-time State.Idle (Frame.Headers false) h = refl
+content-in-time State.Idle (Frame.Data true) h = absurd (cc h)
+content-in-time State.Idle (Frame.Data false) h = absurd (cc h)
+content-in-time State.Idle Frame.Priority h = absurd (cc h)
+content-in-time State.Idle Frame.Reset h = absurd (cc h)
+content-in-time State.Idle Frame.Window h = absurd (cc h)
+content-in-time State.Open (Frame.Headers true) h = refl
+content-in-time State.Open (Frame.Headers false) h = refl
+content-in-time State.Open (Frame.Data true) h = refl
+content-in-time State.Open (Frame.Data false) h = refl
+content-in-time State.Open Frame.Priority h = absurd (cc h)
+content-in-time State.Open Frame.Reset h = absurd (cc h)
+content-in-time State.Open Frame.Window h = absurd (cc h)
+content-in-time State.Local (Frame.Headers true) h = refl
+content-in-time State.Local (Frame.Headers false) h = refl
+content-in-time State.Local (Frame.Data true) h = refl
+content-in-time State.Local (Frame.Data false) h = refl
+content-in-time State.Local Frame.Priority h = absurd (cc h)
+content-in-time State.Local Frame.Reset h = absurd (cc h)
+content-in-time State.Local Frame.Window h = absurd (cc h)
+content-in-time State.Remote (Frame.Headers true) h = absurd (cc h)
+content-in-time State.Remote (Frame.Headers false) h = absurd (cc h)
+content-in-time State.Remote (Frame.Data true) h = absurd (cc h)
+content-in-time State.Remote (Frame.Data false) h = absurd (cc h)
+content-in-time State.Remote Frame.Priority h = absurd (cc h)
+content-in-time State.Remote Frame.Reset h = absurd (cc h)
+content-in-time State.Remote Frame.Window h = absurd (cc h)
+content-in-time State.Ended (Frame.Headers true) h = absurd (cc h)
+content-in-time State.Ended (Frame.Headers false) h = absurd (cc h)
+content-in-time State.Ended (Frame.Data true) h = absurd (cc h)
+content-in-time State.Ended (Frame.Data false) h = absurd (cc h)
+content-in-time State.Ended Frame.Priority h = absurd (cc h)
+content-in-time State.Ended Frame.Reset h = absurd (cc h)
+content-in-time State.Ended Frame.Window h = absurd (cc h)
+content-in-time State.Reset (Frame.Headers true) h = absurd (cc h)
+content-in-time State.Reset (Frame.Headers false) h = absurd (cc h)
+content-in-time State.Reset (Frame.Data true) h = absurd (cc h)
+content-in-time State.Reset (Frame.Data false) h = absurd (cc h)
+content-in-time State.Reset Frame.Priority h = absurd (cc h)
+content-in-time State.Reset Frame.Reset h = absurd (cc h)
+content-in-time State.Reset Frame.Window h = absurd (cc h)
+content-in-time State.Gone (Frame.Headers true) h = absurd (cc h)
+content-in-time State.Gone (Frame.Headers false) h = absurd (cc h)
+content-in-time State.Gone (Frame.Data true) h = absurd (cc h)
+content-in-time State.Gone (Frame.Data false) h = absurd (cc h)
+content-in-time State.Gone Frame.Priority h = absurd (cc h)
+content-in-time State.Gone Frame.Reset h = absurd (cc h)
+content-in-time State.Gone Frame.Window h = absurd (cc h)
+
+-- Whatever a silent client sends, it stays silent.
+pub stays-silent : (state : State) (frame : Frame)
+  → is_silent state ≡ true → is_silent (after state (receive state frame)) ≡ true
+stays-silent State.Idle (Frame.Headers true) h = absurd (cc h)
+stays-silent State.Idle (Frame.Headers false) h = absurd (cc h)
+stays-silent State.Idle (Frame.Data true) h = absurd (cc h)
+stays-silent State.Idle (Frame.Data false) h = absurd (cc h)
+stays-silent State.Idle Frame.Priority h = absurd (cc h)
+stays-silent State.Idle Frame.Reset h = absurd (cc h)
+stays-silent State.Idle Frame.Window h = absurd (cc h)
+stays-silent State.Open (Frame.Headers true) h = absurd (cc h)
+stays-silent State.Open (Frame.Headers false) h = absurd (cc h)
+stays-silent State.Open (Frame.Data true) h = absurd (cc h)
+stays-silent State.Open (Frame.Data false) h = absurd (cc h)
+stays-silent State.Open Frame.Priority h = absurd (cc h)
+stays-silent State.Open Frame.Reset h = absurd (cc h)
+stays-silent State.Open Frame.Window h = absurd (cc h)
+stays-silent State.Local (Frame.Headers true) h = absurd (cc h)
+stays-silent State.Local (Frame.Headers false) h = absurd (cc h)
+stays-silent State.Local (Frame.Data true) h = absurd (cc h)
+stays-silent State.Local (Frame.Data false) h = absurd (cc h)
+stays-silent State.Local Frame.Priority h = absurd (cc h)
+stays-silent State.Local Frame.Reset h = absurd (cc h)
+stays-silent State.Local Frame.Window h = absurd (cc h)
+stays-silent State.Remote (Frame.Headers true) h = refl
+stays-silent State.Remote (Frame.Headers false) h = refl
+stays-silent State.Remote (Frame.Data true) h = refl
+stays-silent State.Remote (Frame.Data false) h = refl
+stays-silent State.Remote Frame.Priority h = refl
+stays-silent State.Remote Frame.Reset h = refl
+stays-silent State.Remote Frame.Window h = refl
+stays-silent State.Ended (Frame.Headers true) h = refl
+stays-silent State.Ended (Frame.Headers false) h = refl
+stays-silent State.Ended (Frame.Data true) h = refl
+stays-silent State.Ended (Frame.Data false) h = refl
+stays-silent State.Ended Frame.Priority h = refl
+stays-silent State.Ended Frame.Reset h = refl
+stays-silent State.Ended Frame.Window h = refl
+stays-silent State.Reset (Frame.Headers true) h = refl
+stays-silent State.Reset (Frame.Headers false) h = refl
+stays-silent State.Reset (Frame.Data true) h = refl
+stays-silent State.Reset (Frame.Data false) h = refl
+stays-silent State.Reset Frame.Priority h = refl
+stays-silent State.Reset Frame.Reset h = refl
+stays-silent State.Reset Frame.Window h = refl
+stays-silent State.Gone (Frame.Headers true) h = refl
+stays-silent State.Gone (Frame.Headers false) h = refl
+stays-silent State.Gone (Frame.Data true) h = refl
+stays-silent State.Gone (Frame.Data false) h = refl
+stays-silent State.Gone Frame.Priority h = refl
+stays-silent State.Gone Frame.Reset h = refl
+stays-silent State.Gone Frame.Window h = refl
+
+-- A closed stream stays closed.
+pub stays-closed : (state : State) (frame : Frame)
+  → is_closed state ≡ true → is_closed (after state (receive state frame)) ≡ true
+stays-closed State.Idle (Frame.Headers true) h = absurd (cc h)
+stays-closed State.Idle (Frame.Headers false) h = absurd (cc h)
+stays-closed State.Idle (Frame.Data true) h = absurd (cc h)
+stays-closed State.Idle (Frame.Data false) h = absurd (cc h)
+stays-closed State.Idle Frame.Priority h = absurd (cc h)
+stays-closed State.Idle Frame.Reset h = absurd (cc h)
+stays-closed State.Idle Frame.Window h = absurd (cc h)
+stays-closed State.Open (Frame.Headers true) h = absurd (cc h)
+stays-closed State.Open (Frame.Headers false) h = absurd (cc h)
+stays-closed State.Open (Frame.Data true) h = absurd (cc h)
+stays-closed State.Open (Frame.Data false) h = absurd (cc h)
+stays-closed State.Open Frame.Priority h = absurd (cc h)
+stays-closed State.Open Frame.Reset h = absurd (cc h)
+stays-closed State.Open Frame.Window h = absurd (cc h)
+stays-closed State.Local (Frame.Headers true) h = absurd (cc h)
+stays-closed State.Local (Frame.Headers false) h = absurd (cc h)
+stays-closed State.Local (Frame.Data true) h = absurd (cc h)
+stays-closed State.Local (Frame.Data false) h = absurd (cc h)
+stays-closed State.Local Frame.Priority h = absurd (cc h)
+stays-closed State.Local Frame.Reset h = absurd (cc h)
+stays-closed State.Local Frame.Window h = absurd (cc h)
+stays-closed State.Remote (Frame.Headers true) h = absurd (cc h)
+stays-closed State.Remote (Frame.Headers false) h = absurd (cc h)
+stays-closed State.Remote (Frame.Data true) h = absurd (cc h)
+stays-closed State.Remote (Frame.Data false) h = absurd (cc h)
+stays-closed State.Remote Frame.Priority h = absurd (cc h)
+stays-closed State.Remote Frame.Reset h = absurd (cc h)
+stays-closed State.Remote Frame.Window h = absurd (cc h)
+stays-closed State.Ended (Frame.Headers true) h = refl
+stays-closed State.Ended (Frame.Headers false) h = refl
+stays-closed State.Ended (Frame.Data true) h = refl
+stays-closed State.Ended (Frame.Data false) h = refl
+stays-closed State.Ended Frame.Priority h = refl
+stays-closed State.Ended Frame.Reset h = refl
+stays-closed State.Ended Frame.Window h = refl
+stays-closed State.Reset (Frame.Headers true) h = refl
+stays-closed State.Reset (Frame.Headers false) h = refl
+stays-closed State.Reset (Frame.Data true) h = refl
+stays-closed State.Reset (Frame.Data false) h = refl
+stays-closed State.Reset Frame.Priority h = refl
+stays-closed State.Reset Frame.Reset h = refl
+stays-closed State.Reset Frame.Window h = refl
+stays-closed State.Gone (Frame.Headers true) h = refl
+stays-closed State.Gone (Frame.Headers false) h = refl
+stays-closed State.Gone (Frame.Data true) h = refl
+stays-closed State.Gone (Frame.Data false) h = refl
+stays-closed State.Gone Frame.Priority h = refl
+stays-closed State.Gone Frame.Reset h = refl
+stays-closed State.Gone Frame.Window h = refl
+
+-- Nothing is taken on a closed stream.
+pub closed-takes-none : (state : State) (frame : Frame)
+  → is_closed state ≡ true → is_taken (receive state frame) ≡ false
+closed-takes-none State.Idle (Frame.Headers true) h = absurd (cc h)
+closed-takes-none State.Idle (Frame.Headers false) h = absurd (cc h)
+closed-takes-none State.Idle (Frame.Data true) h = absurd (cc h)
+closed-takes-none State.Idle (Frame.Data false) h = absurd (cc h)
+closed-takes-none State.Idle Frame.Priority h = absurd (cc h)
+closed-takes-none State.Idle Frame.Reset h = absurd (cc h)
+closed-takes-none State.Idle Frame.Window h = absurd (cc h)
+closed-takes-none State.Open (Frame.Headers true) h = absurd (cc h)
+closed-takes-none State.Open (Frame.Headers false) h = absurd (cc h)
+closed-takes-none State.Open (Frame.Data true) h = absurd (cc h)
+closed-takes-none State.Open (Frame.Data false) h = absurd (cc h)
+closed-takes-none State.Open Frame.Priority h = absurd (cc h)
+closed-takes-none State.Open Frame.Reset h = absurd (cc h)
+closed-takes-none State.Open Frame.Window h = absurd (cc h)
+closed-takes-none State.Local (Frame.Headers true) h = absurd (cc h)
+closed-takes-none State.Local (Frame.Headers false) h = absurd (cc h)
+closed-takes-none State.Local (Frame.Data true) h = absurd (cc h)
+closed-takes-none State.Local (Frame.Data false) h = absurd (cc h)
+closed-takes-none State.Local Frame.Priority h = absurd (cc h)
+closed-takes-none State.Local Frame.Reset h = absurd (cc h)
+closed-takes-none State.Local Frame.Window h = absurd (cc h)
+closed-takes-none State.Remote (Frame.Headers true) h = absurd (cc h)
+closed-takes-none State.Remote (Frame.Headers false) h = absurd (cc h)
+closed-takes-none State.Remote (Frame.Data true) h = absurd (cc h)
+closed-takes-none State.Remote (Frame.Data false) h = absurd (cc h)
+closed-takes-none State.Remote Frame.Priority h = absurd (cc h)
+closed-takes-none State.Remote Frame.Reset h = absurd (cc h)
+closed-takes-none State.Remote Frame.Window h = absurd (cc h)
+closed-takes-none State.Ended (Frame.Headers true) h = refl
+closed-takes-none State.Ended (Frame.Headers false) h = refl
+closed-takes-none State.Ended (Frame.Data true) h = refl
+closed-takes-none State.Ended (Frame.Data false) h = refl
+closed-takes-none State.Ended Frame.Priority h = refl
+closed-takes-none State.Ended Frame.Reset h = refl
+closed-takes-none State.Ended Frame.Window h = refl
+closed-takes-none State.Reset (Frame.Headers true) h = refl
+closed-takes-none State.Reset (Frame.Headers false) h = refl
+closed-takes-none State.Reset (Frame.Data true) h = refl
+closed-takes-none State.Reset (Frame.Data false) h = refl
+closed-takes-none State.Reset Frame.Priority h = refl
+closed-takes-none State.Reset Frame.Reset h = refl
+closed-takes-none State.Reset Frame.Window h = refl
+closed-takes-none State.Gone (Frame.Headers true) h = refl
+closed-takes-none State.Gone (Frame.Headers false) h = refl
+closed-takes-none State.Gone (Frame.Data true) h = refl
+closed-takes-none State.Gone (Frame.Data false) h = refl
+closed-takes-none State.Gone Frame.Priority h = refl
+closed-takes-none State.Gone Frame.Reset h = refl
+closed-takes-none State.Gone Frame.Window h = refl
+
+-- Nothing is sent on a closed stream.
+pub closed-sends-none : (state : State) (frame : Frame)
+  → is_closed state ≡ true → send state frame ≡ None
+closed-sends-none State.Idle (Frame.Headers true) h = absurd (cc h)
+closed-sends-none State.Idle (Frame.Headers false) h = absurd (cc h)
+closed-sends-none State.Idle (Frame.Data true) h = absurd (cc h)
+closed-sends-none State.Idle (Frame.Data false) h = absurd (cc h)
+closed-sends-none State.Idle Frame.Priority h = absurd (cc h)
+closed-sends-none State.Idle Frame.Reset h = absurd (cc h)
+closed-sends-none State.Idle Frame.Window h = absurd (cc h)
+closed-sends-none State.Open (Frame.Headers true) h = absurd (cc h)
+closed-sends-none State.Open (Frame.Headers false) h = absurd (cc h)
+closed-sends-none State.Open (Frame.Data true) h = absurd (cc h)
+closed-sends-none State.Open (Frame.Data false) h = absurd (cc h)
+closed-sends-none State.Open Frame.Priority h = absurd (cc h)
+closed-sends-none State.Open Frame.Reset h = absurd (cc h)
+closed-sends-none State.Open Frame.Window h = absurd (cc h)
+closed-sends-none State.Local (Frame.Headers true) h = absurd (cc h)
+closed-sends-none State.Local (Frame.Headers false) h = absurd (cc h)
+closed-sends-none State.Local (Frame.Data true) h = absurd (cc h)
+closed-sends-none State.Local (Frame.Data false) h = absurd (cc h)
+closed-sends-none State.Local Frame.Priority h = absurd (cc h)
+closed-sends-none State.Local Frame.Reset h = absurd (cc h)
+closed-sends-none State.Local Frame.Window h = absurd (cc h)
+closed-sends-none State.Remote (Frame.Headers true) h = absurd (cc h)
+closed-sends-none State.Remote (Frame.Headers false) h = absurd (cc h)
+closed-sends-none State.Remote (Frame.Data true) h = absurd (cc h)
+closed-sends-none State.Remote (Frame.Data false) h = absurd (cc h)
+closed-sends-none State.Remote Frame.Priority h = absurd (cc h)
+closed-sends-none State.Remote Frame.Reset h = absurd (cc h)
+closed-sends-none State.Remote Frame.Window h = absurd (cc h)
+closed-sends-none State.Ended (Frame.Headers true) h = refl
+closed-sends-none State.Ended (Frame.Headers false) h = refl
+closed-sends-none State.Ended (Frame.Data true) h = refl
+closed-sends-none State.Ended (Frame.Data false) h = refl
+closed-sends-none State.Ended Frame.Priority h = refl
+closed-sends-none State.Ended Frame.Reset h = refl
+closed-sends-none State.Ended Frame.Window h = refl
+closed-sends-none State.Reset (Frame.Headers true) h = refl
+closed-sends-none State.Reset (Frame.Headers false) h = refl
+closed-sends-none State.Reset (Frame.Data true) h = refl
+closed-sends-none State.Reset (Frame.Data false) h = refl
+closed-sends-none State.Reset Frame.Priority h = refl
+closed-sends-none State.Reset Frame.Reset h = refl
+closed-sends-none State.Reset Frame.Window h = refl
+closed-sends-none State.Gone (Frame.Headers true) h = refl
+closed-sends-none State.Gone (Frame.Headers false) h = refl
+closed-sends-none State.Gone (Frame.Data true) h = refl
+closed-sends-none State.Gone (Frame.Data false) h = refl
+closed-sends-none State.Gone Frame.Priority h = refl
+closed-sends-none State.Gone Frame.Reset h = refl
+closed-sends-none State.Gone Frame.Window h = refl
+
+-- An answer is not sent on once it has ended.
+pub no-answer-twice : (state : State) (frame : Frame)
+  → (is_content frame && has_answered state) ≡ true → send state frame ≡ None
+no-answer-twice State.Idle (Frame.Headers true) h = absurd (cc h)
+no-answer-twice State.Idle (Frame.Headers false) h = absurd (cc h)
+no-answer-twice State.Idle (Frame.Data true) h = absurd (cc h)
+no-answer-twice State.Idle (Frame.Data false) h = absurd (cc h)
+no-answer-twice State.Idle Frame.Priority h = absurd (cc h)
+no-answer-twice State.Idle Frame.Reset h = absurd (cc h)
+no-answer-twice State.Idle Frame.Window h = absurd (cc h)
+no-answer-twice State.Open (Frame.Headers true) h = absurd (cc h)
+no-answer-twice State.Open (Frame.Headers false) h = absurd (cc h)
+no-answer-twice State.Open (Frame.Data true) h = absurd (cc h)
+no-answer-twice State.Open (Frame.Data false) h = absurd (cc h)
+no-answer-twice State.Open Frame.Priority h = absurd (cc h)
+no-answer-twice State.Open Frame.Reset h = absurd (cc h)
+no-answer-twice State.Open Frame.Window h = absurd (cc h)
+no-answer-twice State.Local (Frame.Headers true) h = refl
+no-answer-twice State.Local (Frame.Headers false) h = refl
+no-answer-twice State.Local (Frame.Data true) h = refl
+no-answer-twice State.Local (Frame.Data false) h = refl
+no-answer-twice State.Local Frame.Priority h = absurd (cc h)
+no-answer-twice State.Local Frame.Reset h = absurd (cc h)
+no-answer-twice State.Local Frame.Window h = absurd (cc h)
+no-answer-twice State.Remote (Frame.Headers true) h = absurd (cc h)
+no-answer-twice State.Remote (Frame.Headers false) h = absurd (cc h)
+no-answer-twice State.Remote (Frame.Data true) h = absurd (cc h)
+no-answer-twice State.Remote (Frame.Data false) h = absurd (cc h)
+no-answer-twice State.Remote Frame.Priority h = absurd (cc h)
+no-answer-twice State.Remote Frame.Reset h = absurd (cc h)
+no-answer-twice State.Remote Frame.Window h = absurd (cc h)
+no-answer-twice State.Ended (Frame.Headers true) h = refl
+no-answer-twice State.Ended (Frame.Headers false) h = refl
+no-answer-twice State.Ended (Frame.Data true) h = refl
+no-answer-twice State.Ended (Frame.Data false) h = refl
+no-answer-twice State.Ended Frame.Priority h = absurd (cc h)
+no-answer-twice State.Ended Frame.Reset h = absurd (cc h)
+no-answer-twice State.Ended Frame.Window h = absurd (cc h)
+no-answer-twice State.Reset (Frame.Headers true) h = refl
+no-answer-twice State.Reset (Frame.Headers false) h = refl
+no-answer-twice State.Reset (Frame.Data true) h = refl
+no-answer-twice State.Reset (Frame.Data false) h = refl
+no-answer-twice State.Reset Frame.Priority h = absurd (cc h)
+no-answer-twice State.Reset Frame.Reset h = absurd (cc h)
+no-answer-twice State.Reset Frame.Window h = absurd (cc h)
+no-answer-twice State.Gone (Frame.Headers true) h = refl
+no-answer-twice State.Gone (Frame.Headers false) h = refl
+no-answer-twice State.Gone (Frame.Data true) h = refl
+no-answer-twice State.Gone (Frame.Data false) h = refl
+no-answer-twice State.Gone Frame.Priority h = absurd (cc h)
+no-answer-twice State.Gone Frame.Reset h = absurd (cc h)
+no-answer-twice State.Gone Frame.Window h = absurd (cc h)
+
+-- Only HEADERS open a stream.
+pub opened-by-headers : (state : State) (frame : Frame)
+  → (is_active (after state (receive state frame)) && not (is_active state)) ≡ true
+  → (state ≡ State.Idle) × ((end : Bool) × (frame ≡ Frame.Headers end))
+opened-by-headers State.Idle (Frame.Headers true) h = (refl, (true, refl))
+opened-by-headers State.Idle (Frame.Headers false) h = (refl, (false, refl))
+opened-by-headers State.Idle (Frame.Data true) h = absurd (cc h)
+opened-by-headers State.Idle (Frame.Data false) h = absurd (cc h)
+opened-by-headers State.Idle Frame.Priority h = absurd (cc h)
+opened-by-headers State.Idle Frame.Reset h = absurd (cc h)
+opened-by-headers State.Idle Frame.Window h = absurd (cc h)
+opened-by-headers State.Open (Frame.Headers true) h = absurd (cc h)
+opened-by-headers State.Open (Frame.Headers false) h = absurd (cc h)
+opened-by-headers State.Open (Frame.Data true) h = absurd (cc h)
+opened-by-headers State.Open (Frame.Data false) h = absurd (cc h)
+opened-by-headers State.Open Frame.Priority h = absurd (cc h)
+opened-by-headers State.Open Frame.Reset h = absurd (cc h)
+opened-by-headers State.Open Frame.Window h = absurd (cc h)
+opened-by-headers State.Local (Frame.Headers true) h = absurd (cc h)
+opened-by-headers State.Local (Frame.Headers false) h = absurd (cc h)
+opened-by-headers State.Local (Frame.Data true) h = absurd (cc h)
+opened-by-headers State.Local (Frame.Data false) h = absurd (cc h)
+opened-by-headers State.Local Frame.Priority h = absurd (cc h)
+opened-by-headers State.Local Frame.Reset h = absurd (cc h)
+opened-by-headers State.Local Frame.Window h = absurd (cc h)
+opened-by-headers State.Remote (Frame.Headers true) h = absurd (cc h)
+opened-by-headers State.Remote (Frame.Headers false) h = absurd (cc h)
+opened-by-headers State.Remote (Frame.Data true) h = absurd (cc h)
+opened-by-headers State.Remote (Frame.Data false) h = absurd (cc h)
+opened-by-headers State.Remote Frame.Priority h = absurd (cc h)
+opened-by-headers State.Remote Frame.Reset h = absurd (cc h)
+opened-by-headers State.Remote Frame.Window h = absurd (cc h)
+opened-by-headers State.Ended (Frame.Headers true) h = absurd (cc h)
+opened-by-headers State.Ended (Frame.Headers false) h = absurd (cc h)
+opened-by-headers State.Ended (Frame.Data true) h = absurd (cc h)
+opened-by-headers State.Ended (Frame.Data false) h = absurd (cc h)
+opened-by-headers State.Ended Frame.Priority h = absurd (cc h)
+opened-by-headers State.Ended Frame.Reset h = absurd (cc h)
+opened-by-headers State.Ended Frame.Window h = absurd (cc h)
+opened-by-headers State.Reset (Frame.Headers true) h = absurd (cc h)
+opened-by-headers State.Reset (Frame.Headers false) h = absurd (cc h)
+opened-by-headers State.Reset (Frame.Data true) h = absurd (cc h)
+opened-by-headers State.Reset (Frame.Data false) h = absurd (cc h)
+opened-by-headers State.Reset Frame.Priority h = absurd (cc h)
+opened-by-headers State.Reset Frame.Reset h = absurd (cc h)
+opened-by-headers State.Reset Frame.Window h = absurd (cc h)
+opened-by-headers State.Gone (Frame.Headers true) h = absurd (cc h)
+opened-by-headers State.Gone (Frame.Headers false) h = absurd (cc h)
+opened-by-headers State.Gone (Frame.Data true) h = absurd (cc h)
+opened-by-headers State.Gone (Frame.Data false) h = absurd (cc h)
+opened-by-headers State.Gone Frame.Priority h = absurd (cc h)
+opened-by-headers State.Gone Frame.Reset h = absurd (cc h)
+opened-by-headers State.Gone Frame.Window h = absurd (cc h)
+
+-- A frame of the server never opens a stream.
+pub send-opens-none : (state next : State) (frame : Frame) → send state frame ≡ Some next → is_active state ≡ true
+send-opens-none State.Idle next (Frame.Headers true) h = absurd (cc h)
+send-opens-none State.Idle next (Frame.Headers false) h = absurd (cc h)
+send-opens-none State.Idle next (Frame.Data true) h = absurd (cc h)
+send-opens-none State.Idle next (Frame.Data false) h = absurd (cc h)
+send-opens-none State.Idle next Frame.Priority h = absurd (cc h)
+send-opens-none State.Idle next Frame.Reset h = absurd (cc h)
+send-opens-none State.Idle next Frame.Window h = absurd (cc h)
+send-opens-none State.Open next (Frame.Headers true) h = refl
+send-opens-none State.Open next (Frame.Headers false) h = refl
+send-opens-none State.Open next (Frame.Data true) h = refl
+send-opens-none State.Open next (Frame.Data false) h = refl
+send-opens-none State.Open next Frame.Priority h = refl
+send-opens-none State.Open next Frame.Reset h = refl
+send-opens-none State.Open next Frame.Window h = refl
+send-opens-none State.Local next (Frame.Headers true) h = refl
+send-opens-none State.Local next (Frame.Headers false) h = refl
+send-opens-none State.Local next (Frame.Data true) h = refl
+send-opens-none State.Local next (Frame.Data false) h = refl
+send-opens-none State.Local next Frame.Priority h = refl
+send-opens-none State.Local next Frame.Reset h = refl
+send-opens-none State.Local next Frame.Window h = refl
+send-opens-none State.Remote next (Frame.Headers true) h = refl
+send-opens-none State.Remote next (Frame.Headers false) h = refl
+send-opens-none State.Remote next (Frame.Data true) h = refl
+send-opens-none State.Remote next (Frame.Data false) h = refl
+send-opens-none State.Remote next Frame.Priority h = refl
+send-opens-none State.Remote next Frame.Reset h = refl
+send-opens-none State.Remote next Frame.Window h = refl
+send-opens-none State.Ended next (Frame.Headers true) h = absurd (cc h)
+send-opens-none State.Ended next (Frame.Headers false) h = absurd (cc h)
+send-opens-none State.Ended next (Frame.Data true) h = absurd (cc h)
+send-opens-none State.Ended next (Frame.Data false) h = absurd (cc h)
+send-opens-none State.Ended next Frame.Priority h = absurd (cc h)
+send-opens-none State.Ended next Frame.Reset h = absurd (cc h)
+send-opens-none State.Ended next Frame.Window h = absurd (cc h)
+send-opens-none State.Reset next (Frame.Headers true) h = absurd (cc h)
+send-opens-none State.Reset next (Frame.Headers false) h = absurd (cc h)
+send-opens-none State.Reset next (Frame.Data true) h = absurd (cc h)
+send-opens-none State.Reset next (Frame.Data false) h = absurd (cc h)
+send-opens-none State.Reset next Frame.Priority h = absurd (cc h)
+send-opens-none State.Reset next Frame.Reset h = absurd (cc h)
+send-opens-none State.Reset next Frame.Window h = absurd (cc h)
+send-opens-none State.Gone next (Frame.Headers true) h = absurd (cc h)
+send-opens-none State.Gone next (Frame.Headers false) h = absurd (cc h)
+send-opens-none State.Gone next (Frame.Data true) h = absurd (cc h)
+send-opens-none State.Gone next (Frame.Data false) h = absurd (cc h)
+send-opens-none State.Gone next Frame.Priority h = absurd (cc h)
+send-opens-none State.Gone next Frame.Reset h = absurd (cc h)
+send-opens-none State.Gone next Frame.Window h = absurd (cc h)
+
+-- The end that a client says is heard: after END_STREAM on a frame that is taken,
+-- it is silent.
+pub end-is-heard : (state : State) → (is_taken (receive state (Frame.Headers true)) ≡ true
+    → is_silent (after state (receive state (Frame.Headers true))) ≡ true)
+  × (is_taken (receive state (Frame.Data true)) ≡ true
+    → is_silent (after state (receive state (Frame.Data true))) ≡ true)
+end-is-heard State.Idle = (λ h. refl, λ h. absurd (cc h))
+end-is-heard State.Open = (λ h. refl, λ h. refl)
+end-is-heard State.Local = (λ h. refl, λ h. refl)
+end-is-heard State.Remote = (λ h. absurd (cc h), λ h. absurd (cc h))
+end-is-heard State.Ended = (λ h. absurd (cc h), λ h. absurd (cc h))
+end-is-heard State.Reset = (λ h. absurd (cc h), λ h. absurd (cc h))
+end-is-heard State.Gone = (λ h. absurd (cc h), λ h. absurd (cc h))
