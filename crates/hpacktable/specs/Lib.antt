@@ -1,10 +1,14 @@
--- The specification of the static table of HPACK (RFC 7541, appendix A).
+-- The specification of the tables of HPACK (RFC 7541, section 2.3 and 4, and
+-- appendix A).
 -- docs/spec-hpacktable.md explains it in plain English.
 
 pub mod Text
+pub mod Memory
 pub mod Allows
 
-from RattleGenerated.Prelude use List, [], cond, eqb, ℕ, ◌%◌, ◌-◌, ◌/◌, ◌∷◌
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], cond, drop, eqb, leb, length, take, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌∷◌
 from native.List use get_or
 
 -- The fields of appendix A, from field 1 on, each a name and a value.
@@ -143,3 +147,52 @@ static_value i = (get_or fields (i - 1) ([], [])).1
 -- Names and values in one row, from 0 on.
 unfoldable pub part : ℕ → List ℕ
 part k = cond (eqb (k % 2) 0) (get_or fields (k / 2) ([], [])).0 (get_or fields (k / 2) ([], [])).1
+
+-- ---- the dynamic table
+
+-- A name and a value. The table is a list of them, the newest first, as they
+-- are numbered (section 2.3.3).
+abbrev pub Field : Type 0
+Field = List ℕ × List ℕ
+
+-- What a field counts for (section 4.1).
+abbrev pub size : Field → ℕ
+size f = length f.0 + length f.1 + 32
+
+abbrev pub total : List Field → ℕ
+total [] = 0
+total (f ∷ table) = size f + total table
+
+-- What is left once the oldest fields are taken away until the others count
+-- for `limit` at most (section 4.3): the newest ones that fit. Adding `f`
+-- gives `keep limit (f ∷ table)`, which is empty if `f` alone is too large
+-- (section 4.4).
+abbrev pub keep : ℕ → List Field → List Field
+keep limit [] = []
+keep limit (f ∷ table) = cond (leb (size f) limit) (f ∷ keep (limit - size f) table) []
+
+abbrev pub nth : ℕ → List Field → Option Field
+nth i [] = None
+nth zero (f ∷ table) = Some f
+nth (suc i) (f ∷ table) = nth i table
+
+-- How the program keeps a field in memory: two lengths of two bytes each, the
+-- name and the value. That is less than what the field counts for, so a table
+-- never needs more memory than its limit.
+abbrev pub lengths : ℕ → ℕ → List ℕ
+lengths n v = n / 256 ∷ n % 256 ∷ v / 256 ∷ v % 256 ∷ []
+
+abbrev pub stored : Field → List ℕ
+stored f = lengths (length f.0) (length f.1) ++ (f.0 ++ f.1)
+
+abbrev pub stored_all : List Field → List ℕ
+stored_all [] = []
+stored_all (f ∷ table) = stored f ++ stored_all table
+
+-- A length of two bytes.
+abbrev pub pair : List ℕ → ℕ → ℕ
+pair bytes at = get_or bytes at 0 * 256 + get_or bytes (at + 1) 0
+
+-- `bytes` in place of those from `at` on.
+abbrev pub over : List ℕ → ℕ → List ℕ → List ℕ
+over old at bytes = take at old ++ (bytes ++ drop (at + length bytes) old)

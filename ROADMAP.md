@@ -556,7 +556,8 @@ request over HTTP/2 meets proven code that it did not meet before.
 4. **The HPACK decoder** with its tables, in three parts:
    - The start of a field line (`parse_line` in `crates/hpack`; RFC 7541, section 6) and the static table
      (`crates/hpacktable`, [spec](docs/spec-hpacktable.md); appendix A). (Done.)
-   - The dynamic table, never larger than its limit.
+   - The dynamic table, never larger than its limit (`add`, `resize` and `lookup` in the same crate;
+     sections 2.3.2 and 4). (Done.)
    - A whole block of fields, with a bound on what it decodes to.
 5. **The states of a stream**, with limits on open streams, resets and CONTINUATION, and flow control.
 

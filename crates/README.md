@@ -11,4 +11,4 @@ Proven Rattle crates, one directory per building block; see
 - `h2frame/`: the head of an HTTP/2 frame, the first step of a proven HTTP/2; no server uses it yet.
 - `hpack/`: the integers and strings of HPACK, which compresses the fields of HTTP/2, and the start of its field lines; no server uses it yet.
 - `huffman/`: the Huffman code of those strings; no server uses it yet.
-- `hpacktable/`: the static table of HPACK; no server uses it yet.
+- `hpacktable/`: the static and dynamic tables of HPACK; no server uses it yet.

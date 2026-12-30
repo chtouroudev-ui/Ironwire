@@ -11,7 +11,7 @@ _Written by `scripts/cards.py` from the sources and the build's outputs; do not 
 | Axioms | none: no verdict lists one (`*.verdict.axioms`) |
 | Admitted or postulated | none in `src/`, `specs/` or `proofs/` |
 | IO | `specs/Allows.antt`, proven by the build: `tests`: `unrestricted`; every other function: `no_more` |
-| Tests | 1 `#[test]` functions, proven like the rest |
+| Tests | 2 `#[test]` functions, proven like the rest |
 
 ## Public functions
 
@@ -39,4 +39,56 @@ Marks: `#[total]`
 pub fn static_value(i: usize) -> &'static [u8]
     requires { (1 ≤ i) × (i ≤ 61) }
     ensures { result.now ≡ specs.static_value i }
+```
+
+### `resize`
+
+Takes the oldest fields away until the table `bytes` counts for `limit` at most, and says how many bytes are still in use.
+
+Marks: `#[total]`
+
+```
+pub fn resize(bytes: &[u8], limit: usize) -> usize
+    ensures in_bounds { (result ≤ length bytes.now) × (result ≤ limit) }
+    ensures kept {
+        (table : List specs.Field) → bytes.now ≡ specs.stored_all table
+        → take result bytes.now ≡ specs.stored_all (specs.keep limit table)
+    }
+```
+
+### `lookup`
+
+Field `index` of the table `bytes`, where 0 is the newest one, which HPACK numbers 62.
+
+Marks: `#[total]`
+
+```
+pub fn lookup(bytes: &[u8], index: usize) -> Entry
+    ensures in_bounds {
+        (s n v : ℕ) → result ≡ types.Entry.At s n v → s + n + v ≤ length bytes.now
+    }
+    ensures found {
+        (table : List specs.Field) (s n v : ℕ) → bytes.now ≡ specs.stored_all table → result ≡ types.Entry.At s n v
+        → specs.nth index table ≡ Some (take n (drop s bytes.now), take v (drop (s + n) bytes.now))
+    }
+    ensures missing {
+        (table : List specs.Field) → bytes.now ≡ specs.stored_all table → result ≡ types.Entry.Missing
+        → specs.nth index table ≡ None
+    }
+```
+
+### `add`
+
+Adds a field to the table in the first `used` bytes of `store`, after taking away the oldest ones that no longer fit in `limit`, and says how many bytes are in use. A field that is too large for the table leaves it empty.
+
+Marks: `#[total]`
+
+```
+pub fn add(store: &mut [u8], used: usize, limit: usize, name: &[u8], value: &[u8]) -> usize
+    requires { (used ≤ length store.old) × (limit ≤ length store.old) × (limit ≤ 65535) }
+    ensures in_bounds { result ≤ limit }
+    ensures added {
+        (table : List specs.Field) → take used store.old ≡ specs.stored_all table
+        → take result store.new ≡ specs.stored_all (specs.keep limit ((name.now, value.now) ∷ table))
+    }
 ```

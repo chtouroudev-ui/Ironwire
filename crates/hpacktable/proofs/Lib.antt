@@ -3,12 +3,21 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.hpacktable.crate.needs use
-    part-returns-goal, static_name-returns-goal, static_value-returns-goal
-from Rattle.hpacktable.crate.proofs.Static use is-part, name-part, value-part
+    add-returns-clause-added-goal, lookup-loop-pos-preserved-goal, lookup-returns-clause-missing-goal,
+    lookup-returns-then-left-eq0-clause-found-goal, lookup-returns-then-n-len-clause-missing-goal,
+    pair-returns-goal, part-returns-goal, resize-loop-pos-preserved-goal, resize-returns-clause-kept-goal,
+    resize-returns-then-n-len-clause-kept-goal, static_name-returns-goal, static_value-returns-goal,
+    write-loop-i-init-goal, write-loop-i-preserved-goal, write-returns-goal
+from Rattle.hpacktable.crate.proofs.Dynamic use
+    ahead-end, ahead-here, ahead-next, ahead-whole, all-added, copied, kept-end, kept-full, kept-next,
+    kept-whole, write-end, write-next, write-start
+from Rattle.hpacktable.crate.proofs.Static use element, is-part, name-part, value-part
+from RattleGenerated.Prelude use inl, inr, length, refl, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 from Rattle.hpacktable.specs.Text use starts, text
 from std.Path use ◌∙◌
 
 pub mod Static
+pub mod Dynamic
 
 pub ruleset default_tactic = (auto)
 
@@ -24,3 +33,124 @@ static_name-returns known = known.part.ensures.value ∙ name-part known.args.i 
 
 pub static_value-returns {𝓁} : static_value-returns-goal {𝓁}
 static_value-returns known = known.part.ensures.value ∙ value-part known.args.i known.requires.0
+
+pub pair-returns {𝓁} : pair-returns-goal {𝓁}
+pair-returns known =
+  let bytes = known.args.bytes.now in
+  rw (element bytes known.args.at _ known.element-bytes.is,
+      element bytes (known.args.at + 1) _ known.element-bytes-2.is) refl
+
+pub write-loop-i-init {𝓁} : write-loop-i-init-goal {𝓁}
+write-loop-i-init known = (write-start known.args.out.old known.args.bytes.now known.args.at, omega)
+
+pub write-loop-i-preserved {𝓁} : write-loop-i-preserved-goal {𝓁}
+write-loop-i-preserved known =
+  let now = known.loop-i in
+  (rw (now.invariant.0, known.i.is)
+      (write-next known.args.out.old known.args.bytes.now known.args.at now.i known.element-bytes.value
+        known.requires known.element-bytes.is),
+    omega (known.i.is, known.loop-i-test.is, known.len.ensures.value))
+
+pub write-returns {𝓁} : write-returns-goal {𝓁}
+write-returns known =
+  let now = known.loop-i in
+  let all : length known.args.bytes.now ≤ now.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  known.end-out ∙ now.invariant.0
+  ∙ write-end known.args.out.old known.args.bytes.now known.args.at now.i all now.invariant.1
+
+pub add-returns-clause-added {𝓁} : add-returns-clause-added-goal {𝓁}
+add-returns-clause-added known = λ table holds.
+  let old = known.args.store.old in
+  let bytes = known.index.result.now in
+  let n = known.len-n.result in
+  let v = known.len-v.result in
+  let k = known.resize-k.result in
+  let is = known.index.ensures.value in
+  let copy = known.copy_within.ensures.value in
+  let bounds = known.resize-k.ensures.in_bounds in
+  let at = rw (copy.2, copy.3) at copy.6.1 in
+  rw known.end-store
+    (all-added old bytes known.borrow-copy_within.new known.borrow-write.new known.borrow-write-2.new
+      known.borrow-write-3.new known.args.name.now known.args.value.now n v k known.args.used known.args.limit table
+      known.len-n.ensures.value known.len-v.ensures.value is known.requires.0 known.requires.1
+      (omega known.if-n-limit.is) bounds.0 bounds.1
+      (copied old known.borrow-copy_within.new (4 + n + v) k (k - 0) omega at)
+      known.write.ensures.value known.write-2.ensures.value known.write-3.ensures.value
+      (known.resize-k.ensures.kept table (is ∙ holds)))
+
+pub resize-loop-pos-preserved {𝓁} : resize-loop-pos-preserved-goal {𝓁}
+resize-loop-pos-preserved known =
+  let now = known.loop-pos in
+  let inv = now.invariant in
+  let bytes = known.args.bytes.now in
+  let here : now.pos + 4 ≤ length bytes = omega (known.loop-pos-test.is, known.len.ensures.value) in
+  let fits = known.if-n-len.is in
+  let len = known.len-else-n-room.ensures.value in
+  (omega (known.pos.is, fits, len, here),
+    omega (known.pos.is, known.room.is, known.if-n-room.is, inv.1),
+    λ table holds. rw (known.pos.is, known.room.is)
+      (kept-next bytes known.args.limit now.pos now.room known.pair-n.result known.pair-v.result table
+        (known.pair-n.ensures.value, known.pair-v.ensures.value) here known.if-n-room.is (inv.2 table holds)))
+
+pub resize-returns-then-n-len-clause-kept {𝓁} : resize-returns-then-n-len-clause-kept-goal {𝓁}
+resize-returns-then-n-len-clause-kept known = λ table holds.
+  let now = known.loop-pos in
+  let bytes = known.args.bytes.now in
+  let kept = now.invariant.2 table holds in
+  let here : now.pos + 4 ≤ length bytes = omega (known.loop-pos-test.is, known.len.ensures.value) in
+  elim known.after-if-n-room-2.branch [
+    | inl way ↦
+        kept-full bytes known.args.limit now.pos now.room known.pair-n.result known.pair-v.result table
+          (known.pair-n.ensures.value, known.pair-v.ensures.value) here way.if-n-room.is kept
+    | inr way ↦
+        let cut : length bytes - now.pos < 4 + known.pair-n.result + known.pair-v.result =
+          omega (way.if-n-len.is, way.len-else-n-room.ensures.value) in
+        absurd (kept-whole bytes known.args.limit now.pos now.room known.pair-n.result known.pair-v.result table
+          (known.pair-n.ensures.value, known.pair-v.ensures.value) here cut kept)
+  ]
+
+pub resize-returns-clause-kept {𝓁} : resize-returns-clause-kept-goal {𝓁}
+resize-returns-clause-kept known = λ table holds.
+  let now = known.loop-pos in
+  let done : length known.args.bytes.now < now.pos + 4 = omega (known.loop-pos-test.is, known.len.ensures.value) in
+  kept-end known.args.bytes.now known.args.limit now.pos now.room table done (now.invariant.2 table holds)
+
+pub lookup-loop-pos-preserved {𝓁} : lookup-loop-pos-preserved-goal {𝓁}
+lookup-loop-pos-preserved known =
+  let now = known.loop-pos in
+  let bytes = known.args.bytes.now in
+  let here : now.pos + 4 ≤ length bytes = omega (known.loop-pos-test.is, known.len.ensures.value) in
+  let more : 0 < now.left = omega known.if-left-eq0.is in
+  (omega (known.pos.is, known.if-n-len.is, known.len-2.ensures.value, here),
+    λ table holds. rw (known.pos.is, known.left.is)
+      (ahead-next bytes known.args.index now.pos now.left known.pair-n.result known.pair-v.result table
+        (known.pair-n.ensures.value, known.pair-v.ensures.value) here more (now.invariant.1 table holds)))
+
+pub lookup-returns-then-n-len-clause-missing {𝓁} : lookup-returns-then-n-len-clause-missing-goal {𝓁}
+lookup-returns-then-n-len-clause-missing known = λ table holds is.
+  let now = known.loop-pos in
+  let bytes = known.args.bytes.now in
+  let here : now.pos + 4 ≤ length bytes = omega (known.loop-pos-test.is, known.len.ensures.value) in
+  let cut : length bytes - now.pos < 4 + known.pair-n.result + known.pair-v.result =
+    omega (known.if-n-len.is, known.len-2.ensures.value) in
+  absurd (ahead-whole bytes known.args.index now.pos now.left known.pair-n.result known.pair-v.result table
+    (known.pair-n.ensures.value, known.pair-v.ensures.value) here cut (now.invariant.1 table holds))
+
+pub lookup-returns-then-left-eq0-clause-found {𝓁} : lookup-returns-then-left-eq0-clause-found-goal {𝓁}
+lookup-returns-then-left-eq0-clause-found known = λ table s n v holds is.
+  let now = known.loop-pos in
+  let bytes = known.args.bytes.now in
+  let here : now.pos + 4 ≤ length bytes = omega (known.loop-pos-test.is, known.len.ensures.value) in
+  let es : s ≡ now.pos + 4 = cc is in
+  let en : n ≡ known.pair-n.result = cc is in
+  let ev : v ≡ known.pair-v.result = cc is in
+  rw (es, en, ev)
+    (ahead-here bytes known.args.index now.pos now.left known.pair-n.result known.pair-v.result table
+      (known.pair-n.ensures.value, known.pair-v.ensures.value) here known.if-left-eq0.is
+      (now.invariant.1 table holds))
+
+pub lookup-returns-clause-missing {𝓁} : lookup-returns-clause-missing-goal {𝓁}
+lookup-returns-clause-missing known = λ table holds is.
+  let now = known.loop-pos in
+  let done : length known.args.bytes.now < now.pos + 4 = omega (known.loop-pos-test.is, known.len.ensures.value) in
+  ahead-end known.args.bytes.now known.args.index now.pos now.left table done (now.invariant.1 table holds)
