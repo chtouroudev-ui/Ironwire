@@ -1,0 +1,52 @@
+-- One more line of a block, in pure terms.
+
+from Prim.Native.Nat use suc
+from RattleGenerated.Prelude use
+    Bool, List, [], drop, length, true, ℕ, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌, ◌∷◌, refl
+from native.List use drop-drop, drop_of_length-le
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+from Rattle.hpackblock.specs use Field, IsBlock, LineAt, State, stored, stored_all
+from Rattle.hpackblock.specs.Progress use Read
+
+pub stored-append : (a b : List Field) → stored_all (a ++ b) ≡ stored_all a ++ stored_all b
+stored-append [] b = refl
+stored-append (f ∷ a) b =
+  ap (λ x. stored f ++ x) (stored-append a b) ∙ sym (append_assoc (stored f) (stored_all a) (stored_all b))
+
+pub read-start : (max limit : ℕ) (table : List Field) (block store : List ℕ) → store ≡ stored_all table
+  → Read max (true, limit, table) block 0 true limit [] store
+read-start max limit table block store is = ([], table, refl, is, λ k more t lines. (k, lines))
+
+-- What a line does to the dynamic table, whatever fields are in it.
+abbrev pub Does : ℕ → List ℕ → (e : ℕ) → (fresh : Bool) (l : ℕ) (store : List ℕ)
+  → (fresh2 : Bool) (l2 : ℕ) (store2 piece : List ℕ) → Type 0
+Does max bytes e fresh l store fresh2 l2 store2 piece =
+  (table : List Field) → store ≡ stored_all table
+  → (one : List Field) × (after : List Field)
+  × LineAt max (fresh, l, table) bytes one (fresh2, l2, after) (drop e bytes)
+  × (piece ≡ stored_all one) × (store2 ≡ stored_all after)
+
+pub read-next : (max : ℕ) (start : State) (block : List ℕ) (pos e : ℕ) (fresh fresh2 : Bool) (l l2 : ℕ)
+  (out store piece store2 : List ℕ)
+  → Read max start block pos fresh l out store
+  → Does max (drop pos block) e fresh l store fresh2 l2 store2 piece
+  → Read max start block (pos + e) fresh2 l2 (out ++ piece) store2
+read-next max start block pos e fresh fresh2 l l2 out store piece store2 (front, table, o, s, go) does =
+  let (one, after, line, p, s2) = does table s in
+  (front ++ one, after, rw (o, p) (sym (stored-append front one)), s2,
+    λ k more t lines.
+      let lines2 = rw (sym (drop-drop e pos block)) at lines in
+      let r = go (suc k) (one ++ more) t
+        (one, more, (fresh2, l2, after), drop e (drop pos block), line, lines2, refl) in
+      rw (append_assoc front one more) r)
+
+pub read-end : (max limit : ℕ) (table : List Field) (block : List ℕ) (pos : ℕ) (fresh : Bool) (l : ℕ)
+  (out store : List ℕ) → length block ≤ pos
+  → Read max (true, limit, table) block pos fresh l out store
+  → (fields : List Field) × (after : List Field) × IsBlock max limit table block fields l after
+  × (out ≡ stored_all fields) × (store ≡ stored_all after)
+read-end max limit table block pos fresh l out store done (front, after, o, s, go) =
+  let r = go 0 [] (fresh, l, after) (drop_of_length-le block done, refl, refl) in
+  let r2 = rw (append-nil front) at r in
+  (front, after, (r2.0, fresh, r2.1), o, s)
