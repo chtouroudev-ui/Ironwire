@@ -90,11 +90,11 @@ fn both(name: &[u8], value: &[u8], out: &mut [u8]) -> Known
 /// `table` is the dynamic one.
 #[total]
 pub fn known(table: &[u8], i: usize, whole: bool, out: &mut [u8]) -> Known
-    ensures {
+    ensures in_bounds { (n v : ℕ) → result ≡ types.Known.At n v → n + v ≤ length out.old }
+    ensures read {
         (fields : List specs.Field) (n v : ℕ) → table.now ≡ specs.stored_all fields → result ≡ types.Known.At n v
         → (f : specs.Field) × (specs.field_at i fields ≡ Some f) × (n ≡ length f.0)
-        × (v ≡ length (cond whole f.1 [])) × (n + v ≤ length out.old)
-        × (take (n + v) out.new ≡ f.0 ++ cond whole f.1 [])
+        × (v ≡ length (cond whole f.1 [])) × (take (n + v) out.new ≡ f.0 ++ cond whole f.1 [])
     }
 {
     if i == 0 {
@@ -147,9 +147,10 @@ fn put_lengths(out: &mut [u8], n: usize, v: usize)
 #[total]
 pub fn indexed(table: &[u8], i: usize, out: &mut [u8]) -> Stored
     requires { length out.old ≤ 65535 }
-    ensures {
+    ensures in_bounds { (n v e : ℕ) → result ≡ types.Stored.At n v e → 4 + n + v ≤ length out.old }
+    ensures read {
         (fields : List specs.Field) (n v e : ℕ) → table.now ≡ specs.stored_all fields → result ≡ types.Stored.At n v e
-        → (f : specs.Field) × (specs.field_at i fields ≡ Some f) × (e ≡ 0) × (4 + n + v ≤ length out.old)
+        → (f : specs.Field) × (specs.field_at i fields ≡ Some f) × (e ≡ 0)
         × (take (4 + n + v) out.new ≡ specs.stored f)
     }
 {
@@ -269,7 +270,7 @@ pub fn line(
         (table : List specs.Field) (l e u : ℕ) → take used store.old ≡ specs.stored_all table
         → result ≡ types.Step.Size l e u
         → (after : List specs.Field)
-        × specs.LineAt max (fresh, limit, table) buf.now [] (true, l, after) (drop e buf.now)
+        × specs.LineAt max (fresh, limit, table) buf.now [] (fresh, l, after) (drop e buf.now)
         × (take u store.new ≡ specs.stored_all after)
     }
 {
