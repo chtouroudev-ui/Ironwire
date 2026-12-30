@@ -124,7 +124,7 @@ pub fn known(table: &[u8], i: usize, whole: bool, out: &mut [u8]) -> Known
 
 /// What is known of a field line.
 #[derive(Copy, Clone, Drop)]
-pub enum Field {
+pub enum Stored {
     /// `At(n, v, e)`: a field with a name of `n` bytes and a value of `v`, as
     /// the output has it. The line ends `e` bytes on.
     At(usize, usize, usize),
@@ -145,24 +145,24 @@ fn put_lengths(out: &mut [u8], n: usize, v: usize)
 
 /// Writes field `i` of the two tables, as `hpacktable` stores a field.
 #[total]
-pub fn indexed(table: &[u8], i: usize, out: &mut [u8]) -> Field
+pub fn indexed(table: &[u8], i: usize, out: &mut [u8]) -> Stored
     requires { length out.old ≤ 65535 }
     ensures {
-        (fields : List specs.Field) (n v e : ℕ) → table.now ≡ specs.stored_all fields → result ≡ types.Field.At n v e
+        (fields : List specs.Field) (n v e : ℕ) → table.now ≡ specs.stored_all fields → result ≡ types.Stored.At n v e
         → (f : specs.Field) × (specs.field_at i fields ≡ Some f) × (e ≡ 0) × (4 + n + v ≤ length out.old)
         × (take (4 + n + v) out.new ≡ specs.stored f)
     }
 {
     if out.len() < 4 {
-        return Field::TooLong;
+        return Stored::TooLong;
     }
     match known(table, i, true, &mut out[4..]) {
         Known::At(n, v) => {
             put_lengths(out, n, v);
-            Field::At(n, v, 0)
+            Stored::At(n, v, 0)
         }
-        Known::TooLong => Field::TooLong,
-        Known::Missing => Field::Invalid,
+        Known::TooLong => Stored::TooLong,
+        Known::Missing => Stored::Invalid,
     }
 }
 
@@ -170,20 +170,20 @@ pub fn indexed(table: &[u8], i: usize, out: &mut [u8]) -> Field
 /// is 0 and no table gives it, and its value. Writes the field as `hpacktable`
 /// stores one.
 #[total]
-pub fn literal(table: &[u8], i: usize, buf: &[u8], out: &mut [u8]) -> Field
+pub fn literal(table: &[u8], i: usize, buf: &[u8], out: &mut [u8]) -> Stored
     requires { length out.old ≤ 65535 }
     ensures in_bounds {
-        (n v e : ℕ) → result ≡ types.Field.At n v e → (4 + n + v ≤ length out.old) × (e ≤ length buf.now)
+        (n v e : ℕ) → result ≡ types.Stored.At n v e → (4 + n + v ≤ length out.old) × (e ≤ length buf.now)
     }
     ensures read {
-        (fields : List specs.Field) (n v e : ℕ) → table.now ≡ specs.stored_all fields → result ≡ types.Field.At n v e
+        (fields : List specs.Field) (n v e : ℕ) → table.now ≡ specs.stored_all fields → result ≡ types.Stored.At n v e
         → (f : specs.Field) × (n ≡ length f.0) × (v ≡ length f.1)
         × specs.LiteralAt i fields buf.now f (drop e buf.now)
         × (take (4 + n + v) out.new ≡ specs.stored f)
     }
 {
     if out.len() < 4 {
-        return Field::TooLong;
+        return Stored::TooLong;
     }
     let mut n = 0;
     let mut e = 0;
@@ -193,28 +193,28 @@ pub fn literal(table: &[u8], i: usize, buf: &[u8], out: &mut [u8]) -> Field
                 n = m;
                 e = d;
             }
-            Text::TooLong => return Field::TooLong,
-            Text::Invalid => return Field::Invalid,
+            Text::TooLong => return Stored::TooLong,
+            Text::Invalid => return Stored::Invalid,
         }
     } else {
         match known(table, i, false, &mut out[4..]) {
             Known::At(m, _) => {
                 n = m;
             }
-            Known::TooLong => return Field::TooLong,
-            Known::Missing => return Field::Invalid,
+            Known::TooLong => return Stored::TooLong,
+            Known::Missing => return Stored::Invalid,
         }
     }
     if n > out.len() - 4 {
-        return Field::TooLong;
+        return Stored::TooLong;
     }
     match text(&buf[e..], &mut out[4 + n..]) {
         Text::At(v, d) => {
             put_lengths(out, n, v);
-            Field::At(n, v, e + d)
+            Stored::At(n, v, e + d)
         }
-        Text::TooLong => Field::TooLong,
-        Text::Invalid => Field::Invalid,
+        Text::TooLong => Stored::TooLong,
+        Text::Invalid => Stored::Invalid,
     }
 }
 
@@ -275,12 +275,12 @@ pub fn line(
 {
     match parse_line(buf) {
         Line::Indexed(i, e) => match indexed(&store[..used], i, out) {
-            Field::At(n, v, _) => Step::Field(4 + n + v, e, used),
-            Field::TooLong => Step::TooLong,
-            Field::Invalid => Step::Invalid,
+            Stored::At(n, v, _) => Step::Field(4 + n + v, e, used),
+            Stored::TooLong => Step::TooLong,
+            Stored::Invalid => Step::Invalid,
         },
         Line::Literal(kind, i, e) => match literal(&store[..used], i, &buf[e..], out) {
-            Field::At(n, v, d) => {
+            Stored::At(n, v, d) => {
                 let now = match kind {
                     Kind::Add => {
                         let field = &out[4..];
@@ -292,8 +292,8 @@ pub fn line(
                 };
                 Step::Field(4 + n + v, e + d, now)
             }
-            Field::TooLong => Step::TooLong,
-            Field::Invalid => Step::Invalid,
+            Stored::TooLong => Step::TooLong,
+            Stored::Invalid => Step::Invalid,
         },
         Line::Resize(l, e) => {
             if !fresh || l > max {
