@@ -1,0 +1,327 @@
+-- The rules that the counts keep, over every list of events.
+
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, true, ℕ, ⊤, ◌%◌, ◌+◌,
+    ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, refl
+from std.Path use sym, ◌∙◌
+from Rattle.h2conn.specs use begin, continue, enter, part, reset, spend, start, step
+from Rattle.h2conn.specs.History use
+    Fits, Leads, Rising, all_taken, begins, begun, ended, goes_on, is_ended, is_reset, resets, settle, taken, tally
+from Rattle.h2conn.types use Conn, Event, Failure, Limits, Step
+
+-- ---- one step
+
+-- What a step may do to the counts, whatever it was.
+abbrev Bounds : Limits → Conn → Event → Step → Type 0
+Bounds limits conn event (Step.Open next) =
+  (conn.last < next.last) × (next.last % 2 ≡ 1) × (next.active ≡ conn.active + 1) × (next.active ≤ limits.streams)
+  × (next.spare + is_reset event ≤ conn.spare) × (next.room ≤ limits.block)
+Bounds limits conn event (Step.Known next) =
+  (next.last ≡ conn.last) × (next.active ≡ conn.active) × (next.spare + is_reset event ≤ conn.spare)
+  × (next.room ≤ limits.block)
+Bounds limits conn event (Step.Full next) =
+  (conn.last < next.last) × (next.last % 2 ≡ 1) × (next.active ≡ conn.active)
+  × (next.spare + 1 + is_reset event ≤ conn.spare) × (next.room ≤ limits.block)
+Bounds limits conn event (Step.Go next) =
+  (next.last ≡ conn.last) × (next.active ≤ conn.active) × (next.spare + is_reset event ≤ conn.spare + is_ended event)
+  × ((conn.spare ≤ limits.resets) → next.spare ≤ limits.resets) × (next.room ≤ conn.room)
+Bounds limits conn event (Step.Fail why) = ⊤
+
+enter-bounds : (limits : Limits) (conn : Conn) (id size block room : ℕ) (done : Bool)
+  → id % 2 ≡ 1 → room ≤ limits.block
+  → Bounds limits conn (Event.Headers id size done) (enter limits (record {
+      last = conn.last; active = conn.active; spare = conn.spare; block = block; room = room }) id)
+enter-bounds limits conn id size block room done odd small = known (leb id conn.last) refl
+  where
+    E : Event
+    E = Event.Headers id size done
+    now : Conn
+    now = record { last = conn.last; active = conn.active; spare = conn.spare; block = block; room = room }
+    first : Conn
+    first = record { last = id; active = conn.active + 1; spare = conn.spare; block = block; room = room }
+    many : Conn
+    many = record { last = id; active = conn.active; spare = conn.spare - 1; block = block; room = room }
+    full : (p : Bool) → eqb conn.spare 0 ≡ p → conn.last < id
+      → Bounds limits conn E (cond p (Step.Fail Failure.Calm) (Step.Full many))
+    full true e h = tt
+    full false e h = let some : conn.spare ≢ 0 = grind e in (h, odd, refl, omega some, small)
+    new : (p : Bool) → ltb conn.active limits.streams ≡ p → conn.last < id
+      → Bounds limits conn E
+          (cond p (Step.Open first) (cond (eqb conn.spare 0) (Step.Fail Failure.Calm) (Step.Full many)))
+    new true e h =
+      let below : conn.active < limits.streams = grind e in (h, odd, refl, omega below, omega, small)
+    new false e h = full (eqb conn.spare 0) refl h
+    known : (p : Bool) → leb id conn.last ≡ p → Bounds limits conn E (enter limits now id)
+    known true e = rw e (refl, refl, omega, small)
+    known false e = rw e (new (ltb conn.active limits.streams) refl (grind e))
+
+reset-bounds : (limits : Limits) (conn : Conn) (event : Event) (live : Bool) → is_reset event ≡ 1
+  → Bounds limits conn event (reset conn live)
+reset-bounds limits conn event live one = by (eqb conn.spare 0) refl
+  where
+    by : (p : Bool) → eqb conn.spare 0 ≡ p → Bounds limits conn event (reset conn live)
+    by true e = rw e tt
+    by false e = let some : conn.spare ≢ 0 = grind e in rw e (refl, omega, omega (some, one), λ h. omega h, omega)
+
+part-bounds : (limits : Limits) (conn : Conn) (id left size : ℕ) (done : Bool) → eqb conn.block 0 ≡ false
+  → left ≤ conn.room → Bounds limits conn (Event.Continuation id size done) (Step.Go (part conn id left done))
+part-bounds limits conn id left size true e h = (refl, omega, omega, λ s. s, omega)
+part-bounds limits conn id left size false e h = (refl, omega, omega, λ s. s, h)
+
+part-small : (conn : Conn) (id left most : ℕ) (done : Bool) → left ≤ most → (part conn id left done).room ≤ most
+part-small conn id left most true h = omega
+part-small conn id left most false h = h
+
+-- What is spent.
+spent : (room size left : ℕ) → spend room size ≡ Some left → left + (size + 9) ≡ room
+spent room size left h = by (leb (size + 9) room) refl h
+  where
+    by : (p : Bool) → leb (size + 9) room ≡ p → spend room size ≡ Some left → left + (size + 9) ≡ room
+    by true e h =
+      let below : size + 9 ≤ room = grind e in
+      let is : room - (size + 9) ≡ left = cc (h, e) in
+      omega (below, is)
+    by false e h = absurd (cc (h, e))
+
+pub step-bounds : (limits : Limits) (conn : Conn) (event : Event) → conn.room ≤ limits.block
+  → Bounds limits conn event (step limits conn event)
+step-bounds limits conn (Event.Headers id size done) fits = by (eqb conn.block 0) (eqb (id % 2) 1) refl refl
+  where
+    E : Event
+    E = Event.Headers id size done
+    with-left : (o : Option ℕ) → spend limits.block size ≡ o → id % 2 ≡ 1 → Bounds limits conn E (begin limits conn id done o)
+    with-left (Some left) e odd =
+      enter-bounds limits conn id size (cond done 0 id) (cond done 0 left) done odd
+        (part-small conn id left limits.block done (omega (spent limits.block size left e)))
+    with-left None e odd = tt
+    by : (p q : Bool) → eqb conn.block 0 ≡ p → eqb (id % 2) 1 ≡ q → Bounds limits conn E (step limits conn E)
+    by true true e f = rw (e, f) (with-left (spend limits.block size) refl (grind f))
+    by true false e f = rw (e, f) tt
+    by false q e f = rw e tt
+step-bounds limits conn (Event.Continuation id size done) fits = by (eqb conn.block 0) (eqb id conn.block) refl refl
+  where
+    E : Event
+    E = Event.Continuation id size done
+    with-left : (o : Option ℕ) → spend conn.room size ≡ o → eqb conn.block 0 ≡ false → Bounds limits conn E (continue conn id done o)
+    with-left (Some left) e f = part-bounds limits conn id left size done f (omega (spent conn.room size left e))
+    with-left None e f = tt
+    by : (p q : Bool) → eqb conn.block 0 ≡ p → eqb id conn.block ≡ q → Bounds limits conn E (step limits conn E)
+    by true q e f = rw e tt
+    by false true e f = rw (e, f) (with-left (spend conn.room size) refl e)
+    by false false e f = rw (e, f) tt
+step-bounds limits conn Event.Other fits = by (eqb conn.block 0) refl
+  where
+    by : (p : Bool) → eqb conn.block 0 ≡ p → Bounds limits conn Event.Other (step limits conn Event.Other)
+    by true e = rw e (refl, omega, omega, λ s. s, omega)
+    by false e = rw e tt
+step-bounds limits conn (Event.Gone live) fits = by (eqb conn.block 0) refl
+  where
+    by : (p : Bool) → eqb conn.block 0 ≡ p → Bounds limits conn (Event.Gone live) (step limits conn (Event.Gone live))
+    by true e = rw e (reset-bounds limits conn (Event.Gone live) live refl)
+    by false e = rw e tt
+step-bounds limits conn (Event.Reset live) fits = reset-bounds limits conn (Event.Reset live) live refl
+step-bounds limits conn Event.Ended fits = (refl, omega, omega, λ s. omega, omega)
+
+-- ---- the limits hold
+
+fits-after : (limits : Limits) (conn next : Conn) (event : Event) (s : Step) → Fits limits conn
+  → Bounds limits conn event s → settle s ≡ Some next → Fits limits next
+fits-after limits conn next event (Step.Open now) f b e = let is : now ≡ next = cc e in rw (sym is) (b.3, omega (b.4, f.1), b.5)
+fits-after limits conn next event (Step.Known now) f b e =
+  let is : now ≡ next = cc e in rw (sym is) (omega (b.1, f.0), omega (b.2, f.1), b.3)
+fits-after limits conn next event (Step.Full now) f b e =
+  let is : now ≡ next = cc e in rw (sym is) (omega (b.2, f.0), omega (b.3, f.1), b.4)
+fits-after limits conn next event (Step.Go now) f b e =
+  let is : now ≡ next = cc e in rw (sym is) (omega (b.1, f.0), b.3 f.1, omega (b.4, f.2))
+fits-after limits conn next event (Step.Fail why) f b e = absurd (cc e)
+
+-- Never more open streams than the limit, never more resets to spare, never
+-- more room for a field block.
+pub stays-within : (limits : Limits) (conn last : Conn) (events : List Event) → Fits limits conn
+  → Leads limits conn events last → Fits limits last
+stays-within limits conn last [] f h = rw (sym h) f
+stays-within limits conn last (event ∷ events) f (next, one, rest) =
+  stays-within limits next last events
+    (fits-after limits conn next event (step limits conn event) f (step-bounds limits conn event f.2) one) rest
+
+pub starts-within : (limits : Limits) → Fits limits (start limits)
+starts-within limits = (omega, omega, omega)
+
+-- ---- stream numbers
+
+-- The streams that begin have odd numbers, each above all before it. So none
+-- begins twice, and one that was passed over never begins.
+pub numbers-rise : (limits : Limits) (conn : Conn) (events : List Event) → Fits limits conn
+  → Rising conn.last (begun limits conn events)
+numbers-rise limits conn [] f = tt
+numbers-rise limits conn (event ∷ events) f =
+  by (step limits conn event) (step-bounds limits conn event f.2)
+    (λ next e. numbers-rise limits next events
+      (fits-after limits conn next event (step limits conn event) f (step-bounds limits conn event f.2) e))
+  where
+    by : (s : Step) → Bounds limits conn event s
+      → ((next : Conn) → settle s ≡ Some next → Rising next.last (begun limits next events))
+      → Rising conn.last (begins s (λ next. begun limits next events))
+    by (Step.Open next) b k = (b.0, b.1, k next refl)
+    by (Step.Known next) b k = rw (sym b.0) (k next refl)
+    by (Step.Full next) b k = (b.0, b.1, k next refl)
+    by (Step.Go next) b k = rw (sym b.0) (k next refl)
+    by (Step.Fail why) b k = tt
+
+-- ---- resets
+
+-- Whoever resets the streams: no more of them than there were to spare, and one
+-- for each stream that ended well.
+pub resets-bounded : (limits : Limits) (conn : Conn) (events : List Event) → Fits limits conn
+  → resets limits conn events ≤ conn.spare + ended events
+resets-bounded limits conn [] f = omega
+resets-bounded limits conn (event ∷ events) f =
+  by (step limits conn event) (step-bounds limits conn event f.2)
+    (λ next e. resets-bounded limits next events
+      (fits-after limits conn next event (step limits conn event) f (step-bounds limits conn event f.2) e))
+  where
+    by : (s : Step) → Bounds limits conn event s
+      → ((next : Conn) → settle s ≡ Some next → resets limits next events ≤ next.spare + ended events)
+      → tally event s (λ next. resets limits next events) ≤ conn.spare + (is_ended event + ended events)
+    by (Step.Open next) b k = omega (b.4, k next refl)
+    by (Step.Known next) b k = omega (b.2, k next refl)
+    by (Step.Full next) b k = omega (b.3, k next refl)
+    by (Step.Go next) b k = omega (b.2, k next refl)
+    by (Step.Fail why) b k = omega
+
+-- ---- field blocks
+
+-- While a field block goes on, only its own CONTINUATION frames are taken from
+-- the client, and all together they take no more than the room that was left.
+abbrev Inside : Conn → Event → Step → Type 0
+Inside conn event (Step.Go next) =
+  (goes_on (event ∷ []) ≡ true → (next.block ≡ conn.block) × (next.room + taken event ≡ conn.room))
+Inside conn event (Step.Open next) = ⊥
+Inside conn event (Step.Known next) = ⊥
+Inside conn event (Step.Full next) = ⊥
+Inside conn event (Step.Fail why) = ⊤
+
+reset-inside : (conn : Conn) (event : Event) (live : Bool) → taken event ≡ 0 → Inside conn event (reset conn live)
+reset-inside conn event live none = by (eqb conn.spare 0) refl
+  where
+    by : (p : Bool) → eqb conn.spare 0 ≡ p → Inside conn event (reset conn live)
+    by true e = rw e tt
+    by false e = rw e (λ g. (refl, omega none))
+
+step-inside : (limits : Limits) (conn : Conn) (event : Event) → eqb conn.block 0 ≡ false
+  → Inside conn event (step limits conn event)
+step-inside limits conn (Event.Headers id size done) b = rw b tt
+step-inside limits conn (Event.Continuation id size done) b = rw b (by (eqb id conn.block) refl)
+  where
+    E : Event
+    E = Event.Continuation id size done
+    ends : (d : Bool) (left : ℕ) → id ≡ conn.block → left + (size + 9) ≡ conn.room
+      → Inside conn (Event.Continuation id size d) (Step.Go (part conn id left d))
+    ends true left same all = λ g. absurd (cc g)
+    ends false left same all = λ g. (same, all)
+    with-left : (o : Option ℕ) → spend conn.room size ≡ o → id ≡ conn.block → Inside conn E (continue conn id done o)
+    with-left (Some left) e same = ends done left same (spent conn.room size left e)
+    with-left None e same = tt
+    by : (p : Bool) → eqb id conn.block ≡ p
+      → Inside conn E (cond p (continue conn id done (spend conn.room size)) (Step.Fail Failure.Protocol))
+    by true e = with-left (spend conn.room size) refl (grind e)
+    by false e = tt
+step-inside limits conn Event.Other b = rw b tt
+step-inside limits conn (Event.Gone live) b = rw b tt
+step-inside limits conn (Event.Reset live) b = reset-inside conn (Event.Reset live) live refl
+step-inside limits conn Event.Ended b = λ g. (refl, omega)
+
+split-goes : (event : Event) (events : List Event) → goes_on (event ∷ events) ≡ true
+  → (goes_on (event ∷ []) ≡ true) × (goes_on events ≡ true)
+split-goes (Event.Headers id size done) events g = (refl, g)
+split-goes (Event.Continuation id size true) events g = absurd (cc g)
+split-goes (Event.Continuation id size false) events g = (refl, g)
+split-goes Event.Other events g = (refl, g)
+split-goes (Event.Gone live) events g = (refl, g)
+split-goes (Event.Reset live) events g = (refl, g)
+split-goes Event.Ended events g = (refl, g)
+
+pub block-bounded : (limits : Limits) (conn last : Conn) (events : List Event) → eqb conn.block 0 ≡ false
+  → goes_on events ≡ true → Leads limits conn events last
+  → (last.block ≡ conn.block) × (last.room + all_taken events ≡ conn.room)
+block-bounded limits conn last [] b g h = rw h (refl, omega)
+block-bounded limits conn last (event ∷ events) b g (next, one, rest) =
+  let two = split-goes event events g in
+  let here = by (step limits conn event) (step-inside limits conn event b) one two.0 in
+  let more = block-bounded limits next last events (rw here.0 b) two.1 rest in
+  (more.0 ∙ here.0, omega (more.1, here.1))
+  where
+    by : (s : Step) → Inside conn event s → settle s ≡ Some next → goes_on (event ∷ []) ≡ true
+      → (next.block ≡ conn.block) × (next.room + taken event ≡ conn.room)
+    by (Step.Go now) i e t = let is : now ≡ next = cc e in rw (sym is) (i t)
+    by (Step.Open now) i e t = absurd i
+    by (Step.Known now) i e t = absurd i
+    by (Step.Full now) i e t = absurd i
+    by (Step.Fail why) i e t = absurd (cc e)
+
+-- In a field block, any other frame of the client ends the connection.
+pub block-alone : (limits : Limits) (conn : Conn) (id size : ℕ) (done live : Bool) → eqb conn.block 0 ≡ false
+  → (step limits conn (Event.Headers id size done) ≡ Step.Fail Failure.Protocol)
+  × (step limits conn Event.Other ≡ Step.Fail Failure.Protocol)
+  × (step limits conn (Event.Gone live) ≡ Step.Fail Failure.Protocol)
+block-alone limits conn id size done live b = (rw b refl, rw b refl, rw b refl)
+
+enter-block : (limits : Limits) (conn next : Conn) (id : ℕ) → settle (enter limits conn id) ≡ Some next
+  → (next.block ≡ conn.block) × (next.room ≡ conn.room)
+enter-block limits conn next id h =
+  by (leb id conn.last) (ltb conn.active limits.streams) (eqb conn.spare 0) refl refl refl h
+  where
+    by : (p q r : Bool) → leb id conn.last ≡ p → ltb conn.active limits.streams ≡ q → eqb conn.spare 0 ≡ r
+      → settle (enter limits conn id) ≡ Some next → (next.block ≡ conn.block) × (next.room ≡ conn.room)
+    by true q r e f g h = let is : conn ≡ next = cc (h, e) in rw (sym is) (refl, refl)
+    by false true r e f g h =
+      let is : settle (enter limits conn id) ≡ Some (record {
+        last = id; active = conn.active + 1; spare = conn.spare; block = conn.block; room = conn.room }) = rw (e, f) refl in
+      both (record {
+        last = id; active = conn.active + 1; spare = conn.spare; block = conn.block; room = conn.room }) refl refl (cc (h, is))
+      where
+        both : (now : Conn) → now.block ≡ conn.block → now.room ≡ conn.room → now ≡ next
+          → (next.block ≡ conn.block) × (next.room ≡ conn.room)
+        both now a b is = rw (sym is) (a, b)
+    by false false true e f g h = absurd (cc (h, e, f, g))
+    by false false false e f g h =
+      let is : settle (enter limits conn id) ≡ Some (record {
+        last = id; active = conn.active; spare = conn.spare - 1; block = conn.block; room = conn.room }) = rw (e, f, g) refl in
+      both (record {
+        last = id; active = conn.active; spare = conn.spare - 1; block = conn.block; room = conn.room }) refl refl (cc (h, is))
+      where
+        both : (now : Conn) → now.block ≡ conn.block → now.room ≡ conn.room → now ≡ next
+          → (next.block ≡ conn.block) × (next.room ≡ conn.room)
+        both now a b is = rw (sym is) (a, b)
+
+headers-begin : (limits : Limits) (conn next : Conn) (id size : ℕ)
+  → settle (step limits conn (Event.Headers id size false)) ≡ Some next
+  → (id % 2 ≡ 1) × (next.block ≡ id) × (next.room + (size + 9) ≡ limits.block)
+headers-begin limits conn next id size h = by (eqb conn.block 0) (eqb (id % 2) 1) refl refl h
+  where
+    with-left : (o : Option ℕ) → spend limits.block size ≡ o → id % 2 ≡ 1
+      → settle (begin limits conn id false o) ≡ Some next
+      → (id % 2 ≡ 1) × (next.block ≡ id) × (next.room + (size + 9) ≡ limits.block)
+    with-left (Some left) e odd h =
+      let k = enter-block limits (part conn id left false) next id h in
+      (odd, k.0, omega (k.1, spent limits.block size left e))
+    with-left None e odd h = absurd (cc h)
+    by : (p q : Bool) → eqb conn.block 0 ≡ p → eqb (id % 2) 1 ≡ q
+      → settle (step limits conn (Event.Headers id size false)) ≡ Some next
+      → (id % 2 ≡ 1) × (next.block ≡ id) × (next.room + (size + 9) ≡ limits.block)
+    by true true e f h =
+      let k : settle (begin limits conn id false (spend limits.block size)) ≡ Some next = rw (e, f) at h in
+      with-left (spend limits.block size) refl (grind f) k
+    by true false e f h = absurd (cc (h, e, f))
+    by false q e f h = absurd (cc (h, e))
+
+-- A field block never takes more than the limit, however many frames it comes in.
+pub whole-block : (limits : Limits) (conn last : Conn) (id size : ℕ) (events : List Event)
+  → goes_on events ≡ true → Leads limits conn (Event.Headers id size false ∷ events) last
+  → size + 9 + all_taken events ≤ limits.block
+whole-block limits conn last id size events g (next, one, rest) =
+  let k = headers-begin limits conn next id size one in
+  let some : next.block ≢ 0 = omega (k.0, k.1) in
+  let b : eqb next.block 0 ≡ false = grind some in
+  let m = block-bounded limits next last events b g rest in
+  omega (k.2, m.1)

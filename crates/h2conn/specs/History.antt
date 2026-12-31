@@ -1,0 +1,99 @@
+-- A whole connection: what the counts say after any list of events. Only the
+-- rules in `proofs/Rules.antt` use this.
+
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], not, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌
+from Rattle.h2conn.specs use step
+from Rattle.h2conn.types use Conn, Event, Limits, Step
+
+-- The connection after a step, unless the step ends it.
+abbrev pub settle : Step → Option Conn
+settle (Step.Open next) = Some next
+settle (Step.Known next) = Some next
+settle (Step.Full next) = Some next
+settle (Step.Go next) = Some next
+settle (Step.Fail why) = None
+
+-- The events lead from one connection to the other, and none ends it.
+abbrev pub Leads : Limits → Conn → List Event → Conn → Type 0
+Leads limits conn [] last = conn ≡ last
+Leads limits conn (event ∷ events) last =
+  (next : Conn) × (settle (step limits conn event) ≡ Some next) × Leads limits next events last
+
+-- Within the limits.
+abbrev pub Fits : Limits → Conn → Type 0
+Fits limits conn = (conn.active ≤ limits.streams) × (conn.spare ≤ limits.resets) × (conn.room ≤ limits.block)
+
+-- The numbers of the streams that began or were refused, in order.
+abbrev pub begins : Step → (Conn → List ℕ) → List ℕ
+begins (Step.Open next) rest = next.last ∷ rest next
+begins (Step.Known next) rest = rest next
+begins (Step.Full next) rest = next.last ∷ rest next
+begins (Step.Go next) rest = rest next
+begins (Step.Fail why) rest = []
+
+abbrev pub begun : Limits → Conn → List Event → List ℕ
+begun limits conn [] = []
+begun limits conn (event ∷ events) = begins (step limits conn event) (λ next. begun limits next events)
+
+-- Odd numbers, each above the one before, and the first above `low`.
+abbrev pub Rising : ℕ → List ℕ → Type 0
+Rising low [] = ⊤
+Rising low (id ∷ ids) = (low < id) × (id % 2 ≡ 1) × Rising id ids
+
+abbrev pub is_reset : Event → ℕ
+is_reset (Event.Headers id size done) = 0
+is_reset (Event.Continuation id size done) = 0
+is_reset Event.Other = 0
+is_reset (Event.Gone live) = 1
+is_reset (Event.Reset live) = 1
+is_reset Event.Ended = 0
+
+-- A stream that is refused is reset too. What ends the connection counts no more.
+abbrev pub tally : Event → Step → (Conn → ℕ) → ℕ
+tally event (Step.Open next) rest = is_reset event + rest next
+tally event (Step.Known next) rest = is_reset event + rest next
+tally event (Step.Full next) rest = is_reset event + 1 + rest next
+tally event (Step.Go next) rest = is_reset event + rest next
+tally event (Step.Fail why) rest = 0
+
+-- How many streams were reset, by either side.
+abbrev pub resets : Limits → Conn → List Event → ℕ
+resets limits conn [] = 0
+resets limits conn (event ∷ events) = tally event (step limits conn event) (λ next. resets limits next events)
+
+-- How many streams ended without a reset.
+abbrev pub is_ended : Event → ℕ
+is_ended (Event.Headers id size done) = 0
+is_ended (Event.Continuation id size done) = 0
+is_ended Event.Other = 0
+is_ended (Event.Gone live) = 0
+is_ended (Event.Reset live) = 0
+is_ended Event.Ended = 1
+
+abbrev pub ended : List Event → ℕ
+ended [] = 0
+ended (event ∷ events) = is_ended event + ended events
+
+-- What CONTINUATION frames take, each with its head.
+abbrev pub taken : Event → ℕ
+taken (Event.Headers id size done) = 0
+taken (Event.Continuation id size done) = size + 9
+taken Event.Other = 0
+taken (Event.Gone live) = 0
+taken (Event.Reset live) = 0
+taken Event.Ended = 0
+
+abbrev pub all_taken : List Event → ℕ
+all_taken [] = 0
+all_taken (event ∷ events) = taken event + all_taken events
+
+-- No CONTINUATION frame among them ends its field block.
+abbrev pub goes_on : List Event → Bool
+goes_on [] = true
+goes_on (Event.Headers id size done ∷ events) = goes_on events
+goes_on (Event.Continuation id size done ∷ events) = not done && goes_on events
+goes_on (Event.Other ∷ events) = goes_on events
+goes_on (Event.Gone live ∷ events) = goes_on events
+goes_on (Event.Reset live ∷ events) = goes_on events
+goes_on (Event.Ended ∷ events) = goes_on events

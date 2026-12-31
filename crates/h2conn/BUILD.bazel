@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# HTTP/2, step 5: the streams of a connection, and their limits (RFC 9113, section 5.1).
+rattle_library(
+    name = "h2conn",
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "tests",
+    size = "small",
+    crate = ":h2conn",
+)
