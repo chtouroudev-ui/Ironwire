@@ -68,5 +68,5 @@ They hold for all limits and for every list of events, however long
 - **`Ended` gives one reset back, but does not save up.** After a million good requests, a client may
   still reset only `resets` streams in a row.
 - **Limits are chosen elsewhere.** The proof says that they are kept, not that they are
-  low enough for a machine. Time limits, other floods (PING, SETTINGS, empty DATA) and windows
-  are not here either.
+  low enough for a machine. Time limits, and other floods (PING, SETTINGS, empty DATA), are not
+  here either; windows are in [`h2flow`](spec-h2flow.md).

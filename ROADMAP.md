@@ -564,7 +564,7 @@ request over HTTP/2 meets proven code that it did not meet before.
    - The states of one stream (`crates/h2stream`, [spec](docs/spec-h2stream.md); RFC 9113, section 5.1). (Done.)
    - The streams of a connection (`crates/h2conn`, [spec](docs/spec-h2conn.md); sections 5.1.1, 5.1.2, 6.10
      and 10.5): their numbers, and limits on how many are open, on resets and on CONTINUATION. (Done.)
-   - Flow control.
+   - Flow control (`crates/h2flow`, [spec](docs/spec-h2flow.md); sections 5.2 and 6.9). (Done.)
 
 **To use step 1**, export it in `ffi/`, and let `ironwire-web` count frames with it (`Frames` in
 `src/http2.rs`), which today reads heads by itself to stop floods; `h2` goes on reading them after it. A

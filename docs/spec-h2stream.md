@@ -68,6 +68,6 @@ Each is proven for every state and every frame.
   allows that (MAY), except for what can still be on its way, which is dropped.
 - **RST_STREAM and WINDOW_UPDATE on `Ended` are dropped for ever**, not for a short time only.
 - **Only states.** Which numbers streams may have, how many may be open and how many
-  may be reset is in [`h2conn`](spec-h2conn.md). Windows, and whether HEADERS and DATA make a well-formed
-  request (section 8.1), such as trailers without END_STREAM, are
+  may be reset is in [`h2conn`](spec-h2conn.md). Windows are in [`h2flow`](spec-h2flow.md). Whether HEADERS and DATA make a well-formed
+  request (section 8.1), such as trailers without END_STREAM, is
   [still to come](../ROADMAP.md#http2-proven-step-by-step).
