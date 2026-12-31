@@ -560,7 +560,11 @@ request over HTTP/2 meets proven code that it did not meet before.
      sections 2.3.2 and 4). (Done.)
    - A whole block of fields, with a bound on what it decodes to (`crates/hpackblock`,
      [spec](docs/spec-hpackblock.md); sections 3, 4.2 and 6). (Done.) Left: a proof that each refusal is right.
-5. **The states of a stream**, with limits on open streams, resets and CONTINUATION, and flow control.
+5. **Streams**, in three parts:
+   - The states of one stream (`crates/h2stream`, [spec](docs/spec-h2stream.md); RFC 9113, section 5.1). (Done.)
+   - The streams of a connection: their numbers, and limits on how many are open, on resets and on
+     CONTINUATION.
+   - Flow control.
 
 **To use step 1**, export it in `ffi/`, and let `ironwire-web` count frames with it (`Frames` in
 `src/http2.rs`), which today reads heads by itself to stop floods; `h2` goes on reading them after it. A

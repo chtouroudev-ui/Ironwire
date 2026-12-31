@@ -1,0 +1,64 @@
+use super::*;
+
+fn check(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+// The state after frames of the client that are all taken.
+fn hear(start: State, frames: &[Frame]) -> State {
+    let mut state = start;
+    for &frame in frames {
+        match receive(state, frame) {
+            Heard::Take(next) => state = next,
+            _ => abort(),
+        }
+    }
+    state
+}
+
+// The state after frames of the server that it may all send.
+fn say(start: State, frames: &[Frame]) -> State {
+    let mut state = start;
+    for &frame in frames {
+        match send(state, frame) {
+            Some(next) => state = next,
+            None => abort(),
+        }
+    }
+    state
+}
+
+#[test]
+fn request_and_answer() {
+    // GET: the request ends with its HEADERS.
+    let get = hear(State::Idle, &[Frame::Headers(true)]);
+    check(get == State::Remote && is_active(get));
+    let done = say(get, &[Frame::Headers(false), Frame::Data(false), Frame::Data(true)]);
+    check(done == State::Ended && !is_active(done));
+    // POST with trailers, answered before it ends.
+    let post = hear(State::Idle, &[Frame::Headers(false), Frame::Data(false), Frame::Window]);
+    check(post == State::Open);
+    let early = say(post, &[Frame::Headers(true)]);
+    check(early == State::Local && is_active(early));
+    check(hear(early, &[Frame::Data(false), Frame::Headers(true)]) == State::Ended);
+}
+
+#[test]
+fn refused() {
+    // Nothing but HEADERS opens a stream.
+    check(receive(State::Idle, Frame::Data(false)) == Heard::Fail(Failure::Protocol));
+    check(receive(State::Idle, Frame::Window) == Heard::Fail(Failure::Protocol));
+    check(receive(State::Idle, Frame::Priority) == Heard::Skip);
+    // DATA after the end of the request, with the answer still to come.
+    check(receive(State::Remote, Frame::Data(false)) == Heard::Refuse);
+    // The client reset the stream: the server sends no more, and hears no more.
+    let gone = hear(State::Idle, &[Frame::Headers(true), Frame::Reset]);
+    check(gone == State::Gone && !is_active(gone) && matches!(send(gone, Frame::Data(true)), None));
+    check(receive(gone, Frame::Data(true)) == Heard::Fail(Failure::Closed));
+    // The server reset it: what was on its way is dropped.
+    let reset = say(State::Open, &[Frame::Reset]);
+    check(reset == State::Reset && receive(reset, Frame::Data(true)) == Heard::Skip);
+    check(receive(State::Ended, Frame::Window) == Heard::Skip);
+}

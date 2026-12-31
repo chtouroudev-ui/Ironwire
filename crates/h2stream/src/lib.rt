@@ -1,0 +1,219 @@
+// The states of one HTTP/2 stream that a client opened, as its server sees them
+// (RFC 9113, section 5.1). HTTP/2, step 5.
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+/// Where a stream is. Both sides send a request or an answer, and end it with
+/// the flag END_STREAM. There are no reserved streams, since this server
+/// never pushes.
+#[derive(Copy, Clone, Drop, PartialEq)]
+pub enum State {
+    /// Nothing came yet.
+    Idle,
+    /// Neither side has ended.
+    Open,
+    /// "Half-closed (local)": the server has ended, the client has not.
+    Local,
+    /// "Half-closed (remote)": the client has ended, the server has not.
+    Remote,
+    /// Closed, since both sides have ended.
+    Ended,
+    /// Closed, since the server sent RST_STREAM.
+    Reset,
+    /// Closed, since the client sent RST_STREAM.
+    Gone,
+}
+
+/// A frame about one stream. CONTINUATION is a part of its HEADERS.
+#[derive(Copy, Clone, Drop)]
+pub enum Frame {
+    /// HEADERS, true with END_STREAM.
+    Headers(bool),
+    /// DATA, true with END_STREAM.
+    Data(bool),
+    /// PRIORITY.
+    Priority,
+    /// RST_STREAM.
+    Reset,
+    /// WINDOW_UPDATE.
+    Window,
+}
+
+/// Why the connection ends.
+#[derive(Copy, Clone, Drop, PartialEq)]
+pub enum Failure {
+    /// PROTOCOL_ERROR (0x01).
+    Protocol,
+    /// STREAM_CLOSED (0x05).
+    Closed,
+}
+
+/// What to do with a frame from the client.
+#[derive(Copy, Clone, Drop, PartialEq)]
+pub enum Heard {
+    /// Use it. The stream is then in this state.
+    Take(State),
+    /// Drop it, and change nothing about the stream. HEADERS still have to go through
+    /// HPACK, and DATA still counts for the window of the connection.
+    Skip,
+    /// Drop it in the same way, and send RST_STREAM with STREAM_CLOSED (0x05). The stream is
+    /// then `Reset`.
+    Refuse,
+    /// End the connection.
+    Fail(Failure),
+}
+
+/// What to do when the client sends `frame` on a stream in `state`.
+#[total]
+pub fn receive(state: State, frame: Frame) -> Heard
+    ensures { result ≡ specs.receive state frame }
+{
+    match state {
+        State::Idle => match frame {
+            Frame::Headers(end) => {
+                if end { Heard::Take(State::Remote) } else { Heard::Take(State::Open) }
+            }
+            Frame::Data(_) => Heard::Fail(Failure::Protocol),
+            Frame::Priority => Heard::Skip,
+            Frame::Reset => Heard::Fail(Failure::Protocol),
+            Frame::Window => Heard::Fail(Failure::Protocol),
+        },
+        State::Open => match frame {
+            Frame::Headers(end) => {
+                if end { Heard::Take(State::Remote) } else { Heard::Take(State::Open) }
+            }
+            Frame::Data(end) => {
+                if end { Heard::Take(State::Remote) } else { Heard::Take(State::Open) }
+            }
+            Frame::Priority => Heard::Skip,
+            Frame::Reset => Heard::Take(State::Gone),
+            Frame::Window => Heard::Take(State::Open),
+        },
+        State::Local => match frame {
+            Frame::Headers(end) => {
+                if end { Heard::Take(State::Ended) } else { Heard::Take(State::Local) }
+            }
+            Frame::Data(end) => {
+                if end { Heard::Take(State::Ended) } else { Heard::Take(State::Local) }
+            }
+            Frame::Priority => Heard::Skip,
+            Frame::Reset => Heard::Take(State::Gone),
+            Frame::Window => Heard::Take(State::Local),
+        },
+        State::Remote => match frame {
+            Frame::Headers(_) => Heard::Refuse,
+            Frame::Data(_) => Heard::Refuse,
+            Frame::Priority => Heard::Skip,
+            Frame::Reset => Heard::Take(State::Gone),
+            Frame::Window => Heard::Take(State::Remote),
+        },
+        State::Ended => match frame {
+            Frame::Headers(_) => Heard::Fail(Failure::Closed),
+            Frame::Data(_) => Heard::Fail(Failure::Closed),
+            Frame::Priority => Heard::Skip,
+            Frame::Reset => Heard::Skip,
+            Frame::Window => Heard::Skip,
+        },
+        State::Reset => match frame {
+            Frame::Headers(_) => Heard::Skip,
+            Frame::Data(_) => Heard::Skip,
+            Frame::Priority => Heard::Skip,
+            Frame::Reset => Heard::Skip,
+            Frame::Window => Heard::Skip,
+        },
+        State::Gone => match frame {
+            Frame::Headers(_) => Heard::Fail(Failure::Closed),
+            Frame::Data(_) => Heard::Fail(Failure::Closed),
+            Frame::Priority => Heard::Skip,
+            Frame::Reset => Heard::Fail(Failure::Closed),
+            Frame::Window => Heard::Fail(Failure::Closed),
+        },
+    }
+}
+
+/// The state after the server sends `frame`, or `None` if it must not send
+/// it.
+#[total]
+pub fn send(state: State, frame: Frame) -> Option<State>
+    ensures { result ≡ specs.send state frame }
+{
+    match state {
+        State::Idle => match frame {
+            Frame::Headers(_) => None,
+            Frame::Data(_) => None,
+            Frame::Priority => None,
+            Frame::Reset => None,
+            Frame::Window => None,
+        },
+        State::Open => match frame {
+            Frame::Headers(end) => {
+                if end { Some(State::Local) } else { Some(State::Open) }
+            }
+            Frame::Data(end) => {
+                if end { Some(State::Local) } else { Some(State::Open) }
+            }
+            Frame::Priority => None,
+            Frame::Reset => Some(State::Reset),
+            Frame::Window => Some(State::Open),
+        },
+        State::Local => match frame {
+            Frame::Headers(_) => None,
+            Frame::Data(_) => None,
+            Frame::Priority => None,
+            Frame::Reset => Some(State::Reset),
+            Frame::Window => Some(State::Local),
+        },
+        State::Remote => match frame {
+            Frame::Headers(end) => {
+                if end { Some(State::Ended) } else { Some(State::Remote) }
+            }
+            Frame::Data(end) => {
+                if end { Some(State::Ended) } else { Some(State::Remote) }
+            }
+            Frame::Priority => None,
+            Frame::Reset => Some(State::Reset),
+            Frame::Window => Some(State::Remote),
+        },
+        State::Ended => match frame {
+            Frame::Headers(_) => None,
+            Frame::Data(_) => None,
+            Frame::Priority => None,
+            Frame::Reset => None,
+            Frame::Window => None,
+        },
+        State::Reset => match frame {
+            Frame::Headers(_) => None,
+            Frame::Data(_) => None,
+            Frame::Priority => None,
+            Frame::Reset => None,
+            Frame::Window => None,
+        },
+        State::Gone => match frame {
+            Frame::Headers(_) => None,
+            Frame::Data(_) => None,
+            Frame::Priority => None,
+            Frame::Reset => None,
+            Frame::Window => None,
+        },
+    }
+}
+
+/// Whether the stream counts for SETTINGS_MAX_CONCURRENT_STREAMS (section
+/// 5.1.2).
+#[total]
+pub fn is_active(state: State) -> bool
+    ensures { result ≡ specs.is_active state }
+{
+    match state {
+        State::Idle => false,
+        State::Open => true,
+        State::Local => true,
+        State::Remote => true,
+        State::Ended => false,
+        State::Reset => false,
+        State::Gone => false,
+    }
+}

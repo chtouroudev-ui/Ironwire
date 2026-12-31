@@ -9,6 +9,7 @@ _Written by `scripts/cards.py`; do not edit. Each card states what the build pro
 | [`crates/config`](config.md) | `rattle_library` | none | no_more | 12 |
 | [`crates/connection`](connection.md) | `rattle_library` | none | no_more | 6 |
 | [`crates/h2frame`](h2frame.md) | `rattle_library` | none | no_more | 6 |
+| [`crates/h2stream`](h2stream.md) | `rattle_library` | none | no_more | 3 |
 | [`crates/headers`](headers.md) | `rattle_library` | none | no_more | 12 |
 | [`crates/hpack`](hpack.md) | `rattle_library` | none | no_more | 6 |
 | [`crates/hpackblock`](hpackblock.md) | `rattle_library` | none | no_more | 6 |
