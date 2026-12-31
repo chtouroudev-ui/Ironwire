@@ -50,6 +50,7 @@ ironwire/
 │   ├── h2frame/             # HTTP/2: the head of a frame (no server uses it yet)
 │   ├── hpack/               # HTTP/2: integers, strings and field lines of HPACK (no server uses it yet)
 │   ├── huffman/             # HTTP/2: the Huffman code of HPACK (no server uses it yet)
+│   ├── h2conn/              # HTTP/2: the streams of a connection (no server uses it yet)
 │   ├── h2stream/            # HTTP/2: the states of a stream (no server uses it yet)
 │   ├── hpackblock/          # HTTP/2: a whole block of HPACK fields (no server uses it yet)
 │   ├── hpacktable/          # HTTP/2: the two tables of HPACK (no server uses it yet)

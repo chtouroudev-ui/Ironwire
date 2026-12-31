@@ -562,8 +562,8 @@ request over HTTP/2 meets proven code that it did not meet before.
      [spec](docs/spec-hpackblock.md); sections 3, 4.2 and 6). (Done.) Left: a proof that each refusal is right.
 5. **Streams**, in three parts:
    - The states of one stream (`crates/h2stream`, [spec](docs/spec-h2stream.md); RFC 9113, section 5.1). (Done.)
-   - The streams of a connection: their numbers, and limits on how many are open, on resets and on
-     CONTINUATION.
+   - The streams of a connection (`crates/h2conn`, [spec](docs/spec-h2conn.md); sections 5.1.1, 5.1.2, 6.10
+     and 10.5): their numbers, and limits on how many are open, on resets and on CONTINUATION. (Done.)
    - Flow control.
 
 **To use step 1**, export it in `ffi/`, and let `ironwire-web` count frames with it (`Frames` in

@@ -67,7 +67,7 @@ Each is proven for every state and every frame.
 - **On a closed stream, a frame that the client must not send ends the connection.** The RFC
   allows that (MAY), except for what can still be on its way, which is dropped.
 - **RST_STREAM and WINDOW_UPDATE on `Ended` are dropped for ever**, not for a short time only.
-- **Only states.** Not here: which numbers streams may have, how many may be open, how many
-  resets a client may cause, windows, and whether HEADERS and DATA make a well-formed
-  request (section 8.1), such as trailers without END_STREAM. Those are the
-  [next parts](../ROADMAP.md#http2-proven-step-by-step).
+- **Only states.** Which numbers streams may have, how many may be open and how many
+  may be reset is in [`h2conn`](spec-h2conn.md). Windows, and whether HEADERS and DATA make a well-formed
+  request (section 8.1), such as trailers without END_STREAM, are
+  [still to come](../ROADMAP.md#http2-proven-step-by-step).
