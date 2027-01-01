@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.h2message.crate.given use same_host-given
+use Rattle.h2message.specs as specs
+from RattleGenerated.Prelude use drop, length, ◌+◌, ◌≡◌
+
+-- The bytes compared so far were the same without case.
+abbrev pub same_host {𝓁} : same_host-given {𝓁, _}
+same_host = record {
+  loop-a = λ now.
+    (specs.prefix_host now.a-iterator (drop now.i now.two.now) ≡ specs.prefix_host now.one.now now.two.now)
+    × (now.i + length now.a-iterator ≡ length now.one.now)
+    × (length now.one.now ≡ length now.two.now);
+}

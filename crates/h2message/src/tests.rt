@@ -1,0 +1,65 @@
+use super::*;
+
+const SITE: &[u8] = b"example.com";
+
+fn check(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+fn some(told: Option<Told>) -> Told {
+    match told {
+        Some(told) => told,
+        None => abort(),
+    }
+}
+
+fn is_left(left: Left, n: usize) -> bool {
+    match left {
+        Left::Any => false,
+        Left::Exactly(m) => m == n,
+    }
+}
+
+#[test]
+fn hosts() {
+    let told = some(field(start(), SITE, b"host", b"Example.COM"));
+    check(told.host && matches!(told.left, Left::Any));
+    // Another one, even the same.
+    check(matches!(field(told, SITE, b"host", SITE), None));
+    check(matches!(field(start(), SITE, b"host", b"evil.example"), None));
+    check(matches!(field(start(), SITE, b"host", b"example.com:8443"), None));
+    check(matches!(field(start(), SITE, b"host", b"example.cox"), None));
+    // Without `:authority`, `host` is all there is.
+    check(some(field(start(), b"", b"host", SITE)).host);
+    check(!some(field(start(), SITE, b"accept", b"*/*")).host);
+}
+
+#[test]
+fn lengths() {
+    let told = some(field(start(), SITE, b"content-length", b"120"));
+    check(is_left(told.left, 120));
+    check(matches!(field(told, SITE, b"content-length", b"120"), None));
+    check(matches!(field(start(), SITE, b"content-length", b""), None));
+    check(matches!(field(start(), SITE, b"content-length", b"+12"), None));
+    check(matches!(field(start(), SITE, b"content-length", b"12, 12"), None));
+    check(is_left(some(field(told, SITE, b"host", SITE)).left, 120));
+}
+
+#[test]
+fn bodies() {
+    // 120 bytes in two frames, and not one more or less.
+    let rest = match receive(Left::Exactly(120), 100) {
+        Some(left) => left,
+        None => abort(),
+    };
+    check(is_left(rest, 20) && !end(rest));
+    check(matches!(receive(rest, 21), None));
+    match receive(rest, 20) {
+        Some(left) => check(end(left)),
+        None => abort(),
+    }
+    check(end(Left::Exactly(0)) && end(Left::Any));
+    check(matches!(receive(Left::Any, 1000000), Some(Left::Any)));
+}

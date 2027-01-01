@@ -1,0 +1,163 @@
+-- The rules that an accepted request keeps, over every list of fields and of
+-- DATA frames.
+
+from RattleGenerated.Prelude use
+    Bool, List, None, Some, [], cond, eqb, false, inl, inr, leb, length, not, true, ℕ,
+    ◌&&◌, ◌||◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌, refl
+from std.Path use sym, ◌∙◌
+from Rattle.body.specs use parse_length
+from Rattle.body.types use Length
+from Rattle.h2message.specs use about, accept, receive, end, measured, same_host, start
+from Rattle.h2message.specs.Whole use
+    Agrees, AllAgree, AllSay, Body, Field, Fields, Says, hosts, is_host, is_length, lengths, sum
+from Rattle.h2message.types use About, Left, Told
+
+-- ---- the host
+
+abbrev count : Bool → ℕ
+count b = cond b 1 0
+
+abbrev HostStep : List ℕ → Told → About → List ℕ → Told → Type 0
+HostStep authority told a value next = Agrees authority a value × (count next.host ≡ count told.host + is_host a)
+
+measured-host : (seen : Bool) (left : Left) (size : Length) (next : Told) → measured seen left size ≡ Some next
+  → next.host ≡ seen
+measured-host seen Left.Any (Length.Valid n) next h =
+  let is : record { host = seen; left = Left.Exactly n } ≡ next = cc h in rw (sym is) refl
+measured-host seen Left.Any Length.Invalid next h = absurd (cc h)
+measured-host seen (Left.Exactly n) size next h = absurd (cc h)
+
+host-step : (authority : List ℕ) (told next : Told) (a : About) (value : List ℕ)
+  → accept told authority a value ≡ Some next → HostStep authority told a value next
+host-step authority told next About.Host value h =
+  by told.host (eqb (length authority) 0 || same_host authority value) refl refl
+  where
+    one : Told
+    one = record { host = true; left = told.left }
+    by : (p q : Bool) → told.host ≡ p → (eqb (length authority) 0 || same_host authority value) ≡ q
+      → HostStep authority told About.Host value next
+    by true q e f =
+      let is : accept told authority About.Host value ≡ None = rw e refl in absurd (cc (h, is))
+    by false false e f =
+      let is : accept told authority About.Host value ≡ None = rw (e, f) refl in absurd (cc (h, is))
+    by false true e f =
+      let is : accept told authority About.Host value ≡ Some one = rw (e, f) refl in
+      let same : one ≡ next = cc (h, is) in
+      (f, rw (sym same, e) refl)
+host-step authority told next About.Size value h =
+  (tt, rw (measured-host told.host told.left (parse_length value) next h) omega)
+host-step authority told next About.Other value h =
+  let same : told ≡ next = cc h in (tt, rw (sym same) omega)
+
+-- From any state: every `host` is the authority, and there is one at most.
+host-rest : (authority : List ℕ) (told last : Told) (fields : List Field) → Fields authority told fields last
+  → AllAgree authority fields × (count told.host + hosts fields ≤ 1)
+host-rest authority told last [] h = (tt, small told.host)
+  where
+    small : (b : Bool) → count b + 0 ≤ 1
+    small true = omega
+    small false = omega
+host-rest authority told last (f ∷ fields) (next, one, rest) =
+  let s = host-step authority told next (about f.0) f.1 one in
+  let r = host-rest authority next last fields rest in
+  ((s.0, r.0), omega (s.1, r.1))
+
+pub host-agrees : (authority : List ℕ) (last : Told) (fields : List Field) → Fields authority start fields last
+  → AllAgree authority fields × (hosts fields ≤ 1)
+host-agrees authority last fields h =
+  let r = host-rest authority start last fields h in (r.0, omega r.1)
+
+-- ---- the length
+
+-- What a field does to what is known of the length.
+abbrev LengthStep : Left → About → List ℕ → Left → Type 0
+LengthStep left a value next =
+  ((next ≡ left) × (is_length a ≡ 0) × ((n : ℕ) → Says n a value))
+  ⊎ ((left ≡ Left.Any) × (is_length a ≡ 1) × ((n : ℕ) × (next ≡ Left.Exactly n) × Says n a value))
+
+length-step : (authority : List ℕ) (told next : Told) (a : About) (value : List ℕ)
+  → accept told authority a value ≡ Some next → LengthStep told.left a value next.left
+length-step authority told next About.Host value h =
+  by (not told.host && (eqb (length authority) 0 || same_host authority value)) refl
+  where
+    one : Told
+    one = record { host = true; left = told.left }
+    by : (p : Bool) → (not told.host && (eqb (length authority) 0 || same_host authority value)) ≡ p
+      → LengthStep told.left About.Host value next.left
+    by true e =
+      let is : accept told authority About.Host value ≡ Some one = rw e refl in
+      let same : one ≡ next = cc (h, is) in
+      inl (rw (sym same) refl, refl, λ n. tt)
+    by false e = let is : accept told authority About.Host value ≡ None = rw e refl in absurd (cc (h, is))
+length-step authority told next About.Size value h = by told.left (parse_length value) refl refl h
+  where
+    by : (l : Left) (size : Length) → told.left ≡ l → parse_length value ≡ size
+      → measured told.host l size ≡ Some next → LengthStep l About.Size value next.left
+    by Left.Any (Length.Valid n) e f k =
+      let same : record { host = told.host; left = Left.Exactly n } ≡ next = cc k in
+      inr (refl, refl, (n, rw (sym same) refl, f))
+    by Left.Any Length.Invalid e f k = absurd (cc k)
+    by (Left.Exactly n) size e f k = absurd (cc k)
+length-step authority told next About.Other value h =
+  let same : told ≡ next = cc h in inl (rw (sym same) refl, refl, λ n. tt)
+
+-- No `content-length`, and then any length; or just one, and then its value.
+abbrev Known : List Field → Left → Type 0
+Known fields Left.Any = lengths fields ≡ 0
+Known fields (Left.Exactly n) = (lengths fields ≡ 1) × AllSay n fields
+
+abbrev LengthRest : Left → List Field → Left → Type 0
+LengthRest left fields last =
+  ((last ≡ left) × (lengths fields ≡ 0) × ((n : ℕ) → AllSay n fields))
+  ⊎ ((left ≡ Left.Any) × (lengths fields ≡ 1) × ((n : ℕ) × (last ≡ Left.Exactly n) × AllSay n fields))
+
+length-rest : (authority : List ℕ) (told last : Told) (fields : List Field) → Fields authority told fields last
+  → LengthRest told.left fields last.left
+length-rest authority told last [] h = inl (rw (sym h) refl, refl, λ n. tt)
+length-rest authority told last (f ∷ fields) (next, one, rest) =
+  join (length-step authority told next (about f.0) f.1 one) (length-rest authority next last fields rest)
+  where
+    join : LengthStep told.left (about f.0) f.1 next.left → LengthRest next.left fields last.left
+      → LengthRest told.left (f ∷ fields) last.left
+    join (inl s) (inl r) = inl (r.0 ∙ s.0, omega (s.1, r.1), λ n. (s.2 n, r.2 n))
+    join (inl s) (inr (any, one, (n, is, all))) = inr (sym s.0 ∙ any, omega (s.1, one), (n, is, (s.2 n, all)))
+    join (inr (any, one, (n, is, says))) (inl r) = inr (any, omega (one, r.1), (n, r.0 ∙ is, (says, r.2 n)))
+    join (inr (any, one, (n, is, says))) (inr r) =
+      let no : Left.Any ≡ Left.Exactly n = sym r.0 ∙ is in absurd (cc no)
+
+pub length-known : (authority : List ℕ) (last : Told) (fields : List Field) → Fields authority start fields last
+  → ((last.left ≡ Left.Any) × (lengths fields ≡ 0))
+  ⊎ ((n : ℕ) × (last.left ≡ Left.Exactly n) × (lengths fields ≡ 1) × AllSay n fields)
+length-known authority last fields h = elim (length-rest authority start last fields h) [
+  | inl r ↦ inl (r.0, r.1)
+  | inr r ↦ inr (r.2.0, r.2.1, r.1, r.2.2)
+]
+
+-- ---- the body
+
+-- The DATA frames so far never have more than was said.
+pub body-fits : (n : ℕ) (sizes : List ℕ) (last : Left) → Body (Left.Exactly n) sizes last
+  → (rest : ℕ) × (last ≡ Left.Exactly rest) × (sum sizes + rest ≡ n)
+body-fits n [] last h = (n, sym h, omega)
+body-fits n (size ∷ sizes) last (next, one, more) =
+  by (leb size n) refl (λ m h. body-fits m sizes last h)
+  where
+    by : (p : Bool) → leb size n ≡ p
+      → ((m : ℕ) → Body (Left.Exactly m) sizes last → (rest : ℕ) × (last ≡ Left.Exactly rest) × (sum sizes + rest ≡ m))
+      → (rest : ℕ) × (last ≡ Left.Exactly rest) × (size + sum sizes + rest ≡ n)
+    by true e ih =
+      let is : receive (Left.Exactly n) size ≡ Some (Left.Exactly (n - size)) = rw e refl in
+      let same : next ≡ Left.Exactly (n - size) = cc (one, is) in
+      let (rest, ends, adds) = ih (n - size) (rw same at more) in
+      let fits : size ≤ n = grind e in
+      (rest, ends, omega (adds, fits))
+    by false e ih = let is : receive (Left.Exactly n) size ≡ None = rw e refl in absurd (cc (one, is))
+
+-- And when the body ends, they have just as much.
+pub body-whole : (n : ℕ) (sizes : List ℕ) (last : Left) → Body (Left.Exactly n) sizes last → end last ≡ true
+  → sum sizes ≡ n
+body-whole n sizes last h e =
+  let (rest, is, adds) = body-fits n sizes last h in
+  let k : eqb rest 0 ≡ true = rw is at e in
+  let none : rest ≡ 0 = grind k in
+  omega (adds, none)

@@ -1,0 +1,17 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# HTTP/2, step 6: host and content-length (RFC 9113, sections 8.1.1 and 8.3.1).
+rattle_library(
+    name = "h2message",
+    deps = [
+        "//crates/body",
+        "//crates/h2field",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "tests",
+    size = "small",
+    crate = ":h2message",
+)

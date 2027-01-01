@@ -12,6 +12,7 @@ _Written by `scripts/cards.py`; do not edit. Each card states what the build pro
 | [`crates/h2field`](h2field.md) | `rattle_library` | none | no_more | 6 |
 | [`crates/h2flow`](h2flow.md) | `rattle_library` | none | no_more | 5 |
 | [`crates/h2frame`](h2frame.md) | `rattle_library` | none | no_more | 6 |
+| [`crates/h2message`](h2message.md) | `rattle_library` | none | no_more | 5 |
 | [`crates/h2stream`](h2stream.md) | `rattle_library` | none | no_more | 3 |
 | [`crates/headers`](headers.md) | `rattle_library` | none | no_more | 12 |
 | [`crates/hpack`](hpack.md) | `rattle_library` | none | no_more | 6 |

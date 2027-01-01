@@ -53,6 +53,7 @@ ironwire/
 │   ├── h2conn/              # HTTP/2: the streams of a connection (no server uses it yet)
 │   ├── h2field/             # HTTP/2: the fields of a request (no server uses it yet)
 │   ├── h2flow/              # HTTP/2: the windows of flow control (no server uses it yet)
+│   ├── h2message/           # HTTP/2: the host and the length of a request (no server uses it yet)
 │   ├── h2stream/            # HTTP/2: the states of a stream (no server uses it yet)
 │   ├── hpackblock/          # HTTP/2: a whole block of HPACK fields (no server uses it yet)
 │   ├── hpacktable/          # HTTP/2: the two tables of HPACK (no server uses it yet)
