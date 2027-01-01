@@ -48,9 +48,12 @@ The library needs glibc 2.34 or later, and nothing but libc.
 
    ```sh
    cd framework
-   env -u IRONWIRE_CORE_LIB_DIR cargo publish --dry-run --allow-dirty \
+   IRONWIRE_CORE_LIB_DIR= cargo publish --dry-run --allow-dirty \
      -p ironwire-core -p ironwire-web -p ironwire-test
    ```
+
+   The variable is empty on purpose: `framework/.cargo/config.toml` sets it to
+   `core-lib` otherwise, and the library of the package would not be tried.
 
 4. The owner of the crates logs in with their own token, typed in their own
    terminal (`cargo login`), and publishes the three in one command; cargo
