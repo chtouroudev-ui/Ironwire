@@ -1,0 +1,187 @@
+-- The rules that a window keeps, over every list of events.
+
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], eqb, false, inl, inr, leb, true, ℕ, ◌+◌, ◌-◌, ◌<◌,
+    ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌, refl
+from std.Path use sym, ◌∙◌
+from Rattle.h2flow.specs use
+    Good, give, given, lift, lower, most, sendable, set_initial, start, take
+from Rattle.h2flow.specs.History use Event, Leads, data_of, fine, granted, sent, step, update_of
+from Rattle.h2flow.types use Window
+
+-- ---- one step
+
+-- Good, and it moved from `room - debt` by `up - down`.
+abbrev Moved : ℕ → ℕ → ℕ → ℕ → ℕ → Window → Type 0
+Moved initial room debt up down next =
+  Good next × (next.initial ≡ initial) × (next.room + debt + down ≡ next.debt + room + up)
+
+is-some : (one two : Window) (P : Window → Type 0) → Some one ≡ Some two → P one → P two
+is-some one two P e p = let is : one ≡ two = cc e in rw (sym is) p
+
+take-moves : (window next : Window) (size : ℕ) → Good window → take window size ≡ Some next
+  → Moved window.initial window.room window.debt 0 size next × (size ≤ window.room)
+take-moves window next size good h = by (leb size window.room) refl h
+  where
+    one : Window
+    one = record { initial = window.initial; room = window.room - size; debt = window.debt }
+    by : (p : Bool) → leb size window.room ≡ p → take window size ≡ Some next
+      → Moved window.initial window.room window.debt 0 size next × (size ≤ window.room)
+    by true e h =
+      let fits : size ≤ window.room = grind e in
+      let k : Some one ≡ Some next = rw e at h in
+      let side : (window.debt ≡ 0) ⊎ (window.room - size ≡ 0) =
+        elim good.3 [ | inl z ↦ inl z | inr z ↦ inr (omega z) ] in
+      (is-some one next (Moved window.initial window.room window.debt 0 size) k
+        (((good.0, omega good.1, slack good fits, side), refl, omega fits)), fits)
+      where
+        slack : Good window → size ≤ window.room → window.debt + window.initial ≤ most + (window.room - size)
+        slack g f = elim g.3 [ | inl z ↦ omega (z, g.0) | inr z ↦ omega (z, f, g.2) ]
+    by false e h = absurd (cc (h, e))
+
+lift-moves : (initial room debt size : ℕ) (next : Window) → initial ≤ most → room ≤ most
+  → debt + initial ≤ most + room + size → (debt ≡ 0) ⊎ (room ≡ 0) → lift initial room debt size ≡ Some next
+  → Moved initial room debt size 0 next
+lift-moves initial room debt size next a b c side h =
+  by (leb debt size) (leb (room + (size - debt)) most) refl refl h
+  where
+    up : Window
+    up = record { initial = initial; room = room + (size - debt); debt = 0 }
+    less : Window
+    less = record { initial = initial; room = room; debt = debt - size }
+    by : (p q : Bool) → leb debt size ≡ p → leb (room + (size - debt)) most ≡ q
+      → lift initial room debt size ≡ Some next → Moved initial room debt size 0 next
+    by true true e f h =
+      let over : debt ≤ size = grind e in
+      let fits : room + (size - debt) ≤ most = grind f in
+      let k : Some up ≡ Some next = rw (e, f) at h in
+      is-some up next (Moved initial room debt size 0) k ((a, fits, omega a, inl refl), refl, omega over)
+    by true false e f h = absurd (cc (h, e, f))
+    by false q e f h =
+      let under : size < debt = grind e in
+      let k : Some less ≡ Some next = rw e at h in
+      let none : room ≡ 0 = elim side [ | inl z ↦ omega (z, under) | inr z ↦ z ] in
+      is-some less next (Moved initial room debt size 0) k
+        ((a, b, omega (c, under), inr none), refl, omega under)
+
+lower-moves : (initial room debt size : ℕ) → initial ≤ most → room ≤ most
+  → debt + initial + size ≤ most + room → (debt ≡ 0) ⊎ (room ≡ 0)
+  → (next : Window) × (lower initial room debt size ≡ Some next) × Moved initial room debt 0 size next
+lower-moves initial room debt size a b c side = by (leb size room) refl
+  where
+    by : (p : Bool) → leb size room ≡ p
+      → (next : Window) × (lower initial room debt size ≡ Some next) × Moved initial room debt 0 size next
+    by true e =
+      let fits : size ≤ room = grind e in
+      (record { initial = initial; room = room - size; debt = debt }, rw e refl,
+        ((a, omega b, omega (c, fits), elim side [ | inl z ↦ inl z | inr z ↦ inr (omega z) ]), refl, omega fits))
+    by false e =
+      let over : room < size = grind e in
+      let small : debt + (size - room) ≤ most = elim side [ | inl z ↦ omega (z, a, c, over) | inr z ↦ omega (z, a, c, over) ] in
+      let f : leb (debt + (size - room)) most ≡ true = grind small in
+      (record { initial = initial; room = 0; debt = debt + (size - room) }, rw (e, f) refl,
+        ((a, omega, omega (c, over), inr refl), refl, omega over))
+
+-- What one event does: the window stays good, and holds what the RFC says.
+pub step-moves : (window next : Window) (event : Event) → Good window → step window event ≡ Some next
+  → Good next × (next.room + window.debt + data_of event + window.initial
+      ≡ next.debt + window.room + update_of event + next.initial)
+step-moves window next (Event.Data size) good h =
+  let m = (take-moves window next size good h).0 in (m.0, omega (m.1, m.2))
+step-moves window next (Event.Update size) good h = by (eqb size 0) refl h
+  where
+    unwrap : (o : Option Window) → fine (given o) ≡ Some next → o ≡ Some next
+    unwrap (Some one) e = e
+    unwrap None e = absurd (cc e)
+    by : (p : Bool) → eqb size 0 ≡ p → fine (give window size) ≡ Some next
+      → Good next × (next.room + window.debt + 0 + window.initial ≡ next.debt + window.room + size + next.initial)
+    by true e h = absurd (cc (h, e))
+    by false e h =
+      let k : fine (given (lift window.initial window.room window.debt size)) ≡ Some next = rw e at h in
+      let m = lift-moves window.initial window.room window.debt size next good.0 good.1 (omega good.2) good.3
+        (unwrap (lift window.initial window.room window.debt size) k) in
+      (m.0, omega (m.1, m.2))
+step-moves window next (Event.Initial initial) good h =
+  by (leb initial most) (leb window.initial initial) refl refl h
+  where
+    by : (p q : Bool) → leb initial most ≡ p → leb window.initial initial ≡ q → set_initial window initial ≡ Some next
+      → Good next × (next.room + window.debt + 0 + window.initial ≡ next.debt + window.room + 0 + next.initial)
+    by true true e f h =
+      let small : initial ≤ most = grind e in
+      let up : window.initial ≤ initial = grind f in
+      let k : lift initial window.room window.debt (initial - window.initial) ≡ Some next = rw (e, f) at h in
+      let m = lift-moves initial window.room window.debt (initial - window.initial) next small good.1
+        (omega (good.2, up)) good.3 k in
+      (m.0, omega (m.1, m.2, up))
+    by true false e f h =
+      let small : initial ≤ most = grind e in
+      let down : initial < window.initial = grind f in
+      let k : lower initial window.room window.debt (window.initial - initial) ≡ Some next = rw (e, f) at h in
+      let (one, is, moved) = lower-moves initial window.room window.debt (window.initial - initial) small good.1
+        (omega (good.2, down)) good.3 in
+      let m = is-some one next (Moved initial window.room window.debt 0 (window.initial - initial)) (sym is ∙ k) moved in
+      (m.0, omega (m.1, m.2, down))
+    by false q e f h = absurd (cc (h, e))
+
+-- A smaller initial size is never refused.
+pub smaller-is-fine : (window : Window) (initial : ℕ) → Good window → initial < window.initial
+  → (next : Window) × (set_initial window initial ≡ Some next)
+smaller-is-fine window initial good less =
+  let small : initial ≤ most = omega (less, good.0) in
+  let e : leb initial most ≡ true = grind small in
+  let f : leb window.initial initial ≡ false = grind less in
+  let (next, is, moved) = lower-moves initial window.room window.debt (window.initial - initial) small good.1
+    (omega (good.2, less)) good.3 in
+  (next, rw (e, f) is)
+
+-- ---- a whole life
+
+pub starts-good : (initial : ℕ) → initial ≤ most → Good (start initial)
+starts-good initial h = (h, h, omega, inl refl)
+
+-- A window never holds more than 2^31 - 1, nor less than minus that.
+pub stays-good : (window last : Window) (events : List Event) → Good window → Leads window events last → Good last
+stays-good window last [] good h = rw (sym h) good
+stays-good window last (event ∷ events) good (next, one, rest) =
+  stays-good next last events (step-moves window next event good one).0 rest
+
+balance : (window last : Window) (events : List Event) → Good window → Leads window events last
+  → last.room + window.debt + sent events + window.initial ≡ last.debt + window.room + granted events + last.initial
+balance window last [] good h = rw h omega
+balance window last (event ∷ events) good (next, one, rest) =
+  let m = step-moves window next event good one in
+  omega (m.1, balance next last events m.0 rest)
+
+-- What a window holds is the initial size, as last set, and all that was given,
+-- less all that was sent.
+pub adds-up : (initial : ℕ) (last : Window) (events : List Event) → initial ≤ most
+  → Leads (start initial) events last → last.room + sent events ≡ last.debt + last.initial + granted events
+adds-up initial last events h leads = omega (balance (start initial) last events (starts-good initial h) leads)
+
+-- DATA that is not empty never goes beyond what the receiver allowed.
+pub never-beyond : (initial size : ℕ) (window next : Window) (events : List Event) → initial ≤ most
+  → Leads (start initial) events window → take window size ≡ Some next → 0 < size
+  → sent events + size ≤ window.initial + granted events
+never-beyond initial size window next events h leads taken some =
+  let good = stays-good (start initial) window events (starts-good initial h) leads in
+  let fits = (take-moves window next size good taken).1 in
+  let sum = adds-up initial window events h leads in
+  elim good.3 [ | inl z ↦ omega (z, fits, sum) | inr z ↦ omega (z, fits, some) ]
+
+-- ---- two windows
+
+-- What `sendable` says fits in both windows, in the frame and in what there is
+-- to send; and it is not 0 unless one of them is.
+pub sendable-fits : (conn stream : Window) (want frame : ℕ)
+  → (sendable conn stream want frame ≤ want) × (sendable conn stream want frame ≤ frame)
+  × (sendable conn stream want frame ≤ conn.room) × (sendable conn stream want frame ≤ stream.room)
+sendable-fits conn stream want frame = (omega, omega, omega, omega)
+
+pub sendable-goes-on : (conn stream : Window) (want frame : ℕ) → 0 < want → 0 < frame → 0 < conn.room
+  → 0 < stream.room → 0 < sendable conn stream want frame
+sendable-goes-on conn stream want frame a b c d = omega (a, b, c, d)
+
+pub room-is-enough : (window : Window) (size : ℕ) → size ≤ window.room → (next : Window) × (take window size ≡ Some next)
+room-is-enough window size h =
+  let e : leb size window.room ≡ true = grind h in
+  (record { initial = window.initial; room = window.room - size; debt = window.debt }, rw e refl)

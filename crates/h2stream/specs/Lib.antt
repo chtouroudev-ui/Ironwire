@@ -1,0 +1,147 @@
+-- The specification of the states of one HTTP/2 stream that a client opened,
+-- as its server sees them (RFC 9113, section 5.1). docs/spec-h2stream.md
+-- explains it in plain English.
+
+pub mod Allows
+
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, false, true
+from Rattle.h2stream.types use Failure, Frame, Heard, State
+
+-- A frame from the client. `end` is its flag END_STREAM.
+abbrev pub receive : State → Frame → Heard
+receive State.Idle (Frame.Headers end) = cond end (Heard.Take State.Remote) (Heard.Take State.Open)
+receive State.Idle (Frame.Data end) = Heard.Fail Failure.Protocol
+receive State.Idle Frame.Priority = Heard.Skip
+receive State.Idle Frame.Reset = Heard.Fail Failure.Protocol
+receive State.Idle Frame.Window = Heard.Fail Failure.Protocol
+receive State.Open (Frame.Headers end) = cond end (Heard.Take State.Remote) (Heard.Take State.Open)
+receive State.Open (Frame.Data end) = cond end (Heard.Take State.Remote) (Heard.Take State.Open)
+receive State.Open Frame.Priority = Heard.Skip
+receive State.Open Frame.Reset = Heard.Take State.Gone
+receive State.Open Frame.Window = Heard.Take State.Open
+receive State.Local (Frame.Headers end) = cond end (Heard.Take State.Ended) (Heard.Take State.Local)
+receive State.Local (Frame.Data end) = cond end (Heard.Take State.Ended) (Heard.Take State.Local)
+receive State.Local Frame.Priority = Heard.Skip
+receive State.Local Frame.Reset = Heard.Take State.Gone
+receive State.Local Frame.Window = Heard.Take State.Local
+receive State.Remote (Frame.Headers end) = Heard.Refuse
+receive State.Remote (Frame.Data end) = Heard.Refuse
+receive State.Remote Frame.Priority = Heard.Skip
+receive State.Remote Frame.Reset = Heard.Take State.Gone
+receive State.Remote Frame.Window = Heard.Take State.Remote
+receive State.Ended (Frame.Headers end) = Heard.Fail Failure.Closed
+receive State.Ended (Frame.Data end) = Heard.Fail Failure.Closed
+receive State.Ended Frame.Priority = Heard.Skip
+receive State.Ended Frame.Reset = Heard.Skip
+receive State.Ended Frame.Window = Heard.Skip
+receive State.Reset (Frame.Headers end) = Heard.Skip
+receive State.Reset (Frame.Data end) = Heard.Skip
+receive State.Reset Frame.Priority = Heard.Skip
+receive State.Reset Frame.Reset = Heard.Skip
+receive State.Reset Frame.Window = Heard.Skip
+receive State.Gone (Frame.Headers end) = Heard.Fail Failure.Closed
+receive State.Gone (Frame.Data end) = Heard.Fail Failure.Closed
+receive State.Gone Frame.Priority = Heard.Skip
+receive State.Gone Frame.Reset = Heard.Fail Failure.Closed
+receive State.Gone Frame.Window = Heard.Fail Failure.Closed
+
+-- A frame from the server: the state after it, or None if it must not be sent.
+abbrev pub send : State → Frame → Option State
+send State.Idle (Frame.Headers end) = None
+send State.Idle (Frame.Data end) = None
+send State.Idle Frame.Priority = None
+send State.Idle Frame.Reset = None
+send State.Idle Frame.Window = None
+send State.Open (Frame.Headers end) = cond end (Some State.Local) (Some State.Open)
+send State.Open (Frame.Data end) = cond end (Some State.Local) (Some State.Open)
+send State.Open Frame.Priority = None
+send State.Open Frame.Reset = Some State.Reset
+send State.Open Frame.Window = Some State.Open
+send State.Local (Frame.Headers end) = None
+send State.Local (Frame.Data end) = None
+send State.Local Frame.Priority = None
+send State.Local Frame.Reset = Some State.Reset
+send State.Local Frame.Window = Some State.Local
+send State.Remote (Frame.Headers end) = cond end (Some State.Ended) (Some State.Remote)
+send State.Remote (Frame.Data end) = cond end (Some State.Ended) (Some State.Remote)
+send State.Remote Frame.Priority = None
+send State.Remote Frame.Reset = Some State.Reset
+send State.Remote Frame.Window = Some State.Remote
+send State.Ended (Frame.Headers end) = None
+send State.Ended (Frame.Data end) = None
+send State.Ended Frame.Priority = None
+send State.Ended Frame.Reset = None
+send State.Ended Frame.Window = None
+send State.Reset (Frame.Headers end) = None
+send State.Reset (Frame.Data end) = None
+send State.Reset Frame.Priority = None
+send State.Reset Frame.Reset = None
+send State.Reset Frame.Window = None
+send State.Gone (Frame.Headers end) = None
+send State.Gone (Frame.Data end) = None
+send State.Gone Frame.Priority = None
+send State.Gone Frame.Reset = None
+send State.Gone Frame.Window = None
+
+-- Section 5.1.2: the streams that count for the limit on open ones.
+abbrev pub is_active : State → Bool
+is_active State.Idle = false
+is_active State.Open = true
+is_active State.Local = true
+is_active State.Remote = true
+is_active State.Ended = false
+is_active State.Reset = false
+is_active State.Gone = false
+
+-- The "closed" state, in its three kinds.
+abbrev pub is_closed : State → Bool
+is_closed State.Idle = false
+is_closed State.Open = false
+is_closed State.Local = false
+is_closed State.Remote = false
+is_closed State.Ended = true
+is_closed State.Reset = true
+is_closed State.Gone = true
+
+-- The client has nothing more to say: it ended the stream, or the stream is
+-- closed.
+abbrev pub is_silent : State → Bool
+is_silent State.Idle = false
+is_silent State.Open = false
+is_silent State.Local = false
+is_silent State.Remote = true
+is_silent State.Ended = true
+is_silent State.Reset = true
+is_silent State.Gone = true
+
+-- The server has nothing more to say.
+abbrev pub has_answered : State → Bool
+has_answered State.Idle = false
+has_answered State.Open = false
+has_answered State.Local = true
+has_answered State.Remote = false
+has_answered State.Ended = true
+has_answered State.Reset = true
+has_answered State.Gone = true
+
+-- The frames that carry a request or an answer.
+abbrev pub is_content : Frame → Bool
+is_content (Frame.Headers end) = true
+is_content (Frame.Data end) = true
+is_content Frame.Priority = false
+is_content Frame.Reset = false
+is_content Frame.Window = false
+
+-- The state that a frame from the client leaves. The end of the connection
+-- changes nothing here.
+abbrev pub after : State → Heard → State
+after state (Heard.Take next) = next
+after state Heard.Skip = state
+after state Heard.Refuse = State.Reset
+after state (Heard.Fail why) = state
+
+abbrev pub is_taken : Heard → Bool
+is_taken (Heard.Take next) = true
+is_taken Heard.Skip = false
+is_taken Heard.Refuse = false
+is_taken (Heard.Fail why) = false

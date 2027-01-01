@@ -556,9 +556,18 @@ request over HTTP/2 meets proven code that it did not meet before.
 4. **The HPACK decoder** with its tables, in three parts:
    - The start of a field line (`parse_line` in `crates/hpack`; RFC 7541, section 6) and the static table
      (`crates/hpacktable`, [spec](docs/spec-hpacktable.md); appendix A). (Done.)
-   - The dynamic table, never larger than its limit.
-   - A whole block of fields, with a bound on what it decodes to.
-5. **The states of a stream**, with limits on open streams, resets and CONTINUATION, and flow control.
+   - The dynamic table, never larger than its limit (`add`, `resize` and `lookup` in the same crate;
+     sections 2.3.2 and 4). (Done.)
+   - A whole block of fields, with a bound on what it decodes to (`crates/hpackblock`,
+     [spec](docs/spec-hpackblock.md); sections 3, 4.2 and 6). (Done.) Left: a proof that each refusal is right.
+5. **Streams**, in three parts:
+   - The states of one stream (`crates/h2stream`, [spec](docs/spec-h2stream.md); RFC 9113, section 5.1). (Done.)
+   - The streams of a connection (`crates/h2conn`, [spec](docs/spec-h2conn.md); sections 5.1.1, 5.1.2, 6.10
+     and 10.5): their numbers, and limits on how many are open, on resets and on CONTINUATION. (Done.)
+   - Flow control (`crates/h2flow`, [spec](docs/spec-h2flow.md); sections 5.2 and 6.9). (Done.)
+6. **The fields of a request** (`crates/h2field`, [spec](docs/spec-h2field.md); RFC 9113, sections 8.1 to 8.3):
+   names, values, pseudo-header fields, and fields that have no place in HTTP/2. (Done.) Left: `host` against
+   `:authority`, and `content-length` against the DATA frames.
 
 **To use step 1**, export it in `ffi/`, and let `ironwire-web` count frames with it (`Frames` in
 `src/http2.rs`), which today reads heads by itself to stop floods; `h2` goes on reading them after it. A

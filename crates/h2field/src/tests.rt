@@ -1,0 +1,80 @@
+use super::*;
+
+#[derive(Copy, Clone, Drop)]
+struct Line {
+    name: &'static [u8],
+    value: &'static [u8],
+}
+
+fn line(name: &'static [u8], value: &'static [u8]) -> Line {
+    Line { name, value }
+}
+
+fn check(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+fn is_request(fields: &[Line]) -> bool {
+    let mut seen = start();
+    for &f in fields {
+        match field(seen, f.name, f.value) {
+            Some(next) => seen = next,
+            None => return false,
+        }
+    }
+    finish(seen)
+}
+
+#[test]
+fn whole_requests() {
+    let method = line(b":method", b"GET");
+    let scheme = line(b":scheme", b"https");
+    let path = line(b":path", b"/users?page=2");
+    let host = line(b":authority", b"example.com:8443");
+    check(is_request(&[method, scheme, path, host, line(b"accept", b"*/*"), line(b"te", b"trailers"), line(b"x-empty", b"")]));
+    check(is_request(&[path, method, scheme]));
+    check(is_request(&[line(b":method", b"OPTIONS"), scheme, line(b":path", b"*")]));
+    check(is_request(&[line(b":method", b"CONNECT"), host]));
+    // Something is missing, or too much.
+    check(!is_request(&[]));
+    check(!is_request(&[method, scheme]) && !is_request(&[method, path]) && !is_request(&[scheme, path]));
+    check(!is_request(&[line(b":method", b"CONNECT"), host, scheme, path]));
+    check(!is_request(&[line(b":method", b"CONNECT")]));
+    check(!is_request(&[method, method, scheme, path]) && !is_request(&[method, scheme, path, path]));
+    // A pseudo-header field after another field, or an unknown one.
+    check(!is_request(&[method, scheme, line(b"accept", b"*/*"), path]));
+    check(!is_request(&[method, scheme, path, line(b":status", b"200")]));
+}
+
+#[test]
+fn bad_fields() {
+    let seen = start();
+    let bad: [Line; 15] = [
+        line(b"Accept", b"*/*"),
+        line(b"", b"x"),
+        line(b"a b", b"x"),
+        line(b"a:b", b"x"),
+        line(b"a", b"x\r\nhost: evil"),
+        line(b"a", b"x\0"),
+        line(b"a", b" x"),
+        line(b"a", b"x\t"),
+        line(b"transfer-encoding", b"chunked"),
+        line(b"connection", b"close"),
+        line(b"te", b"gzip"),
+        line(b":path", b""),
+        line(b":path", b"/a b"),
+        line(b":method", b"GET /"),
+        line(b":authority", b"user@example.com"),
+    ];
+    for &f in &bad {
+        check(matches!(field(seen, f.name, f.value), None));
+    }
+}
+
+#[test]
+fn trailers() {
+    check(trailer(b"grpc-status", b"0"));
+    check(!trailer(b":path", b"/") && !trailer(b"connection", b"close") && !trailer(b"Grpc-Status", b"0"));
+}

@@ -1,0 +1,139 @@
+// The windows of HTTP/2 flow control: how many bytes of DATA may still be sent,
+// on one stream or on a whole connection (RFC 9113, sections 5.2 and 6.9).
+// HTTP/2, step 5. The same window serves for what a server sends and for what
+// it receives.
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+/// The largest window, 2^31 - 1.
+pub const MOST: usize = 2147483647;
+
+/// A window of `room - debt` bytes. One of the two is 0. There is a debt when
+/// SETTINGS made the window smaller than what was already sent.
+#[derive(Copy, Clone, Drop)]
+pub struct Window {
+    /// The SETTINGS_INITIAL_WINDOW_SIZE that it counts from.
+    pub initial: usize,
+    /// How many bytes may be sent.
+    pub room: usize,
+    /// How many bytes have to be given back before any may be sent.
+    pub debt: usize,
+}
+
+/// What a WINDOW_UPDATE did.
+#[derive(Copy, Clone, Drop)]
+pub enum Given {
+    /// The window is now this one.
+    Fine(Window),
+    /// It gave 0 bytes: PROTOCOL_ERROR (0x01).
+    Zero,
+    /// The window would be over `MOST`: FLOW_CONTROL_ERROR (0x03).
+    Over,
+}
+
+/// A new window. `initial` is `MOST` at most; for a whole connection it is
+/// always 65535.
+#[total]
+pub fn start(initial: usize) -> Window
+    ensures { result ≡ specs.start initial }
+{
+    Window { initial, room: initial, debt: 0 }
+}
+
+/// The window after a DATA frame with `size` bytes after its head, or `None` if
+/// they do not fit: it must not be sent, or is a FLOW_CONTROL_ERROR of the sender.
+#[total]
+pub fn take(window: Window, size: usize) -> Option<Window>
+    ensures { result ≡ specs.take window size }
+{
+    if size <= window.room {
+        Some(Window { initial: window.initial, room: window.room - size, debt: window.debt })
+    } else {
+        None
+    }
+}
+
+/// The window with `size` bytes more, or `None` if it would be over `MOST`.
+#[total]
+fn lift(initial: usize, room: usize, debt: usize, size: usize) -> Option<Window>
+    ensures { result ≡ specs.lift initial room debt size }
+{
+    if debt <= size {
+        let more = size - debt;
+        if room <= MOST && more <= MOST - room {
+            Some(Window { initial, room: room + more, debt: 0 })
+        } else {
+            None
+        }
+    } else {
+        Some(Window { initial, room, debt: debt - size })
+    }
+}
+
+/// The window with `size` bytes less.
+#[total]
+fn lower(initial: usize, room: usize, debt: usize, size: usize) -> Option<Window>
+    ensures { result ≡ specs.lower initial room debt size }
+{
+    if size <= room {
+        Some(Window { initial, room: room - size, debt })
+    } else {
+        let less = size - room;
+        // Always so for a window that these functions made.
+        if debt <= MOST && less <= MOST - debt {
+            Some(Window { initial, room: 0, debt: debt + less })
+        } else {
+            None
+        }
+    }
+}
+
+/// A WINDOW_UPDATE gives `size` bytes.
+#[total]
+pub fn give(window: Window, size: usize) -> Given
+    ensures { result ≡ specs.give window size }
+{
+    if size == 0 {
+        return Given::Zero;
+    }
+    match lift(window.initial, window.room, window.debt, size) {
+        Some(next) => Given::Fine(next),
+        None => Given::Over,
+    }
+}
+
+/// SETTINGS_INITIAL_WINDOW_SIZE is now `initial`. It moves the window of every
+/// stream, never that of the connection. `None` ends the connection with
+/// FLOW_CONTROL_ERROR.
+#[total]
+pub fn set_initial(window: Window, initial: usize) -> Option<Window>
+    ensures { result ≡ specs.set_initial window initial }
+{
+    if initial > MOST {
+        None
+    } else if window.initial <= initial {
+        lift(initial, window.room, window.debt, initial - window.initial)
+    } else {
+        lower(initial, window.room, window.debt, window.initial - initial)
+    }
+}
+
+/// The smaller one.
+#[total]
+fn least(a: usize, b: usize) -> usize
+    ensures { result ≡ min a b }
+{
+    if a <= b { a } else { b }
+}
+
+/// How many of `want` bytes may go in the next DATA frame of a stream, with
+/// `frame` as SETTINGS_MAX_FRAME_SIZE. Then `take` them from both windows.
+#[total]
+pub fn sendable(conn: Window, stream: Window, want: usize, frame: usize) -> usize
+    ensures { result ≡ specs.sendable conn stream want frame }
+{
+    least(least(want, frame), least(conn.room, stream.room))
+}

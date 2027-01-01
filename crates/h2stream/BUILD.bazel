@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# HTTP/2, step 5: the states of a stream (RFC 9113, section 5.1).
+rattle_library(
+    name = "h2stream",
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "tests",
+    size = "small",
+    crate = ":h2stream",
+)

@@ -1,0 +1,26 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.h2field.crate.given use no_upper-given, same-given, visible-given
+use Rattle.h2field.specs as specs
+from RattleGenerated.Prelude use drop, length, ◌+◌, ◌≡◌
+
+-- The bytes compared so far were the same.
+abbrev pub same {𝓁} : same-given {𝓁, _}
+same = record {
+  loop-a = λ now.
+    (specs.prefix now.a-iterator (drop now.i now.two.now) ≡ specs.prefix now.one.now now.two.now)
+    × (now.i + length now.a-iterator ≡ length now.one.now)
+    × (length now.one.now ≡ length now.two.now);
+}
+
+-- Every byte read so far was allowed.
+abbrev pub no_upper {𝓁} : no_upper-given {𝓁, _}
+no_upper = record {
+  loop-b = λ now. specs.no_upper now.b-iterator ≡ specs.no_upper now.buf.now;
+}
+
+abbrev pub visible {𝓁} : visible-given {𝓁, _}
+visible = record {
+  loop-b = λ now. specs.visible now.never now.b-iterator ≡ specs.visible now.never now.buf.now;
+}

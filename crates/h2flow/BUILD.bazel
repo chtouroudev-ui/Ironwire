@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# HTTP/2, step 5: flow control (RFC 9113, sections 5.2 and 6.9).
+rattle_library(
+    name = "h2flow",
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "tests",
+    size = "small",
+    crate = ":h2flow",
+)

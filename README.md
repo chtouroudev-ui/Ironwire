@@ -26,7 +26,7 @@ cover all of them, at the speed of hand-tuned Rust.
 | | |
 |---|---|
 | **74 ns** per request head | against 158 ns for Rust's [httparse](https://github.com/seanmonstar/httparse) on the same 120 heads. The SIMD step that makes the difference is proven too. [Method and caveats](docs/benchmarks.md#2026-12-21-whole-request-heads) |
-| **16 crates**, 0 axioms | every contract is checked by `bazel build`, with no admitted proof and no axiom added. [Guarantee cards](docs/cards/README.md) give each one word for word |
+| **21 crates**, 0 axioms | every contract is checked by `bazel build`, with no admitted proof and no axiom added. [Guarantee cards](docs/cards/README.md) give each one word for word |
 | **51 planted bugs**, all refused by the proofs | 4 of them got past the tests, the RFC cases and the fuzzer; the fuzzer on its own caught 13. The tests were written alongside the proofs, so read [how it was measured](docs/findings.md#2-do-the-proofs-catch-bugs-that-tests-and-fuzzing-miss) |
 
 ## What is proven
@@ -38,7 +38,7 @@ cover all of them, at the speed of hand-tuned Rust.
 | **Writing responses**: `response` | a header field that is written is read back as the same name and value, so **no header can be injected**; lengths read back as written | 51 inputs | the specs of `headers` and `body` |
 | **The connection**: `connection`, `lifecycle` | when it stays open; an answer only for a complete request; a time limit always ends it | sequences of events | the server reports what really happened |
 | **Smaller parts**: `json`, `config`, `accesslog`, `paths` | equal to their specs; no log injection; no `..` or hidden file in a safe path | hand-written inputs | the specs; no symbolic link leaves the folder of files |
-| **HTTP/2, its first pieces**: `h2frame`, `hpack`, `huffman`, `hpacktable` | the head of a frame read as RFC 9113 says; a frame with a length or a stream that a client may not send is refused by its head; the integers and strings of compressed fields, with no overflow and no length over the limit; their Huffman code, where a text comes out if and only if the bytes are its code, and never more than there is room for; the start of each field line, and the static table. **No server uses them yet** | hand-written inputs | the specs match RFC 9113 and RFC 7541 |
+| **HTTP/2, its first pieces**: `h2frame`, `hpack`, `huffman`, `hpacktable`, `hpackblock`, `h2stream`, `h2conn`, `h2flow`, `h2field` | the head of a frame read as RFC 9113 says; a frame with a length or a stream that a client may not send is refused by its head; the integers and strings of compressed fields, with no overflow and no length over the limit; their Huffman code, where a text comes out if and only if the bytes are its code, and never more than there is room for; the static table, and a dynamic one that never exceeds its limit; and a whole block of fields, where those that come out are the ones that the block means, and never take more than the room given (not proven: that each refusal is right); and the states of a stream, where a closed one never opens again, takes nothing and sends nothing; and the counts of a connection, where whatever the client sends, open streams, resets by either side (Rapid Reset, MadeYouReset) and field blocks in many frames (CONTINUATION floods) stay within their limits, as long as the program reports each frame once and rightly; and flow control, where no more is sent in a window than the other side allowed; and the fields of a request, where an accepted one has each pseudo-header field at most once and before all others, no field about a connection (such as `transfer-encoding`), and no CR, LF or NUL in any. **No server uses them yet** | hand-written inputs | the specs match RFC 9113 and RFC 7541 |
 | **`oneconn/`**, a server for one connection | its own I/O too: never panics, and makes no system call but reads, waits and clock readings for its input and writes to its output | `strace`, a benchmark | Rattle's runtime, Linux, systemd |
 | **`manyconn/`**, a server for many connections | never panics; makes no system call outside a fixed list (sockets, `epoll`, reads, writes, `close`, the clock); reads, writes and closes only descriptors that its `accept4` gave | the fuzzer, 22 RFC cases, a benchmark | Rattle's runtime, Linux |
 | **`server/`**, **`ffi/`**, **`framework/`** and `crates/ironwire` | **nothing**: they call the proven crates | 56 million checked requests, 4 million mutated ones and 42 RFC cases on `server/`; [more for the framework](docs/trust.md#per-module-status) | everything they depend on |
@@ -65,8 +65,10 @@ The rules that no proof checks where Rust calls the core are in
   about as much work as all the proven crates together, for almost no gain behind
   a proxy. It has begun, in small steps, with [the head of a
   frame](docs/spec-h2frame.md) and the [integers and strings of
-  HPACK](docs/spec-hpack.md), its [Huffman code](docs/spec-huffman.md) and its [static
-  table](docs/spec-hpacktable.md). The Rust framework
+  HPACK](docs/spec-hpack.md), its [Huffman code](docs/spec-huffman.md), its
+  [tables](docs/spec-hpacktable.md) and [whole blocks of fields](docs/spec-hpackblock.md), the
+  [states of a stream](docs/spec-h2stream.md), the [streams of a connection](docs/spec-h2conn.md) with
+  their limits, [flow control](docs/spec-h2flow.md), and the [fields of a request](docs/spec-h2field.md). The Rust framework
   [has HTTP/2 as an option](framework/README.md#http2), unproven, with limits for each client address,
   [HTTP/3](framework/README.md#http3) as an experiment, and WebSocket, tried in three real browsers.
 

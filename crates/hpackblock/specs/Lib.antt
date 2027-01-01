@@ -1,0 +1,85 @@
+-- The specification of a whole block of compressed fields (RFC 7541, sections
+-- 3, 4.2 and 6). docs/spec-hpackblock.md explains it in plain English.
+
+pub mod Progress
+pub mod Allows
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, take, true, ℕ, ◌++◌, ◌+◌, ◌-◌,
+    ◌≡◌, ◌≤◌, ◌∷◌
+from Rattle.hpack.specs use parse_line, parse_str
+from Rattle.hpack.types use Kind, Line, Str
+pub from Rattle.hpacktable.specs use Field, keep, lengths, nth, static_name, static_value, stored, stored_all
+from Rattle.huffman.specs use IsCode
+
+-- The octets `src` of a string are `text`, Huffman coded if `h`.
+abbrev pub IsText : Bool → List ℕ → List ℕ → Type 0
+IsText true src text = IsCode src text
+IsText false src text = src ≡ text
+
+abbrev pub TextOf : List ℕ → Str → List ℕ → List ℕ → Type 0
+TextOf bytes (Str.Complete h s n) text rest = IsText h (take n (drop s bytes)) text × (rest ≡ drop (s + n) bytes)
+TextOf bytes Str.Partial text rest = ⊥
+TextOf bytes Str.Invalid text rest = ⊥
+
+-- `bytes` are a string that says `text`, and then `rest`.
+abbrev pub TextAt : List ℕ → List ℕ → List ℕ → Type 0
+TextAt bytes text rest = TextOf bytes (parse_str (length bytes) bytes) text rest
+
+-- Field `i` of the two tables in one row (section 2.3.3): 1 to 61 is the
+-- static one, and from 62 on is the dynamic one.
+abbrev pub field_at : ℕ → List Field → Option Field
+field_at i table =
+  cond (eqb i 0) None (cond (leb i 61) (Some (static_name i, static_value i)) (nth (i - 62) table))
+
+-- The name of a literal field: a string if `i` is 0, else that of field `i`.
+abbrev pub NameAt : ℕ → List Field → List ℕ → List ℕ → List ℕ → Type 0
+NameAt zero table bytes name rest = TextAt bytes name rest
+NameAt (suc k) table bytes name rest =
+  (value : List ℕ) × (field_at (suc k) table ≡ Some (name, value)) × (rest ≡ bytes)
+
+-- After its first number, a literal field `f` is its name and its value.
+abbrev pub LiteralAt : ℕ → List Field → List ℕ → Field → List ℕ → Type 0
+LiteralAt i table bytes f rest = (mid : List ℕ) × NameAt i table bytes f.0 mid × TextAt mid f.1 rest
+
+-- The table after a literal field (section 6.2).
+abbrev pub after_literal : Kind → ℕ → Field → List Field → List Field
+after_literal Kind.Add limit f table = keep limit (f ∷ table)
+after_literal Kind.Plain limit f table = table
+after_literal Kind.Never limit f table = table
+
+-- What a decoder knows between two lines: whether no field came yet, the limit
+-- of the dynamic table, and the table.
+abbrev pub State : Type 0
+State = Bool × ℕ × List Field
+
+-- `LineOf max s bytes line fields t rest`: in the state `s`, the line at the
+-- start of `bytes`, which begins as `line` says, gives `fields`, one or none.
+-- `t` is the state after it, and `rest` are the bytes after it.
+abbrev pub LineOf : ℕ → State → List ℕ → Line → List Field → State → List ℕ → Type 0
+LineOf max s bytes (Line.Indexed i e) fields t rest =
+  (f : Field) × (field_at i s.2 ≡ Some f) × (fields ≡ f ∷ []) × (t ≡ (false, s.1, s.2)) × (rest ≡ drop e bytes)
+LineOf max s bytes (Line.Literal kind i e) fields t rest =
+  (f : Field) × LiteralAt i s.2 (drop e bytes) f rest × (fields ≡ f ∷ [])
+  × (t ≡ (false, s.1, after_literal kind s.1 f s.2))
+LineOf max s bytes (Line.Resize l e) fields t rest =
+  (s.0 ≡ true) × (l ≤ max) × (fields ≡ []) × (t ≡ (true, l, keep l s.2)) × (rest ≡ drop e bytes)
+LineOf max s bytes Line.Partial fields t rest = ⊥
+LineOf max s bytes Line.Invalid fields t rest = ⊥
+
+abbrev pub LineAt : ℕ → State → List ℕ → List Field → State → List ℕ → Type 0
+LineAt max s bytes fields t rest = LineOf max s bytes (parse_line bytes) fields t rest
+
+-- `bytes` are `k` lines, which give `fields` and leave the state `t`.
+abbrev pub Lines : ℕ → ℕ → State → List ℕ → List Field → State → Type 0
+Lines max zero s bytes fields t = (bytes ≡ []) × (fields ≡ []) × (t ≡ s)
+Lines max (suc k) s bytes fields t =
+  (one : List Field) × (more : List Field) × (mid : State) × (rest : List ℕ)
+  × LineAt max s bytes one mid rest × Lines max k mid rest more t × (fields ≡ one ++ more)
+
+-- A whole block, with a dynamic table `table` of limit `limit` before it, and
+-- `after` of limit `l` after it.
+abbrev pub IsBlock : ℕ → ℕ → List Field → List ℕ → List Field → ℕ → List Field → Type 0
+IsBlock max limit table bytes fields l after =
+  (k : ℕ) × (fresh : Bool) × Lines max k (true, limit, table) bytes fields (fresh, l, after)

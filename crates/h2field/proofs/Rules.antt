@@ -1,0 +1,279 @@
+-- The rules that an accepted request keeps, over every list of fields.
+
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], eqb, false, length, not, true, ℕ, ◌&&◌, ◌||◌, ◌+◌, ◌≡◌, ◌≤◌,
+    ◌∷◌, ◌⊎◌, inl, inr, refl
+from std.Path use sym, ◌∙◌
+from Rattle.h2field.specs use
+    accept, connect, field, finish, is_authority, is_path, is_plain, is_token, kind, prefix, same, start, trailers, with_regular
+from Rattle.h2field.specs.Whole use
+    AllFine, Field, count, count_if, from_seen, in_order, is_authority_name, is_fine, is_method, is_path_name,
+    is_pseudo, is_request, is_scheme, next
+from Rattle.h2field.types use Kind, Seen
+
+-- ---- one field
+
+-- What a field that is accepted changes.
+abbrev Change : Seen → Kind → Field → Seen → Type 0
+Change seen k f now =
+  (is_fine k f ≡ true)
+  × (count_if now.method ≡ count_if seen.method + count_if (is_method k))
+  × (count_if now.scheme ≡ count_if seen.scheme + count_if (is_scheme k))
+  × (count_if now.path ≡ count_if seen.path + count_if (is_path_name k))
+  × (count_if now.authority ≡ count_if seen.authority + count_if (is_authority_name k))
+  × (not (seen.regular && is_pseudo k) ≡ true)
+  × (now.regular ≡ (seen.regular || not (is_pseudo k)))
+
+carry : (seen one now : Seen) (k : Kind) (f : Field) → Some one ≡ Some now → Change seen k f one → Change seen k f now
+carry seen one now k f e c = let is : one ≡ now = cc e in rw (sym is) c
+
+add-zero : (b : Bool) → count_if b ≡ count_if b + 0
+add-zero b = omega
+
+keep-or : (b : Bool) → b ≡ (b || false)
+keep-or true = refl
+keep-or false = refl
+
+set-or : (b : Bool) → true ≡ (b || true)
+set-or true = refl
+set-or false = refl
+
+free-or : (b : Bool) → not (b && false) ≡ true
+free-or true = refl
+free-or false = refl
+
+change-method : (seen now : Seen) (name value : List ℕ) → accept seen Kind.Method name value ≡ Some now
+  → Change seen Kind.Method (name, value) now
+change-method seen now name value h = by seen.regular seen.method (is_token value) refl refl refl
+  where
+    one : Seen
+    one = record { method = true; connect = same connect value; scheme = seen.scheme; path = seen.path; authority = seen.authority; regular = seen.regular }
+    by : (p q r : Bool) → seen.regular ≡ p → seen.method ≡ q → is_token value ≡ r → Change seen Kind.Method (name, value) now
+    by true q r e f g =
+      let is : accept seen Kind.Method name value ≡ None = rw e refl in
+      absurd (cc (h, is))
+    by false true r e f g =
+      let is : accept seen Kind.Method name value ≡ None = rw (e, f) refl in
+      absurd (cc (h, is))
+    by false false false e f g =
+      let is : accept seen Kind.Method name value ≡ None = rw (e, f, g) refl in
+      absurd (cc (h, is))
+    by false false true e f g =
+      let is : accept seen Kind.Method name value ≡ Some one = rw (e, f, g) refl in
+      carry seen one now Kind.Method (name, value) (sym is ∙ h)
+        (g, rw f refl,
+          add-zero seen.scheme, add-zero seen.path,
+          add-zero seen.authority, rw e refl, keep-or seen.regular)
+
+change-scheme : (seen now : Seen) (name value : List ℕ) → accept seen Kind.Scheme name value ≡ Some now
+  → Change seen Kind.Scheme (name, value) now
+change-scheme seen now name value h = by seen.regular seen.scheme (is_token value) refl refl refl
+  where
+    one : Seen
+    one = record { method = seen.method; connect = seen.connect; scheme = true; path = seen.path; authority = seen.authority; regular = seen.regular }
+    by : (p q r : Bool) → seen.regular ≡ p → seen.scheme ≡ q → is_token value ≡ r → Change seen Kind.Scheme (name, value) now
+    by true q r e f g =
+      let is : accept seen Kind.Scheme name value ≡ None = rw e refl in
+      absurd (cc (h, is))
+    by false true r e f g =
+      let is : accept seen Kind.Scheme name value ≡ None = rw (e, f) refl in
+      absurd (cc (h, is))
+    by false false false e f g =
+      let is : accept seen Kind.Scheme name value ≡ None = rw (e, f, g) refl in
+      absurd (cc (h, is))
+    by false false true e f g =
+      let is : accept seen Kind.Scheme name value ≡ Some one = rw (e, f, g) refl in
+      carry seen one now Kind.Scheme (name, value) (sym is ∙ h)
+        (g, add-zero seen.method,
+          rw f refl, add-zero seen.path,
+          add-zero seen.authority, rw e refl, keep-or seen.regular)
+
+change-path : (seen now : Seen) (name value : List ℕ) → accept seen Kind.Path name value ≡ Some now
+  → Change seen Kind.Path (name, value) now
+change-path seen now name value h = by seen.regular seen.path (is_path value) refl refl refl
+  where
+    one : Seen
+    one = record { method = seen.method; connect = seen.connect; scheme = seen.scheme; path = true; authority = seen.authority; regular = seen.regular }
+    by : (p q r : Bool) → seen.regular ≡ p → seen.path ≡ q → is_path value ≡ r → Change seen Kind.Path (name, value) now
+    by true q r e f g =
+      let is : accept seen Kind.Path name value ≡ None = rw e refl in
+      absurd (cc (h, is))
+    by false true r e f g =
+      let is : accept seen Kind.Path name value ≡ None = rw (e, f) refl in
+      absurd (cc (h, is))
+    by false false false e f g =
+      let is : accept seen Kind.Path name value ≡ None = rw (e, f, g) refl in
+      absurd (cc (h, is))
+    by false false true e f g =
+      let is : accept seen Kind.Path name value ≡ Some one = rw (e, f, g) refl in
+      carry seen one now Kind.Path (name, value) (sym is ∙ h)
+        (g, add-zero seen.method,
+          add-zero seen.scheme, rw f refl,
+          add-zero seen.authority, rw e refl, keep-or seen.regular)
+
+change-authority : (seen now : Seen) (name value : List ℕ) → accept seen Kind.Authority name value ≡ Some now
+  → Change seen Kind.Authority (name, value) now
+change-authority seen now name value h = by seen.regular seen.authority (is_authority value) refl refl refl
+  where
+    one : Seen
+    one = record { method = seen.method; connect = seen.connect; scheme = seen.scheme; path = seen.path; authority = true; regular = seen.regular }
+    by : (p q r : Bool) → seen.regular ≡ p → seen.authority ≡ q → is_authority value ≡ r → Change seen Kind.Authority (name, value) now
+    by true q r e f g =
+      let is : accept seen Kind.Authority name value ≡ None = rw e refl in
+      absurd (cc (h, is))
+    by false true r e f g =
+      let is : accept seen Kind.Authority name value ≡ None = rw (e, f) refl in
+      absurd (cc (h, is))
+    by false false false e f g =
+      let is : accept seen Kind.Authority name value ≡ None = rw (e, f, g) refl in
+      absurd (cc (h, is))
+    by false false true e f g =
+      let is : accept seen Kind.Authority name value ≡ Some one = rw (e, f, g) refl in
+      carry seen one now Kind.Authority (name, value) (sym is ∙ h)
+        (g, add-zero seen.method,
+          add-zero seen.scheme, add-zero seen.path,
+          rw f refl, rw e refl, keep-or seen.regular)
+
+change-te : (seen now : Seen) (name value : List ℕ) → accept seen Kind.Te name value ≡ Some now
+  → Change seen Kind.Te (name, value) now
+change-te seen now name value h = by (same trailers value) refl
+  where
+    by : (r : Bool) → same trailers value ≡ r → Change seen Kind.Te (name, value) now
+    by true g =
+      let is : accept seen Kind.Te name value ≡ Some (with_regular seen) = rw g refl in
+      carry seen (with_regular seen) now Kind.Te (name, value) (sym is ∙ h)
+        (g, add-zero seen.method, add-zero seen.scheme, add-zero seen.path, add-zero seen.authority,
+          free-or seen.regular, set-or seen.regular)
+    by false g =
+      let is : accept seen Kind.Te name value ≡ None = rw g refl in
+      absurd (cc (h, is))
+
+change-regular : (seen now : Seen) (name value : List ℕ) → accept seen Kind.Regular name value ≡ Some now
+  → Change seen Kind.Regular (name, value) now
+change-regular seen now name value h = by (is_plain name value) refl
+  where
+    by : (r : Bool) → is_plain name value ≡ r → Change seen Kind.Regular (name, value) now
+    by true g =
+      let is : accept seen Kind.Regular name value ≡ Some (with_regular seen) = rw g refl in
+      carry seen (with_regular seen) now Kind.Regular (name, value) (sym is ∙ h)
+        (g, add-zero seen.method, add-zero seen.scheme, add-zero seen.path, add-zero seen.authority,
+          free-or seen.regular, set-or seen.regular)
+    by false g =
+      let is : accept seen Kind.Regular name value ≡ None = rw g refl in
+      absurd (cc (h, is))
+
+change : (k : Kind) (seen now : Seen) (name value : List ℕ) → accept seen k name value ≡ Some now
+  → Change seen k (name, value) now
+change Kind.Method seen now name value h = change-method seen now name value h
+change Kind.Scheme seen now name value h = change-scheme seen now name value h
+change Kind.Path seen now name value h = change-path seen now name value h
+change Kind.Authority seen now name value h = change-authority seen now name value h
+change Kind.Te seen now name value h = change-te seen now name value h
+change Kind.Banned seen now name value h = absurd (cc h)
+change Kind.Regular seen now name value h = change-regular seen now name value h
+change Kind.Unknown seen now name value h = absurd (cc h)
+
+-- ---- all the fields
+
+-- What follows from any state in which the rest is accepted.
+abbrev Rest : Seen → List Field → Type 0
+Rest seen fields =
+  AllFine fields
+  × (count_if seen.method + count is_method fields ≡ 1)
+  × (count_if seen.authority + count is_authority_name fields ≤ 1)
+  × (((count_if seen.scheme + count is_scheme fields ≡ 1) × (count_if seen.path + count is_path_name fields ≡ 1))
+    ⊎ ((count_if seen.scheme + count is_scheme fields ≡ 0) × (count_if seen.path + count is_path_name fields ≡ 0)
+      × (count_if seen.authority + count is_authority_name fields ≡ 1)))
+  × (in_order seen.regular fields ≡ true)
+
+at-most : (b : Bool) → count_if b + 0 ≤ 1
+at-most true = omega
+at-most false = omega
+
+end : (seen : Seen) → finish seen ≡ true → Rest seen []
+end seen h = by seen.method seen.connect seen.scheme seen.path seen.authority refl refl refl refl refl
+  where
+    wrong : (b : Bool) → finish seen ≡ b → b ≡ false → Rest seen []
+    wrong b e f = absurd (cc (h, e, f))
+    by : (m c s p a : Bool) → seen.method ≡ m → seen.connect ≡ c → seen.scheme ≡ s → seen.path ≡ p → seen.authority ≡ a
+      → Rest seen []
+    by false c s p a em ec es ep ea = wrong false (rw em refl) refl
+    by true true s p false em ec es ep ea = wrong false (rw (em, ec, ea) refl) refl
+    by true true true p true em ec es ep ea = wrong false (rw (em, ec, ea, es) refl) refl
+    by true true false true true em ec es ep ea = wrong false (rw (em, ec, ea, es, ep) refl) refl
+    by true true false false true em ec es ep ea =
+      (tt, rw em refl, at-most seen.authority, inr (rw es refl, rw ep refl, rw ea refl), refl)
+    by true false false p a em ec es ep ea = wrong false (rw (em, ec, es) refl) refl
+    by true false true false a em ec es ep ea = wrong false (rw (em, ec, es, ep) refl) refl
+    by true false true true a em ec es ep ea =
+      (tt, rw em refl, at-most seen.authority, inl (rw es refl, rw ep refl), refl)
+
+both : (a b : Bool) → a ≡ true → b ≡ true → (a && b) ≡ true
+both a b e f = rw (e, f) refl
+
+pub accepted : (seen : Seen) (fields : List Field) → from_seen seen fields ≡ true → Rest seen fields
+accepted seen [] h = end seen h
+accepted seen (f ∷ fields) h =
+  by (field seen f.0 f.1) refl h (λ now e. accepted now fields e)
+  where
+    K : Kind
+    K = kind f.0
+    by : (o : Option Seen) → field seen f.0 f.1 ≡ o → next o (λ now. from_seen now fields) ≡ true
+      → ((now : Seen) → from_seen now fields ≡ true → Rest now fields) → Rest seen (f ∷ fields)
+    by None e g more = absurd (cc g)
+    by (Some now) e g more =
+      let c = change K seen now f.0 f.1 e in
+      let r = more now g in
+      let order : in_order (seen.regular || not (is_pseudo K)) fields ≡ true = rw (sym c.6) r.4 in
+      ((c.0, r.0), omega (c.1, r.1), omega (c.4, r.2),
+        elim r.3 [
+          | inl way ↦ inl (omega (c.2, way.0), omega (c.3, way.1))
+          | inr way ↦ inr (omega (c.2, way.0), omega (c.3, way.1), omega (c.4, way.2))
+        ],
+        both (not (seen.regular && is_pseudo K)) (in_order (seen.regular || not (is_pseudo K)) fields) c.5 order)
+
+-- ---- what an accepted request is
+
+-- Every field is what its name asks for. So none is about the connection, none
+-- is an unknown pseudo-header field, and every other one could go through
+-- HTTP/1.1 as it is.
+pub all-fine : (fields : List Field) → is_request fields ≡ true → AllFine fields
+all-fine fields h = (accepted start fields h).0
+
+-- One method, at most one authority, and a scheme and a path; or, for CONNECT,
+-- an authority and neither of them.
+pub pseudo-once : (fields : List Field) → is_request fields ≡ true
+  → (count is_method fields ≡ 1) × (count is_authority_name fields ≤ 1)
+  × (((count is_scheme fields ≡ 1) × (count is_path_name fields ≡ 1))
+    ⊎ ((count is_scheme fields ≡ 0) × (count is_path_name fields ≡ 0) × (count is_authority_name fields ≡ 1)))
+pseudo-once fields h =
+  let r = accepted start fields h in
+  (omega r.1, omega r.2,
+    elim r.3 [
+      | inl way ↦ inl (omega way.0, omega way.1)
+      | inr way ↦ inr (omega way.0, omega way.1, omega way.2)
+    ])
+
+pub pseudo-first : (fields : List Field) → is_request fields ≡ true → in_order false fields ≡ true
+pseudo-first fields h = (accepted start fields h).4
+
+-- ---- names
+
+-- `same` says that the bytes are the same.
+pub same-is : (one two : List ℕ) → same one two ≡ true → one ≡ two
+same-is [] [] h = refl
+same-is [] (b ∷ bs) h = absurd (grind h)
+same-is (a ∷ tail) [] h = absurd (grind h)
+same-is (a ∷ tail) (b ∷ bs) h =
+  by (eqb (length (a ∷ tail)) (length (b ∷ bs))) (eqb b a) (prefix tail bs) refl refl refl (λ k. same-is tail bs k)
+  where
+    by : (p q r : Bool) → eqb (length (a ∷ tail)) (length (b ∷ bs)) ≡ p → eqb b a ≡ q → prefix tail bs ≡ r
+      → (same tail bs ≡ true → tail ≡ bs) → a ∷ tail ≡ b ∷ bs
+    by false q r e f g ih = let is : same (a ∷ tail) (b ∷ bs) ≡ false = rw e refl in absurd (cc (h, is))
+    by true false r e f g ih = let is : same (a ∷ tail) (b ∷ bs) ≡ false = rw (e, f) refl in absurd (cc (h, is))
+    by true true false e f g ih = let is : same (a ∷ tail) (b ∷ bs) ≡ false = rw (e, f, g) refl in absurd (cc (h, is))
+    by true true true e f g ih =
+      let long : length tail ≡ length bs = let k : length (a ∷ tail) ≡ length (b ∷ bs) = grind e in omega k in
+      let l : eqb (length tail) (length bs) ≡ true = grind long in
+      let first : b ≡ a = grind f in
+      rw (first, ih (both (eqb (length tail) (length bs)) (prefix tail bs) l g)) refl

@@ -1,0 +1,104 @@
+use super::*;
+
+fn check(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+// Field `index` of those that `decode_block` wrote.
+fn is_entry(bytes: &[u8], index: usize, name: &[u8], value: &[u8]) -> bool {
+    match lookup(bytes, index) {
+        Entry::At(s, n, v) => {
+            if s + n + v <= bytes.len() {
+                let rest = &bytes[s..];
+                let after = &rest[n..];
+                &rest[..n] == name && &after[..v] == value
+            } else {
+                false
+            }
+        }
+        Entry::Missing => false,
+    }
+}
+
+// The three requests of RFC 7541, appendix C.3 and C.4, on one connection.
+fn requests(first: &[u8], second: &[u8], third: &[u8]) {
+    let mut store = [0u8; 256];
+    let mut out = [0u8; 128];
+    let host = b"www.example.com";
+    let mut used = 0;
+    match decode_block(first, &mut store, 0, 256, 256, &mut out) {
+        Block::Complete(n, u, l) => {
+            check(n == 68 && u == 57 - 28 && l == 256);
+            check(is_entry(&out[..n], 0, b":method", b"GET") && is_entry(&out[..n], 1, b":scheme", b"http"));
+            check(is_entry(&out[..n], 2, b":path", b"/") && is_entry(&out[..n], 3, b":authority", host));
+            used = u;
+        }
+        _ => abort(),
+    }
+    check(used <= 256);
+    match decode_block(second, &mut store, used, 256, 256, &mut out) {
+        Block::Complete(n, u, l) => {
+            check(n == 93 && u == 110 - 2 * 28 && l == 256);
+            check(is_entry(&out[..n], 3, b":authority", host));
+            check(is_entry(&out[..n], 4, b"cache-control", b"no-cache"));
+            used = u;
+        }
+        _ => abort(),
+    }
+    check(used <= 256);
+    match decode_block(third, &mut store, used, 256, 256, &mut out) {
+        Block::Complete(n, u, l) => {
+            check(n == 105 && u == 164 - 3 * 28 && l == 256);
+            check(is_entry(&out[..n], 1, b":scheme", b"https") && is_entry(&out[..n], 2, b":path", b"/index.html"));
+            check(is_entry(&out[..n], 4, b"custom-key", b"custom-value"));
+            check(is_entry(&store[..u], 0, b"custom-key", b"custom-value"));
+            check(is_entry(&store[..u], 2, b":authority", host));
+        }
+        _ => abort(),
+    }
+}
+
+#[test]
+fn without_huffman() {
+    requests(
+        b"\x82\x86\x84\x41\x0fwww.example.com",
+        b"\x82\x86\x84\xbe\x58\x08no-cache",
+        b"\x82\x87\x85\xbf\x40\x0acustom-key\x0ccustom-value",
+    );
+}
+
+#[test]
+fn with_huffman() {
+    requests(
+        &[0x82, 0x86, 0x84, 0x41, 0x8c, 0xf1, 0xe3, 0xc2, 0xe5, 0xf2, 0x3a, 0x6b, 0xa0, 0xab, 0x90, 0xf4, 0xff],
+        &[0x82, 0x86, 0x84, 0xbe, 0x58, 0x86, 0xa8, 0xeb, 0x10, 0x64, 0x9c, 0xbf],
+        &[
+            0x82, 0x87, 0x85, 0xbf, 0x40, 0x88, 0x25, 0xa8, 0x49, 0xe9, 0x5b, 0xa9, 0x7d, 0x7f, 0x89, 0x25, 0xa8,
+            0x49, 0xe9, 0x5b, 0xb8, 0xe8, 0xb4, 0xbf,
+        ],
+    );
+}
+
+fn refused(block: &[u8]) -> bool {
+    let mut store = [0u8; 256];
+    let mut out = [0u8; 64];
+    matches!(decode_block(block, &mut store, 0, 256, 128, &mut out), Block::Invalid)
+}
+
+#[test]
+fn edges() {
+    let mut store = [0u8; 256];
+    let mut out = [0u8; 64];
+    // No fields at all, and a new limit in front of a field.
+    check(matches!(decode_block(b"", &mut store, 0, 256, 128, &mut out), Block::Complete(0, 0, 256)));
+    check(matches!(decode_block(b"\x20\x82", &mut store, 0, 256, 128, &mut out), Block::Complete(14, 0, 0)));
+    // A new limit after a field, or over 128: 31 and 98.
+    check(refused(b"\x82\x20") && refused(b"\x3f\x62\x82"));
+    // Field 0, a field that no table has, and a string that is cut.
+    check(refused(b"\x80") && refused(b"\xbe") && refused(b"\x7e\x01a") && refused(b"\x00\x03ab"));
+    // `:method: GET` takes 14 bytes, so the fifth is too much for 64.
+    check(matches!(decode_block(b"\x82\x82\x82\x82", &mut store, 0, 256, 128, &mut out), Block::Complete(56, 0, 256)));
+    check(matches!(decode_block(b"\x82\x82\x82\x82\x82", &mut store, 0, 256, 128, &mut out), Block::TooLong));
+}

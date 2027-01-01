@@ -75,3 +75,47 @@ fn fields() {
     check(is_field(60, b"via", b""));
     check(is_field(61, b"www-authenticate", b""));
 }
+
+fn is_entry(bytes: &[u8], index: usize, name: &[u8], value: &[u8]) -> bool {
+    match lookup(bytes, index) {
+        Entry::At(s, n, v) => {
+            if s + n + v <= bytes.len() {
+                let rest = &bytes[s..];
+                let after = &rest[n..];
+                &rest[..n] == name && &after[..v] == value
+            } else {
+                false
+            }
+        }
+        Entry::Missing => false,
+    }
+}
+
+// RFC 7541, appendix C.5: the table of 256 of a server's first three answers.
+#[test]
+fn dynamic() {
+    let mut store = [0u8; 256];
+    let date = b"Mon, 21 Oct 2013 20:13:21 GMT";
+    let place = b"https://www.example.com";
+    let mut used = add(&mut store, 0, 256, b":status", b"302");
+    used = add(&mut store, used, 256, b"cache-control", b"private");
+    used = add(&mut store, used, 256, b"date", date);
+    used = add(&mut store, used, 256, b"location", place);
+    // 222 of 256: four fields of 42, 52, 65 and 63, each stored in 28 fewer.
+    check(used == 222 - 4 * 28);
+    check(is_entry(&store[..used], 0, b"location", place) && is_entry(&store[..used], 1, b"date", date));
+    check(is_entry(&store[..used], 2, b"cache-control", b"private"));
+    check(is_entry(&store[..used], 3, b":status", b"302"));
+    check(matches!(lookup(&store[..used], 4), Entry::Missing));
+    // The second answer takes the oldest away.
+    used = add(&mut store, used, 256, b":status", b"307");
+    check(used == 222 - 4 * 28);
+    check(is_entry(&store[..used], 0, b":status", b"307") && is_entry(&store[..used], 1, b"location", place));
+    check(is_entry(&store[..used], 3, b"cache-control", b"private"));
+    check(matches!(lookup(&store[..used], 4), Entry::Missing));
+    // A smaller table keeps the newest, and a field too large empties it.
+    let less = resize(&store[..used], 42 + 63);
+    check(less == 42 + 63 - 2 * 28 && matches!(lookup(&store[..less], 2), Entry::Missing));
+    check(resize(&store[..used], 41) == 0 && resize(&store[..used], 256) == used);
+    check(add(&mut store, used, 41, b":status", b"307") == 0);
+}
