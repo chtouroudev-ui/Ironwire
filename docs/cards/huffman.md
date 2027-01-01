@@ -41,6 +41,10 @@ pub fn decode(src: &[u8], out: &mut [u8]) -> Decoded
         (n : ℕ) → result ≡ types.Decoded.Complete n
         → (n ≤ length out.old) × specs.IsCode src.now (take n out.new)
     }
+    ensures only {
+        (n : ℕ) → result ≡ types.Decoded.Complete n
+        → (text : List ℕ) → specs.IsCode src.now text → text ≡ take n out.new
+    }
     ensures too_long {
         result ≡ types.Decoded.TooLong
         → (text : List ℕ) → specs.IsCode src.now text → length out.old < length text
