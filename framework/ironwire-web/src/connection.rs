@@ -724,9 +724,9 @@ pub(crate) fn read_head(
                 HeadError::BadTarget => invalid("The request target is not valid."),
                 HeadError::BadVersion if is_other_major(input) => Refusal::Invalid(
                     AppError::new(StatusCode::HTTP_VERSION_NOT_SUPPORTED)
-                        .with_detail("The HTTP version is not 1.0 or 1.1."),
+                        .with_detail("The HTTP version is not 1.0 to 1.9."),
                 ),
-                HeadError::BadVersion => invalid("The HTTP version is not 1.0 or 1.1."),
+                HeadError::BadVersion => invalid("The HTTP version is not 1.0 to 1.9."),
                 HeadError::BadField => invalid("A header field is not valid."),
                 HeadError::LineTooLong => too_long(StatusCode::URI_TOO_LONG),
                 HeadError::TooManyFields | HeadError::BlockTooLong => {
