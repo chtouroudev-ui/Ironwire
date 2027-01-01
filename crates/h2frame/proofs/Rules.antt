@@ -1,0 +1,57 @@
+-- What a frame that `check` accepts is: the rules of RFC 9113, each one
+-- stated apart from the way in which the spec looks for them.
+
+from RattleGenerated.Prelude use ℕ, inl, inr, ◌%◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.h2frame.specs use check
+from Rattle.h2frame.types use Check
+
+-- Section 4.2: no frame is longer than the server allows.
+pub within-max : (max len kind flags stream : ℕ) → check max len kind flags stream ≡ Check.Fine → len ≤ max
+within-max max len kind flags stream h = grind h
+
+-- Section 6: DATA (0), HEADERS (1), PRIORITY (2), RST_STREAM (3) and
+-- CONTINUATION (9) name a stream.
+pub names-a-stream : (max len kind flags stream : ℕ) → (kind ≤ 3) ⊎ (kind ≡ 9)
+  → check max len kind flags stream ≡ Check.Fine → 0 < stream
+names-a-stream max len kind flags stream (inl k) h = grind (k, h)
+names-a-stream max len kind flags stream (inr k) h = grind (k, h)
+
+-- SETTINGS (4), PING (6) and GOAWAY (7) are about the connection.
+pub settings-on-connection : (max len flags stream : ℕ) → check max len 4 flags stream ≡ Check.Fine → stream ≡ 0
+settings-on-connection max len flags stream h = grind h
+
+pub ping-on-connection : (max len flags stream : ℕ) → check max len 6 flags stream ≡ Check.Fine → stream ≡ 0
+ping-on-connection max len flags stream h = grind h
+
+pub goaway-on-connection : (max len flags stream : ℕ) → check max len 7 flags stream ≡ Check.Fine → stream ≡ 0
+goaway-on-connection max len flags stream h = grind h
+
+-- Section 8.4: a client cannot push.
+pub no-push : (max len flags stream : ℕ) → ¬ (check max len 5 flags stream ≡ Check.Fine)
+no-push max len flags stream h = grind h
+
+-- The frames with one size.
+pub priority-size : (max len flags stream : ℕ) → check max len 2 flags stream ≡ Check.Fine → len ≡ 5
+priority-size max len flags stream h = grind h
+
+pub reset-size : (max len flags stream : ℕ) → check max len 3 flags stream ≡ Check.Fine → len ≡ 4
+reset-size max len flags stream h = grind h
+
+pub ping-size : (max len flags stream : ℕ) → check max len 6 flags stream ≡ Check.Fine → len ≡ 8
+ping-size max len flags stream h = grind h
+
+pub window-size : (max len flags stream : ℕ) → check max len 8 flags stream ≡ Check.Fine → len ≡ 4
+window-size max len flags stream h = grind h
+
+-- Section 6.5: settings of six bytes each, and none in an acknowledgement.
+pub settings-size : (max len flags stream : ℕ) → check max len 4 flags stream ≡ Check.Fine → len % 6 ≡ 0
+settings-size max len flags stream h = grind h
+
+pub settings-ack-size : (max len flags stream : ℕ) → flags % 2 ≡ 1
+  → check max len 4 flags stream ≡ Check.Fine → len ≡ 0
+settings-ack-size max len flags stream a h = grind (a, h)
+
+-- Section 4.1: a type that is not known is no error, on any stream.
+pub unknown-is-fine : (max len kind flags stream : ℕ) → 9 < kind → len ≤ max
+  → check max len kind flags stream ≡ Check.Fine
+unknown-is-fine max len kind flags stream k m = grind (k, m)

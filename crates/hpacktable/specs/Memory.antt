@@ -1,0 +1,17 @@
+-- Where the program is in its walk over the fields in memory. No contract of
+-- the crate names this: it is for proofs/Invariants.antt.
+
+from RattleGenerated.Prelude use List, drop, take, ℕ, ◌++◌, ◌≡◌
+from Rattle.hpacktable.specs use Field, keep, nth, stored_all
+
+-- `resize`: the fields before `pos` are kept, and there is `room` for those
+-- after it, `rest`.
+abbrev pub Kept : List ℕ → (limit pos room : ℕ) → List Field → Type 0
+Kept bytes limit pos room table =
+  (rest : List Field) × (drop pos bytes ≡ stored_all rest)
+  × (stored_all (keep limit table) ≡ take pos bytes ++ stored_all (keep room rest))
+
+-- `lookup`: the field looked for is field `left` from `pos` on.
+abbrev pub Ahead : List ℕ → (index pos left : ℕ) → List Field → Type 0
+Ahead bytes index pos left table =
+  (rest : List Field) × (drop pos bytes ≡ stored_all rest) × (nth left rest ≡ nth index table)

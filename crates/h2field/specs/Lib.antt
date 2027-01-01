@@ -1,0 +1,176 @@
+-- The specification of the fields of an HTTP/2 request (RFC 9113, sections 8.2
+-- and 8.3). docs/spec-h2field.md explains it in plain English.
+
+pub mod Whole
+pub mod Allows
+
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌
+from Rattle.h2field.types use Kind, Seen
+from Rattle.response.specs use all_tchar, field_ok
+
+-- ---- bytes
+
+abbrev pub prefix : List ℕ → List ℕ → Bool
+prefix [] _ = true
+prefix (a ∷ more) [] = false
+prefix (a ∷ more) (b ∷ bs) = eqb b a && prefix more bs
+
+-- Whether the two are the same bytes.
+abbrev pub same : List ℕ → List ℕ → Bool
+same one two = eqb (length one) (length two) && prefix one two
+
+-- No byte is from A to Z.
+abbrev pub no_upper : List ℕ → Bool
+no_upper [] = true
+no_upper (c ∷ rest) = not (leb 65 c && leb c 90) && no_upper rest
+
+-- Every byte is a visible one of ASCII, and none is `never`.
+abbrev pub visible : ℕ → List ℕ → Bool
+visible never [] = true
+visible never (c ∷ rest) = (leb 33 c && leb c 126 && not (eqb c never)) && visible never rest
+
+abbrev pub starts_with : ℕ → List ℕ → Bool
+starts_with c [] = false
+starts_with c (b ∷ _) = eqb b c
+
+-- ---- names
+
+abbrev pub method : List ℕ
+method = [ 58, 109, 101, 116, 104, 111, 100 ]   -- ":method"
+
+abbrev pub scheme : List ℕ
+scheme = [ 58, 115, 99, 104, 101, 109, 101 ]   -- ":scheme"
+
+abbrev pub path : List ℕ
+path = [ 58, 112, 97, 116, 104 ]   -- ":path"
+
+abbrev pub authority : List ℕ
+authority = [ 58, 97, 117, 116, 104, 111, 114, 105, 116, 121 ]   -- ":authority"
+
+abbrev pub te : List ℕ
+te = [ 116, 101 ]   -- "te"
+
+abbrev pub connection : List ℕ
+connection = [ 99, 111, 110, 110, 101, 99, 116, 105, 111, 110 ]   -- "connection"
+
+abbrev pub proxy_connection : List ℕ
+proxy_connection = [ 112, 114, 111, 120, 121, 45, 99, 111, 110, 110, 101, 99, 116, 105, 111, 110 ]   -- "proxy-connection"
+
+abbrev pub keep_alive : List ℕ
+keep_alive = [ 107, 101, 101, 112, 45, 97, 108, 105, 118, 101 ]   -- "keep-alive"
+
+abbrev pub transfer_encoding : List ℕ
+transfer_encoding = [ 116, 114, 97, 110, 115, 102, 101, 114, 45, 101, 110, 99, 111, 100, 105, 110, 103 ]   -- "transfer-encoding"
+
+abbrev pub upgrade : List ℕ
+upgrade = [ 117, 112, 103, 114, 97, 100, 101 ]   -- "upgrade"
+
+abbrev pub trailers : List ℕ
+trailers = [ 116, 114, 97, 105, 108, 101, 114, 115 ]   -- "trailers"
+
+abbrev pub connect : List ℕ
+connect = [ 67, 79, 78, 78, 69, 67, 84 ]   -- "CONNECT"
+
+abbrev pub star : List ℕ
+star = [ 42 ]   -- "*"
+
+-- Section 8.2.2: what HTTP/1.1 says about one connection has no place here.
+abbrev pub is_banned : List ℕ → Bool
+is_banned name =
+  same connection name || same proxy_connection name || same keep_alive name || same transfer_encoding name
+  || same upgrade name
+
+-- What a name stands for. 58 is ":", with which pseudo-header fields start.
+abbrev pub kind : List ℕ → Kind
+kind name =
+  cond (starts_with 58 name)
+    (cond (same method name) Kind.Method
+      (cond (same scheme name) Kind.Scheme
+        (cond (same path name) Kind.Path
+          (cond (same authority name) Kind.Authority Kind.Unknown))))
+    (cond (same te name) Kind.Te (cond (is_banned name) Kind.Banned Kind.Regular))
+
+-- ---- values
+
+-- A token, as a method is. A scheme is one too.
+abbrev pub is_token : List ℕ → Bool
+is_token value = ltb 0 (length value) && all_tchar value
+
+-- "*", or a path that starts with "/" (47), with no space or control character.
+abbrev pub is_path : List ℕ → Bool
+is_path value = same star value || (starts_with 47 value && visible 0 value)
+
+-- Not empty, and without user information, which ends in "@" (64).
+abbrev pub is_authority : List ℕ → Bool
+is_authority value = ltb 0 (length value) && visible 64 value
+
+-- A field that HTTP/1.1 could carry as it is, with its name in lower case
+-- (section 8.2.1).
+abbrev pub is_plain : List ℕ → List ℕ → Bool
+is_plain name value = field_ok name value && no_upper name
+
+-- ---- one field after another
+
+abbrev pub start : Seen
+start = record { method = false; connect = false; scheme = false; path = false; authority = false; regular = false }
+
+abbrev pub with_regular : Seen → Seen
+with_regular seen = record {
+  method = seen.method; connect = seen.connect; scheme = seen.scheme; path = seen.path;
+  authority = seen.authority; regular = true
+}
+
+abbrev pub accept : Seen → Kind → List ℕ → List ℕ → Option Seen
+accept seen Kind.Method name value =
+  cond (not seen.regular && not seen.method && is_token value)
+    (Some (record {
+      method = true; connect = same connect value; scheme = seen.scheme; path = seen.path;
+      authority = seen.authority; regular = seen.regular
+    })) None
+accept seen Kind.Scheme name value =
+  cond (not seen.regular && not seen.scheme && is_token value)
+    (Some (record {
+      method = seen.method; connect = seen.connect; scheme = true; path = seen.path;
+      authority = seen.authority; regular = seen.regular
+    })) None
+accept seen Kind.Path name value =
+  cond (not seen.regular && not seen.path && is_path value)
+    (Some (record {
+      method = seen.method; connect = seen.connect; scheme = seen.scheme; path = true;
+      authority = seen.authority; regular = seen.regular
+    })) None
+accept seen Kind.Authority name value =
+  cond (not seen.regular && not seen.authority && is_authority value)
+    (Some (record {
+      method = seen.method; connect = seen.connect; scheme = seen.scheme; path = seen.path;
+      authority = true; regular = seen.regular
+    })) None
+accept seen Kind.Te name value = cond (same trailers value) (Some (with_regular seen)) None
+accept seen Kind.Banned name value = None
+accept seen Kind.Regular name value = cond (is_plain name value) (Some (with_regular seen)) None
+accept seen Kind.Unknown name value = None
+
+abbrev pub field : Seen → List ℕ → List ℕ → Option Seen
+field seen name value = accept seen (kind name) name value
+
+-- After the last field: a CONNECT has an authority and no more; any other
+-- request has a scheme and a path (sections 8.3.1 and 8.5).
+abbrev pub finish : Seen → Bool
+finish seen =
+  seen.method
+  && cond seen.connect (seen.authority && not seen.scheme && not seen.path) (seen.scheme && seen.path)
+
+-- Section 8.1: a field after the body.
+abbrev pub trailer_kind : Kind → Bool
+trailer_kind Kind.Method = false
+trailer_kind Kind.Scheme = false
+trailer_kind Kind.Path = false
+trailer_kind Kind.Authority = false
+trailer_kind Kind.Te = false
+trailer_kind Kind.Banned = false
+trailer_kind Kind.Regular = true
+trailer_kind Kind.Unknown = false
+
+abbrev pub trailer : List ℕ → List ℕ → Bool
+trailer name value = trailer_kind (kind name) && is_plain name value

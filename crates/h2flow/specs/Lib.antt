@@ -1,0 +1,67 @@
+-- The specification of the windows of HTTP/2 flow control (RFC 9113, sections
+-- 5.2 and 6.9). docs/spec-h2flow.md explains it in plain English.
+
+pub mod History
+pub mod Allows
+
+from RattleGenerated.Prelude use None, Option, Some, cond, eqb, leb, min, ℕ, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.h2flow.types use Given, Window
+
+-- Section 6.9.1: the largest window.
+abbrev pub most : ℕ
+most = 2147483647
+
+-- A window holds `room - debt` bytes, which is below zero after a SETTINGS
+-- frame that made it smaller than what was sent (section 6.9.2). One of the
+-- two is always 0. The debt is never more than `initial` can explain.
+abbrev pub Good : Window → Type 0
+Good window =
+  (window.initial ≤ most) × (window.room ≤ most) × (window.debt + window.initial ≤ most + window.room)
+  × ((window.debt ≡ 0) ⊎ (window.room ≡ 0))
+
+abbrev pub start : ℕ → Window
+start initial = record { initial = initial; room = initial; debt = 0 }
+
+-- DATA with `size` bytes. An empty one always fits.
+abbrev pub take : Window → ℕ → Option Window
+take window size =
+  cond (leb size window.room)
+    (Some (record { initial = window.initial; room = window.room - size; debt = window.debt })) None
+
+-- `size` bytes more, or None if the window would be too large.
+abbrev pub lift : ℕ → ℕ → ℕ → ℕ → Option Window
+lift initial room debt size =
+  cond (leb debt size)
+    (cond (leb (room + (size - debt)) most)
+      (Some (record { initial = initial; room = room + (size - debt); debt = 0 })) None)
+    (Some (record { initial = initial; room = room; debt = debt - size }))
+
+-- `size` bytes less. It is None only for a window that is not good.
+abbrev pub lower : ℕ → ℕ → ℕ → ℕ → Option Window
+lower initial room debt size =
+  cond (leb size room)
+    (Some (record { initial = initial; room = room - size; debt = debt }))
+    (cond (leb (debt + (size - room)) most)
+      (Some (record { initial = initial; room = 0; debt = debt + (size - room) })) None)
+
+-- WINDOW_UPDATE.
+abbrev pub given : Option Window → Given
+given (Some window) = Given.Fine window
+given None = Given.Over
+
+abbrev pub give : Window → ℕ → Given
+give window size =
+  cond (eqb size 0) Given.Zero (given (lift window.initial window.room window.debt size))
+
+-- SETTINGS_INITIAL_WINDOW_SIZE: the window moves by the difference.
+abbrev pub set_initial : Window → ℕ → Option Window
+set_initial window initial =
+  cond (leb initial most)
+    (cond (leb window.initial initial)
+      (lift initial window.room window.debt (initial - window.initial))
+      (lower initial window.room window.debt (window.initial - initial)))
+    None
+
+-- How much of `want` bytes may go in one DATA frame of at most `frame` bytes.
+abbrev pub sendable : Window → Window → ℕ → ℕ → ℕ
+sendable conn stream want frame = min (min want frame) (min conn.room stream.room)

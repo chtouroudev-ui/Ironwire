@@ -1,0 +1,185 @@
+// The two tables of HPACK, the compression of HTTP/2 fields (RFC 7541,
+// sections 2.3 and 4, and appendix A). HTTP/2, step 4.
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+/// The names and values of appendix A, one after another.
+pub static TEXT: [u8; 684] = *b"\
+    :authority:methodGET:methodPOST:path/:path/index.html:schemehttp:schemehttps:status200:status2\
+    04:status206:status304:status400:status404:status500accept-charsetaccept-encodinggzip, deflate\
+    accept-languageaccept-rangesacceptaccess-control-allow-originageallowauthorizationcache-contro\
+    lcontent-dispositioncontent-encodingcontent-languagecontent-lengthcontent-locationcontent-rang\
+    econtent-typecookiedateetagexpectexpiresfromhostif-matchif-modified-sinceif-none-matchif-range\
+    if-unmodified-sincelast-modifiedlinklocationmax-forwardsproxy-authenticateproxy-authorizationr\
+    angerefererrefreshretry-afterserverset-cookiestrict-transport-securitytransfer-encodinguser-ag\
+    entvaryviawww-authenticate";
+
+/// Where each of them starts in `TEXT`: the name of field 1, its value, the
+/// name of field 2, and so on, and then the end.
+pub static STARTS: [u16; 123] = [
+    0, 10, 10, 17, 20, 27, 31, 36, 37, 42, 53, 60, 64, 71, 76, 83, 86, 93, 96, 103, 106, 113, 116,
+    123, 126, 133, 136, 143, 146, 160, 160, 175, 188, 203, 203, 216, 216, 222, 222, 249, 249, 252,
+    252, 257, 257, 270, 270, 283, 283, 302, 302, 318, 318, 334, 334, 348, 348, 364, 364, 377, 377,
+    389, 389, 395, 395, 399, 399, 403, 403, 409, 409, 416, 416, 420, 420, 424, 424, 432, 432, 449,
+    449, 462, 462, 470, 470, 489, 489, 502, 502, 506, 506, 514, 514, 526, 526, 544, 544, 563, 563,
+    568, 568, 575, 575, 582, 582, 593, 593, 599, 599, 609, 609, 634, 634, 651, 651, 661, 661, 665,
+    665, 668, 668, 684, 684,
+];
+
+/// How many fields the table has. The first is field 1.
+pub const FIELDS: usize = 61;
+
+/// The name of field `k / 2 + 1` if `k` is even, else its value.
+#[total]
+fn part(k: usize) -> &'static [u8]
+    requires { k < 122 }
+    ensures { result.now ≡ specs.part k }
+{
+    let start = STARTS[k] as usize;
+    let end = STARTS[k + 1] as usize;
+    let rest = &TEXT[start..];
+    &rest[..end - start]
+}
+
+/// The name of field `i`.
+#[total]
+pub fn static_name(i: usize) -> &'static [u8]
+    requires { (1 ≤ i) × (i ≤ 61) }
+    ensures { result.now ≡ specs.static_name i }
+{
+    part(2 * i - 2)
+}
+
+/// The value of field `i`, empty if the table gives it only a name.
+#[total]
+pub fn static_value(i: usize) -> &'static [u8]
+    requires { (1 ≤ i) × (i ≤ 61) }
+    ensures { result.now ≡ specs.static_value i }
+{
+    part(2 * i - 1)
+}
+
+// The dynamic table is in memory that the caller gives. Its fields are one
+// after another, the newest first, each as two lengths of two bytes, a name and
+// a value. The caller keeps how many bytes are in use. A field takes fewer bytes
+// than it counts for, so `limit` bytes are always enough.
+
+/// The number in the two bytes at `at`.
+#[total]
+fn pair(bytes: &[u8], at: usize) -> usize
+    requires { at + 1 < length bytes.now }
+    ensures { result ≡ specs.pair bytes.now at }
+    ensures small { result ≤ 65535 }
+{
+    bytes[at] as usize * 256 + bytes[at + 1] as usize
+}
+
+/// Takes the oldest fields away until the table `bytes` counts for `limit` at
+/// most, and says how many bytes are still in use.
+#[total]
+pub fn resize(bytes: &[u8], limit: usize) -> usize
+    ensures in_bounds { (result ≤ length bytes.now) × (result ≤ limit) }
+    ensures kept {
+        (table : List specs.Field) → bytes.now ≡ specs.stored_all table
+        → take result bytes.now ≡ specs.stored_all (specs.keep limit table)
+    }
+{
+    let mut pos = 0;
+    let mut room = limit;
+    while pos + 4 <= bytes.len() {
+        let n = pair(bytes, pos);
+        let v = pair(bytes, pos + 2);
+        // The second is never so for a table that these functions wrote.
+        if n + v + 32 > room || 4 + n + v > bytes.len() - pos {
+            return pos;
+        }
+        pos += 4 + n + v;
+        room -= n + v + 32;
+    }
+    pos
+}
+
+/// Where a field of the dynamic table is.
+#[derive(Copy, Clone, Drop)]
+pub enum Entry {
+    /// `At(s, n, v)`: the name is the `n` bytes at `s`, and the value the `v`
+    /// bytes after them.
+    At(usize, usize, usize),
+    /// There is no such field.
+    Missing,
+}
+
+/// Field `index` of the table `bytes`, where 0 is the newest one, which HPACK
+/// numbers 62.
+#[total]
+pub fn lookup(bytes: &[u8], index: usize) -> Entry
+    ensures in_bounds {
+        (s n v : ℕ) → result ≡ types.Entry.At s n v → s + n + v ≤ length bytes.now
+    }
+    ensures found {
+        (table : List specs.Field) (s n v : ℕ) → bytes.now ≡ specs.stored_all table → result ≡ types.Entry.At s n v
+        → specs.nth index table ≡ Some (take n (drop s bytes.now), take v (drop (s + n) bytes.now))
+    }
+    ensures missing {
+        (table : List specs.Field) → bytes.now ≡ specs.stored_all table → result ≡ types.Entry.Missing
+        → specs.nth index table ≡ None
+    }
+{
+    let mut pos = 0;
+    let mut left = index;
+    while pos + 4 <= bytes.len() {
+        let n = pair(bytes, pos);
+        let v = pair(bytes, pos + 2);
+        // Never so for a table that these functions wrote.
+        if 4 + n + v > bytes.len() - pos {
+            return Entry::Missing;
+        }
+        if left == 0 {
+            return Entry::At(pos + 4, n, v);
+        }
+        pos += 4 + n + v;
+        left -= 1;
+    }
+    Entry::Missing
+}
+
+/// Writes `bytes` at `at`.
+#[total]
+pub fn write(out: &mut [u8], at: usize, bytes: &[u8])
+    requires { at + length bytes.now ≤ length out.old }
+    ensures { out.new ≡ specs.over out.old at bytes.now }
+{
+    let mut i = 0;
+    while i < bytes.len() {
+        out[at + i] = bytes[i];
+        i += 1;
+    }
+}
+
+/// Adds a field to the table in the first `used` bytes of `store`, after
+/// taking away the oldest ones that no longer fit in `limit`, and says how many
+/// bytes are in use. A field that is too large for the table leaves it empty.
+#[total]
+pub fn add(store: &mut [u8], used: usize, limit: usize, name: &[u8], value: &[u8]) -> usize
+    requires { (used ≤ length store.old) × (limit ≤ length store.old) × (limit ≤ 65535) }
+    ensures in_bounds { result ≤ limit }
+    ensures added {
+        (table : List specs.Field) → take used store.old ≡ specs.stored_all table
+        → take result store.new ≡ specs.stored_all (specs.keep limit ((name.now, value.now) ∷ table))
+    }
+{
+    let n = name.len();
+    let v = value.len();
+    if n > limit || v > limit || n + v + 32 > limit {
+        return 0;
+    }
+    let k = resize(&store[..used], limit - (n + v + 32));
+    store.copy_within(0..k, 4 + n + v);
+    write(store, 0, &[(n / 256) as u8, (n % 256) as u8, (v / 256) as u8, (v % 256) as u8]);
+    write(store, 4, name);
+    write(store, 4 + n, value);
+    4 + n + v + k
+}

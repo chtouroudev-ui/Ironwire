@@ -1,0 +1,17 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# HTTP/2, step 6: which fields make a request (RFC 9113, sections 8.2 and 8.3).
+rattle_library(
+    name = "h2field",
+    deps = [
+        "//crates/headers",
+        "//crates/response",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "tests",
+    size = "small",
+    crate = ":h2field",
+)

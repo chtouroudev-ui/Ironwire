@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.huffman.crate.given use decode-given
+from Rattle.huffman.specs.Walk use Inv
+from RattleGenerated.Prelude use length, ◌*◌, ◌+◌, ◌-◌
+
+-- `Inv` is in specs/Walk.antt. A byte of `src` takes nine turns: one to fetch
+-- it, and one for each bit.
+abbrev pub decode {𝓁} : decode-given {𝓁, _}
+decode = record {
+  loop-left = λ now. Inv now.src.now now.out.old now.args.out.old now.n now.node now.i now.c now.left;
+  loop-left-measure = λ now. now.left + 9 * (length now.src - now.i);
+}

@@ -8,7 +8,16 @@ _Written by `scripts/cards.py`; do not edit. Each card states what the build pro
 | [`crates/body`](body.md) | `rattle_library` | none | no_more | 10 |
 | [`crates/config`](config.md) | `rattle_library` | none | no_more | 12 |
 | [`crates/connection`](connection.md) | `rattle_library` | none | no_more | 6 |
+| [`crates/h2conn`](h2conn.md) | `rattle_library` | none | no_more | 2 |
+| [`crates/h2field`](h2field.md) | `rattle_library` | none | no_more | 6 |
+| [`crates/h2flow`](h2flow.md) | `rattle_library` | none | no_more | 5 |
+| [`crates/h2frame`](h2frame.md) | `rattle_library` | none | no_more | 6 |
+| [`crates/h2stream`](h2stream.md) | `rattle_library` | none | no_more | 3 |
 | [`crates/headers`](headers.md) | `rattle_library` | none | no_more | 12 |
+| [`crates/hpack`](hpack.md) | `rattle_library` | none | no_more | 6 |
+| [`crates/hpackblock`](hpackblock.md) | `rattle_library` | none | no_more | 6 |
+| [`crates/hpacktable`](hpacktable.md) | `rattle_library` | none | no_more | 6 |
+| [`crates/huffman`](huffman.md) | `rattle_library` | none | no_more | 2 |
 | [`crates/ironwire`](ironwire.md) | `rattle_library` | none | allocations, no_more | 0 |
 | [`crates/json`](json.md) | `rattle_library` | none | no_more | 24 |
 | [`crates/lifecycle`](lifecycle.md) | `rattle_library` | none | no_more | 4 |

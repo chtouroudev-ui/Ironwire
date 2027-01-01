@@ -1,0 +1,89 @@
+-- The specification of the head of an HTTP/2 frame (RFC 9113, sections
+-- 4.1, 4.2 and 6). docs/spec-h2frame.md explains it in plain English.
+
+pub mod Stable
+pub mod Allows
+
+from RattleGenerated.Prelude use
+    Bool, List, cond, eqb, false, leb, length, ltb, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌/◌, ◌||◌
+from native.List use get_or
+from Rattle.h2frame.types use Check, Fault, Frame, Head
+
+-- Byte `i` of a buffer (0 past its end, which no answer below depends on).
+abbrev pub byte : List ℕ → ℕ → ℕ
+byte buf i = get_or buf i 0
+
+-- Section 4.1: Length (24), Type (8), Flags (8), Reserved (1), Stream
+-- Identifier (31), most significant byte first.
+abbrev pub length_of : List ℕ → ℕ
+length_of buf = byte buf 0 * 65536 + byte buf 1 * 256 + byte buf 2
+
+-- The reserved bit "MUST be ignored when receiving": `% 128` drops it.
+abbrev pub stream_of : List ℕ → ℕ
+stream_of buf = (byte buf 5 % 128) * 16777216 + byte buf 6 * 65536 + byte buf 7 * 256 + byte buf 8
+
+abbrev pub parse_head : List ℕ → Head
+parse_head buf =
+  cond (leb 9 (length buf))
+    (Head.Complete (length_of buf) (byte buf 3) (byte buf 4) (stream_of buf))
+    Head.Partial
+
+-- The flags that say how long a payload has to be: ACK (0x01) of SETTINGS,
+-- PADDED (0x08) of DATA and HEADERS, PRIORITY (0x20) of HEADERS.
+abbrev pub ack : ℕ → Bool
+ack flags = eqb (flags % 2) 1
+
+abbrev pub padding : ℕ → ℕ
+padding flags = flags / 8 % 2
+
+abbrev pub priority : ℕ → ℕ
+priority flags = flags / 32 % 2 * 5
+
+-- Whether a payload of `len` bytes can be one of a frame of type `kind`.
+-- Section 4.2: a frame "too small to contain mandatory frame data" is a
+-- FRAME_SIZE_ERROR; section 6 gives the size of each type.
+abbrev pub size_ok : ℕ → ℕ → ℕ → Bool
+size_ok len kind flags =
+  cond (eqb kind 0) (leb (padding flags) len)                         -- DATA
+    (cond (eqb kind 1) (leb (padding flags + priority flags) len)     -- HEADERS
+      (cond (eqb kind 2) (eqb len 5)                                  -- PRIORITY
+        (cond (eqb kind 3) (eqb len 4)                                -- RST_STREAM
+          (cond (eqb kind 4)                                          -- SETTINGS
+            (cond (ack flags) (eqb len 0) (eqb (len % 6) 0))
+            (cond (eqb kind 6) (eqb len 8)                            -- PING
+              (cond (eqb kind 7) (leb 8 len)                          -- GOAWAY
+                (cond (eqb kind 8) (eqb len 4) true)))))))            -- WINDOW_UPDATE
+
+-- Whether a client may send a frame of type `kind` on `stream`. SETTINGS,
+-- PING and GOAWAY are about the connection, stream 0; DATA, HEADERS,
+-- PRIORITY, RST_STREAM and CONTINUATION are about a stream, never 0;
+-- WINDOW_UPDATE is about either; a client never sends PUSH_PROMISE
+-- (section 8.4); a type that is not known is ignored (section 4.1).
+abbrev pub stream_ok : ℕ → ℕ → Bool
+stream_ok kind stream =
+  cond (eqb kind 4 || eqb kind 6 || eqb kind 7) (eqb stream 0)
+    (cond (leb kind 3 || eqb kind 9) (ltb 0 stream)
+      (cond (eqb kind 5) false true))
+
+-- What the head of a frame from a client says. `max` is the
+-- SETTINGS_MAX_FRAME_SIZE of the server.
+abbrev pub check : ℕ → ℕ → ℕ → ℕ → ℕ → Check
+check max len kind flags stream =
+  cond (leb len max && size_ok len kind flags)
+    (cond (stream_ok kind stream) Check.Fine (Check.Bad Fault.Protocol))
+    (Check.Bad Fault.FrameSize)
+
+-- The frame, once its head has been read and judged, in a buffer of `size`
+-- bytes.
+abbrev pub fit : ℕ → ℕ → ℕ → ℕ → ℕ → Check → Frame
+fit size len kind flags stream (Check.Bad e) = Frame.Bad e
+fit size len kind flags stream Check.Fine =
+  cond (leb (9 + len) size) (Frame.Complete len kind flags stream) Frame.Partial
+
+abbrev pub finish : ℕ → ℕ → Head → Frame
+finish max size Head.Partial = Frame.Partial
+finish max size (Head.Complete len kind flags stream) =
+  fit size len kind flags stream (check max len kind flags stream)
+
+abbrev pub parse_frame : ℕ → List ℕ → Frame
+parse_frame max buf = finish max (length buf) (parse_head buf)

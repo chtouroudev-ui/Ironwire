@@ -18,6 +18,11 @@ crate `h2` instead of anything proven:
 have no proxy in front. It does not change the recommendation, which is about
 HTTP/2 written and proven in Rattle: it stays "not now".
 
+**Since 2026-12-28, the work has begun**, at the owner's request and in small
+steps, in the order of [ROADMAP.md](../ROADMAP.md#http2-proven-step-by-step).
+The reasons below against it have not changed: it is about proving more of what
+already runs, not about a new feature.
+
 ## Where HTTP/2 would sit
 
 Today a browser speaks HTTP/2 (or HTTP/3) over TLS to Caddy

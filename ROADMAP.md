@@ -444,7 +444,8 @@ proven. Caddy stays the default, in `deploy/` and in the docs, and is what gets 
 itself: this feature does not. TLS written in Rattle stays out of scope.
 **HTTP/2** is one more option there, with the crate `h2`, tested and not proven, and **HTTP/3**
 an experimental one, with `quinn` and `h3`. The decision
-of the [study](docs/study-http2.md) not to write it in Rattle stands.
+of the [study](docs/study-http2.md) was not to write it in Rattle; since 2026-12-28 it is
+[proven step by step](#http2-proven-step-by-step), and nothing of that is in use yet.
 
 ## Backlog
 
@@ -538,6 +539,43 @@ copied into this repository.
      next to nothing. Reopen for gRPC, a deployment with no proxy, or a
      measured bottleneck on the hop. For a deployment with no proxy, the
      Rust framework has it since 2026-12-23 as an option, not proven.
+
+### HTTP/2, proven step by step
+
+Decided on 2026-12-28 by the owner, against the "not now" of number 4 above. The parts are those of
+the [study](docs/study-http2.md#what-would-be-worth-proving), smallest first. Until one of them is used, no
+request over HTTP/2 meets proven code that it did not meet before.
+
+1. **The head of a frame** (`crates/h2frame`, [spec](docs/spec-h2frame.md)): length, type, flags and
+   stream, and the frames that a server refuses by their head alone. (Done.)
+   - Gate: `bazel build` checks it with no admitted proof and no added axiom.
+2. **HPACK integers and strings** (`crates/hpack`, [spec](docs/spec-hpack.md); RFC 7541, section 5): no
+   overflow, no length over the limit, and what the RFC's encoder writes is read back. (Done.)
+3. **The Huffman code** of those strings (`crates/huffman`, [spec](docs/spec-huffman.md); RFC 7541,
+   section 5.2 and appendix B): bad padding refused, and a bound on what is decoded. (Done.)
+4. **The HPACK decoder** with its tables, in three parts:
+   - The start of a field line (`parse_line` in `crates/hpack`; RFC 7541, section 6) and the static table
+     (`crates/hpacktable`, [spec](docs/spec-hpacktable.md); appendix A). (Done.)
+   - The dynamic table, never larger than its limit (`add`, `resize` and `lookup` in the same crate;
+     sections 2.3.2 and 4). (Done.)
+   - A whole block of fields, with a bound on what it decodes to (`crates/hpackblock`,
+     [spec](docs/spec-hpackblock.md); sections 3, 4.2 and 6). (Done.) Left: a proof that each refusal is right.
+5. **Streams**, in three parts:
+   - The states of one stream (`crates/h2stream`, [spec](docs/spec-h2stream.md); RFC 9113, section 5.1). (Done.)
+   - The streams of a connection (`crates/h2conn`, [spec](docs/spec-h2conn.md); sections 5.1.1, 5.1.2, 6.10
+     and 10.5): their numbers, and limits on how many are open, on resets and on CONTINUATION. (Done.)
+   - Flow control (`crates/h2flow`, [spec](docs/spec-h2flow.md); sections 5.2 and 6.9). (Done.)
+6. **The fields of a request** (`crates/h2field`, [spec](docs/spec-h2field.md); RFC 9113, sections 8.1 to 8.3):
+   names, values, pseudo-header fields, and fields that have no place in HTTP/2. (Done.) Left: `host` against
+   `:authority`, and `content-length` against the DATA frames.
+
+**To use step 1**, export it in `ffi/`, and let `ironwire-web` count frames with it (`Frames` in
+`src/http2.rs`), which today reads heads by itself to stop floods; `h2` goes on reading them after it. A
+change of `ffi/` needs a release before CI is green again, since its other jobs use the core of the last one, so
+this goes with the next release.
+Gate: the tests of floods and h2spec pass as before, and the cost for each request is published.
+
+Whether `h2` can be replaced is a question for after step 5, with a measurement.
 
 ### Toward a framework that others can use
 

@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# HTTP/2, step 1: the head of a frame (RFC 9113, sections 4.1, 4.2 and 6).
+rattle_library(
+    name = "h2frame",
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "tests",
+    size = "small",
+    crate = ":h2frame",
+)

@@ -1,0 +1,100 @@
+-- The whole list of fields of a request. Only the rules in `proofs/Rules.antt`
+-- use this.
+
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, not, true, ℕ, ⊤, ◌&&◌, ◌||◌, ◌+◌, ◌≡◌, ◌∷◌
+from Rattle.h2field.specs use field, finish, is_authority, is_path, is_plain, is_token, kind, same, start, trailers
+from Rattle.h2field.types use Kind, Seen
+
+abbrev pub Field : Type 0
+Field = List ℕ × List ℕ
+
+-- Each field is accepted after those before it, and then the request is whole.
+abbrev pub next : Option Seen → (Seen → Bool) → Bool
+next (Some seen) rest = rest seen
+next None rest = false
+
+abbrev pub from_seen : Seen → List Field → Bool
+from_seen seen [] = finish seen
+from_seen seen (f ∷ fields) = next (field seen f.0 f.1) (λ now. from_seen now fields)
+
+abbrev pub is_request : List Field → Bool
+is_request fields = from_seen start fields
+
+abbrev pub count_if : Bool → ℕ
+count_if b = cond b 1 0
+
+abbrev pub count : (Kind → Bool) → List Field → ℕ
+count is [] = 0
+count is (f ∷ fields) = count_if (is (kind f.0)) + count is fields
+
+abbrev pub is_method : Kind → Bool
+is_method Kind.Method = true
+is_method Kind.Scheme = false
+is_method Kind.Path = false
+is_method Kind.Authority = false
+is_method Kind.Te = false
+is_method Kind.Banned = false
+is_method Kind.Regular = false
+is_method Kind.Unknown = false
+
+abbrev pub is_scheme : Kind → Bool
+is_scheme Kind.Method = false
+is_scheme Kind.Scheme = true
+is_scheme Kind.Path = false
+is_scheme Kind.Authority = false
+is_scheme Kind.Te = false
+is_scheme Kind.Banned = false
+is_scheme Kind.Regular = false
+is_scheme Kind.Unknown = false
+
+abbrev pub is_path_name : Kind → Bool
+is_path_name Kind.Method = false
+is_path_name Kind.Scheme = false
+is_path_name Kind.Path = true
+is_path_name Kind.Authority = false
+is_path_name Kind.Te = false
+is_path_name Kind.Banned = false
+is_path_name Kind.Regular = false
+is_path_name Kind.Unknown = false
+
+abbrev pub is_authority_name : Kind → Bool
+is_authority_name Kind.Method = false
+is_authority_name Kind.Scheme = false
+is_authority_name Kind.Path = false
+is_authority_name Kind.Authority = true
+is_authority_name Kind.Te = false
+is_authority_name Kind.Banned = false
+is_authority_name Kind.Regular = false
+is_authority_name Kind.Unknown = false
+
+-- What a field of each kind has to be.
+abbrev pub is_fine : Kind → Field → Bool
+is_fine Kind.Method f = is_token f.1
+is_fine Kind.Scheme f = is_token f.1
+is_fine Kind.Path f = is_path f.1
+is_fine Kind.Authority f = is_authority f.1
+is_fine Kind.Te f = same trailers f.1
+is_fine Kind.Banned f = false
+is_fine Kind.Regular f = is_plain f.0 f.1
+is_fine Kind.Unknown f = false
+
+abbrev pub AllFine : List Field → Type 0
+AllFine [] = ⊤
+AllFine (f ∷ fields) = (is_fine (kind f.0) f ≡ true) × AllFine fields
+
+abbrev pub is_pseudo : Kind → Bool
+is_pseudo Kind.Method = true
+is_pseudo Kind.Scheme = true
+is_pseudo Kind.Path = true
+is_pseudo Kind.Authority = true
+is_pseudo Kind.Te = false
+is_pseudo Kind.Banned = false
+is_pseudo Kind.Regular = false
+is_pseudo Kind.Unknown = true
+
+-- No pseudo-header field comes after another field. `late` says that one of
+-- those came already.
+abbrev pub in_order : Bool → List Field → Bool
+in_order late [] = true
+in_order late (f ∷ fields) = not (late && is_pseudo (kind f.0)) && in_order (late || not (is_pseudo (kind f.0))) fields

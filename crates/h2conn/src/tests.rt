@@ -1,0 +1,78 @@
+use super::*;
+
+const LIMITS: Limits = Limits { streams: 2, resets: 3, block: 100 };
+
+fn check(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+// The connection after events that all go on.
+fn all(events: &[Event]) -> Conn {
+    let mut conn = start(LIMITS);
+    for &event in events {
+        match step(LIMITS, conn, event) {
+            Step::Open(next) => conn = next,
+            Step::Known(next) => conn = next,
+            Step::Full(next) => conn = next,
+            Step::Go(next) => conn = next,
+            Step::Fail(_) => abort(),
+        }
+    }
+    conn
+}
+
+fn fails(conn: Conn, event: Event, why: Failure) -> bool {
+    match step(LIMITS, conn, event) {
+        Step::Fail(failure) => failure == why,
+        _ => false,
+    }
+}
+
+#[test]
+fn numbers() {
+    let conn = all(&[Event::Headers(1, 20, true), Event::Headers(5, 20, true)]);
+    check(conn.last == 5 && conn.active == 2);
+    // Stream 3 was passed over, and stream 1 is in use.
+    check(matches!(step(LIMITS, conn, Event::Headers(3, 20, true)), Step::Known(_)));
+    check(matches!(step(LIMITS, conn, Event::Headers(1, 20, true)), Step::Known(_)));
+    // One too many, until another ends.
+    check(matches!(step(LIMITS, conn, Event::Headers(7, 20, true)), Step::Full(_)));
+    let less = all(&[Event::Headers(1, 20, true), Event::Headers(5, 20, true), Event::Ended]);
+    check(matches!(step(LIMITS, less, Event::Headers(7, 20, true)), Step::Open(_)));
+    // Clients have odd numbers only.
+    check(fails(conn, Event::Headers(8, 20, true), Failure::Protocol));
+    check(fails(conn, Event::Headers(0, 20, true), Failure::Protocol));
+}
+
+#[test]
+fn resets() {
+    // Rapid Reset: a client opens streams and resets them at once.
+    let one = Event::Headers(1, 20, true);
+    let two = Event::Headers(3, 20, true);
+    let three = Event::Headers(5, 20, true);
+    let gone = Event::Gone(true);
+    let tired = all(&[one, gone, two, gone, three, Event::Reset(true)]);
+    check(tired.active == 0 && tired.spare == 0);
+    check(fails(tired, gone, Failure::Calm) && fails(tired, Event::Reset(true), Failure::Calm));
+    // A stream that ends well gives one back, but never more than the limit.
+    check(all(&[one, gone, two, Event::Ended]).spare == 3);
+    check(all(&[one, Event::Ended]).spare == 3);
+}
+
+#[test]
+fn blocks() {
+    let conn = all(&[Event::Headers(1, 20, false), Event::Continuation(1, 30, false)]);
+    check(conn.block == 1 && conn.room == 100 - 29 - 39);
+    // Nothing else may come in between.
+    check(fails(conn, Event::Other, Failure::Protocol));
+    check(fails(conn, Event::Headers(3, 5, true), Failure::Protocol));
+    check(fails(conn, Event::Continuation(3, 5, true), Failure::Protocol));
+    check(fails(conn, Event::Gone(true), Failure::Protocol));
+    // The most that fits, and one byte more.
+    check(matches!(step(LIMITS, conn, Event::Continuation(1, 23, true)), Step::Go(_)));
+    check(fails(conn, Event::Continuation(1, 24, true), Failure::Calm));
+    // Without a block there is nothing to continue.
+    check(fails(all(&[Event::Headers(1, 20, true)]), Event::Continuation(1, 5, true), Failure::Protocol));
+}

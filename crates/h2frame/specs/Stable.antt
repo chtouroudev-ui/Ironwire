@@ -1,0 +1,60 @@
+-- Once the spec's answer is not `Partial`, more bytes never change it.
+
+from RattleGenerated.Prelude use
+    Bool, List, false, leb, length, true, ℕ, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌, refl
+from native.List use get_or-append, length-append
+from Rattle.h2frame.specs use check, finish, fit, parse_frame, parse_head
+from Rattle.h2frame.types use Check, Frame, Head
+
+-- Nine bytes are the whole head.
+head-more : (buf more : List ℕ) → 9 ≤ length buf → parse_head (buf ++ more) ≡ parse_head buf
+head-more buf more h =
+  let a : leb 9 (length buf) ≡ true = grind h in
+  let b : leb 9 (length (buf ++ more)) ≡ true = grind (h, length-append buf more) in
+  rw (a, b,
+      get_or-append buf more 0 0 (omega h), get_or-append buf more 0 1 (omega h),
+      get_or-append buf more 0 2 (omega h), get_or-append buf more 0 3 (omega h),
+      get_or-append buf more 0 4 (omega h), get_or-append buf more 0 5 (omega h),
+      get_or-append buf more 0 6 (omega h), get_or-append buf more 0 7 (omega h),
+      get_or-append buf more 0 8 (omega h)) refl
+
+pub parse_head-append : (buf more : List ℕ)
+  → ¬ (parse_head buf ≡ Head.Partial)
+  → parse_head (buf ++ more) ≡ parse_head buf
+parse_head-append buf more h = step (leb 9 (length buf)) refl
+  where
+    step : (b : Bool) → leb 9 (length buf) ≡ b → parse_head (buf ++ more) ≡ parse_head buf
+    step true e = head-more buf more (grind e)
+    step false e = absurd (h (rw e refl))
+
+fit-more : (size size2 len kind flags stream : ℕ) (c : Check) → size ≤ size2
+  → ¬ (fit size len kind flags stream c ≡ Frame.Partial)
+  → fit size2 len kind flags stream c ≡ fit size len kind flags stream c
+fit-more size size2 len kind flags stream (Check.Bad e) h np = refl
+fit-more size size2 len kind flags stream Check.Fine h np = step (leb (9 + len) size) refl
+  where
+    step : (b : Bool) → leb (9 + len) size ≡ b
+      → fit size2 len kind flags stream Check.Fine ≡ fit size len kind flags stream Check.Fine
+    step true e =
+      let e2 : leb (9 + len) size2 ≡ true = grind (e, h) in
+      rw (e, e2) refl
+    step false e = absurd (np (rw e refl))
+
+finish-more : (max size size2 : ℕ) (head : Head) → size ≤ size2
+  → ¬ (finish max size head ≡ Frame.Partial)
+  → finish max size2 head ≡ finish max size head
+finish-more max size size2 Head.Partial h np = refl
+finish-more max size size2 (Head.Complete len kind flags stream) h np =
+  fit-more size size2 len kind flags stream (check max len kind flags stream) h np
+
+pub parse_frame-append : (max : ℕ) (buf more : List ℕ)
+  → ¬ (parse_frame max buf ≡ Frame.Partial)
+  → parse_frame max (buf ++ more) ≡ parse_frame max buf
+parse_frame-append max buf more np = step (leb 9 (length buf)) refl
+  where
+    step : (b : Bool) → leb 9 (length buf) ≡ b → parse_frame max (buf ++ more) ≡ parse_frame max buf
+    step true e =
+      let longer : length buf ≤ length (buf ++ more) = omega (length-append buf more) in
+      rw (head-more buf more (grind e))
+        (finish-more max (length buf) (length (buf ++ more)) (parse_head buf) longer np)
+    step false e = absurd (np (rw e refl))

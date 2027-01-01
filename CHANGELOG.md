@@ -10,6 +10,10 @@ What changes for somebody who uses Ironwire, the newest first. What a version pr
 The proven core has changed: until the next release, the tests of `framework/` on `main` need the core of
 `scripts/build-core.sh`, since the one of `scripts/fetch-core.sh` still refuses HTTP/1.2.
 
+### Added
+
+- `framework/examples/expenses`: a whole application, for friends who share expenses, and a list of what the framework did not have for it.
+
 ### Fixed
 
 - The request-line parser reads HTTP/1.2 through HTTP/1.9 as HTTP/1.1 (#122).
