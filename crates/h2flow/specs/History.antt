@@ -1,0 +1,50 @@
+-- The life of one window: what it holds after any list of events. Only the
+-- rules in `proofs/Rules.antt` use this.
+
+from RattleGenerated.Prelude use List, None, Option, Some, [], ℕ, ◌+◌, ◌≡◌, ◌∷◌
+from Rattle.h2flow.specs use give, set_initial, take
+from Rattle.h2flow.types use Given, Window
+
+pub data Event : Type 0 where
+  -- DATA with so many bytes.
+  Data : ℕ → Event
+  -- WINDOW_UPDATE with this increment.
+  Update : ℕ → Event
+  -- SETTINGS_INITIAL_WINDOW_SIZE with this value.
+  Initial : ℕ → Event
+
+abbrev pub fine : Given → Option Window
+fine (Given.Fine window) = Some window
+fine Given.Zero = None
+fine Given.Over = None
+
+abbrev pub step : Window → Event → Option Window
+step window (Event.Data size) = take window size
+step window (Event.Update size) = fine (give window size)
+step window (Event.Initial initial) = set_initial window initial
+
+-- The events lead from one window to the other, and none is refused.
+abbrev pub Leads : Window → List Event → Window → Type 0
+Leads window [] last = window ≡ last
+Leads window (event ∷ events) last =
+  (next : Window) × (step window event ≡ Some next) × Leads next events last
+
+abbrev pub data_of : Event → ℕ
+data_of (Event.Data size) = size
+data_of (Event.Update size) = 0
+data_of (Event.Initial initial) = 0
+
+-- All the bytes that went through the window.
+abbrev pub sent : List Event → ℕ
+sent [] = 0
+sent (event ∷ events) = data_of event + sent events
+
+abbrev pub update_of : Event → ℕ
+update_of (Event.Data size) = 0
+update_of (Event.Update size) = size
+update_of (Event.Initial initial) = 0
+
+-- All the bytes that WINDOW_UPDATE frames gave.
+abbrev pub granted : List Event → ℕ
+granted [] = 0
+granted (event ∷ events) = update_of event + granted events
