@@ -565,9 +565,11 @@ request over HTTP/2 meets proven code that it did not meet before.
    - The streams of a connection (`crates/h2conn`, [spec](docs/spec-h2conn.md); sections 5.1.1, 5.1.2, 6.10
      and 10.5): their numbers, and limits on how many are open, on resets and on CONTINUATION. (Done.)
    - Flow control (`crates/h2flow`, [spec](docs/spec-h2flow.md); sections 5.2 and 6.9). (Done.)
-6. **The fields of a request** (`crates/h2field`, [spec](docs/spec-h2field.md); RFC 9113, sections 8.1 to 8.3):
-   names, values, pseudo-header fields, and fields that have no place in HTTP/2. (Done.) Left: `host` against
-   `:authority`, and `content-length` against the DATA frames.
+6. **The fields of a request**, in two parts:
+   - Names, values, pseudo-header fields, and fields that have no place in HTTP/2 (`crates/h2field`,
+     [spec](docs/spec-h2field.md); RFC 9113, sections 8.1 to 8.3). (Done.)
+   - `host` against `:authority`, and `content-length` against the DATA frames (`crates/h2message`,
+     [spec](docs/spec-h2message.md); sections 8.1.1 and 8.3.1). (Done.)
 
 **To use step 1**, export it in `ffi/`, and let `ironwire-web` count frames with it (`Frames` in
 `src/http2.rs`), which today reads heads by itself to stop floods; `h2` goes on reading them after it. A

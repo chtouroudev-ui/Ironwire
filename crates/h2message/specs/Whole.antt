@@ -1,0 +1,65 @@
+-- A whole request: all its fields, and all its DATA frames. Only the rules in
+-- `proofs/Rules.antt` use this.
+
+from RattleGenerated.Prelude use
+    List, Some, [], eqb, length, true, ℕ, ⊤, ◌||◌, ◌+◌, ◌≡◌, ◌∷◌
+from Rattle.body.specs use parse_length
+from Rattle.body.types use Length
+from Rattle.h2message.specs use about, receive, field, same_host
+from Rattle.h2message.types use About, Left, Told
+
+abbrev pub Field : Type 0
+Field = List ℕ × List ℕ
+
+-- The fields lead from one state to the other, and none is refused.
+abbrev pub Fields : List ℕ → Told → List Field → Told → Type 0
+Fields authority told [] last = told ≡ last
+Fields authority told (f ∷ fields) last =
+  (next : Told) × (field told authority f.0 f.1 ≡ Some next) × Fields authority next fields last
+
+-- So do the DATA frames, by their sizes.
+abbrev pub Body : Left → List ℕ → Left → Type 0
+Body left [] last = left ≡ last
+Body left (size ∷ sizes) last = (next : Left) × (receive left size ≡ Some next) × Body next sizes last
+
+abbrev pub sum : List ℕ → ℕ
+sum [] = 0
+sum (size ∷ sizes) = size + sum sizes
+
+abbrev pub is_host : About → ℕ
+is_host About.Host = 1
+is_host About.Size = 0
+is_host About.Other = 0
+
+abbrev pub is_length : About → ℕ
+is_length About.Host = 0
+is_length About.Size = 1
+is_length About.Other = 0
+
+abbrev pub hosts : List Field → ℕ
+hosts [] = 0
+hosts (f ∷ fields) = is_host (about f.0) + hosts fields
+
+abbrev pub lengths : List Field → ℕ
+lengths [] = 0
+lengths (f ∷ fields) = is_length (about f.0) + lengths fields
+
+abbrev pub Agrees : List ℕ → About → List ℕ → Type 0
+Agrees authority About.Host value = (eqb (length authority) 0 || same_host authority value) ≡ true
+Agrees authority About.Size value = ⊤
+Agrees authority About.Other value = ⊤
+
+-- Every `host` is the authority, if there is one.
+abbrev pub AllAgree : List ℕ → List Field → Type 0
+AllAgree authority [] = ⊤
+AllAgree authority (f ∷ fields) = Agrees authority (about f.0) f.1 × AllAgree authority fields
+
+abbrev pub Says : ℕ → About → List ℕ → Type 0
+Says n About.Host value = ⊤
+Says n About.Size value = parse_length value ≡ Length.Valid n
+Says n About.Other value = ⊤
+
+-- Every `content-length` is `n`.
+abbrev pub AllSay : ℕ → List Field → Type 0
+AllSay n [] = ⊤
+AllSay n (f ∷ fields) = Says n (about f.0) f.1 × AllSay n fields

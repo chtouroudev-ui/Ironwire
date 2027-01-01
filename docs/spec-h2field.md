@@ -51,5 +51,6 @@ The first three hold for every list of fields, however long, that is accepted as
 - **Stricter than the least that the RFC asks for.** Names are tokens, and paths and authorities
   have only visible ASCII characters, as in the HTTP/1.1 request line of this repository.
 - **`te` must be exactly `trailers`**, in lower case, and it may not be in trailers.
-- **Not here:** whether `host` says the same as `:authority`, whether `content-length` is the sum of the DATA
-  frames, `cookie` fields that have to be joined, and the meaning of any value.
+- **Not here:** `cookie` fields that have to be joined, and the meaning of any value. Whether `host` says the
+  same as `:authority`, and `content-length` the same as the DATA frames, is in
+  [`h2message`](spec-h2message.md).

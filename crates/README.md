@@ -14,6 +14,7 @@ Proven Rattle crates, one directory per building block; see
 - `h2conn/`: the streams of an HTTP/2 connection and their limits; no server uses it yet.
 - `h2field/`: which fields make an HTTP/2 request; no server uses it yet.
 - `h2flow/`: the windows of HTTP/2 flow control; no server uses it yet.
+- `h2message/`: the host and the length that an HTTP/2 request says twice; no server uses it yet.
 - `h2stream/`: the states of an HTTP/2 stream; no server uses it yet.
 - `hpackblock/`: a whole block of HPACK fields, with a bound; no server uses it yet.
 - `hpacktable/`: the static and dynamic tables of HPACK; no server uses it yet.

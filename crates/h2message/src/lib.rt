@@ -1,0 +1,138 @@
+// What an HTTP/2 request says twice: its host, in `:authority` and in `host`,
+// and the length of its body, in `content-length` and with its DATA frames (RFC
+// 9113, sections 8.1.1 and 8.3.1). HTTP/2, step 6.
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+use body::{lower, parse_length, Length};
+use h2field::same;
+
+/// What the name of a field is about.
+#[derive(Copy, Clone, Drop)]
+pub enum About {
+    /// `host`.
+    Host,
+    /// `content-length`.
+    Size,
+    Other,
+}
+
+#[total]
+fn about(name: &[u8]) -> About
+    ensures { result ≡ specs.about name.now }
+{
+    if same(b"host", name) {
+        About::Host
+    } else if same(b"content-length", name) {
+        About::Size
+    } else {
+        About::Other
+    }
+}
+
+/// Whether the two are the same, whatever the case of their letters.
+#[total]
+pub fn same_host(one: &[u8], two: &[u8]) -> bool
+    ensures { result ≡ specs.same_host one.now two.now }
+{
+    if one.len() != two.len() {
+        return false;
+    }
+    let mut i = 0;
+    for &a in one {
+        if lower(two[i]) != lower(a) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// How much of the body is still to come.
+#[derive(Copy, Clone, Drop)]
+pub enum Left {
+    /// Any length: there was no `content-length`.
+    Any,
+    /// Just so many bytes.
+    Exactly(usize),
+}
+
+/// What the fields said so far.
+#[derive(Copy, Clone, Drop)]
+pub struct Told {
+    /// There was a `host`.
+    pub host: bool,
+    /// The length of the body.
+    pub left: Left,
+}
+
+/// Before the first field.
+#[total]
+pub fn start() -> Told
+    ensures { result ≡ specs.start }
+{
+    Told { host: false, left: Left::Any }
+}
+
+/// The length that a `content-length` field gives.
+#[total]
+fn measured(seen: bool, left: Left, size: Length) -> Option<Told>
+    ensures { result ≡ specs.measured seen left size }
+{
+    match left {
+        Left::Any => match size {
+            Length::Valid(n) => Some(Told { host: seen, left: Left::Exactly(n) }),
+            Length::Invalid => None,
+        },
+        Left::Exactly(_) => None,
+    }
+}
+
+/// The next field after the pseudo-header fields, or `None` if the request is
+/// malformed. `authority` is the value of `:authority`, or empty if there
+/// is none.
+#[total]
+pub fn field(told: Told, authority: &[u8], name: &[u8], value: &[u8]) -> Option<Told>
+    ensures { result ≡ specs.field told authority.now name.now value.now }
+{
+    match about(name) {
+        About::Host => {
+            if !told.host && (authority.len() == 0 || same_host(authority, value)) {
+                Some(Told { host: true, left: told.left })
+            } else {
+                None
+            }
+        }
+        About::Size => measured(told.host, told.left, parse_length(value)),
+        About::Other => Some(told),
+    }
+}
+
+/// What is left of the body after a DATA frame with `size` bytes of it, without
+/// padding, or `None` if they are too many: the request is malformed.
+#[total]
+pub fn receive(left: Left, size: usize) -> Option<Left>
+    ensures { result ≡ specs.receive left size }
+{
+    match left {
+        Left::Any => Some(Left::Any),
+        Left::Exactly(n) => {
+            if size <= n { Some(Left::Exactly(n - size)) } else { None }
+        }
+    }
+}
+
+/// Whether the body may end here, with END_STREAM. If not, the request is
+/// malformed.
+#[total]
+pub fn end(left: Left) -> bool
+    ensures { result ≡ specs.end left }
+{
+    match left {
+        Left::Any => true,
+        Left::Exactly(n) => n == 0,
+    }
+}

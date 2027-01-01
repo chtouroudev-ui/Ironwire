@@ -1,0 +1,60 @@
+-- The specification of what an HTTP/2 request says twice: its host, and the
+-- length of its body (RFC 9113, sections 8.1.1 and 8.3.1).
+-- docs/spec-h2message.md explains it in plain English.
+
+pub mod Whole
+pub mod Allows
+
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, not, true, ℕ, ◌&&◌, ◌||◌, ◌-◌, ◌∷◌
+from Rattle.body.specs use lower, parse_length
+from Rattle.body.types use Length
+from Rattle.h2field.specs use same
+from Rattle.h2message.types use About, Left, Told
+
+abbrev pub host : List ℕ
+host = [ 104, 111, 115, 116 ]   -- "host"
+
+abbrev pub content_length : List ℕ
+content_length = [ 99, 111, 110, 116, 101, 110, 116, 45, 108, 101, 110, 103, 116, 104 ]   -- "content-length"
+
+abbrev pub about : List ℕ → About
+about name = cond (same host name) About.Host (cond (same content_length name) About.Size About.Other)
+
+abbrev pub prefix_host : List ℕ → List ℕ → Bool
+prefix_host [] _ = true
+prefix_host (a ∷ more) [] = false
+prefix_host (a ∷ more) (b ∷ bs) = eqb (lower b) (lower a) && prefix_host more bs
+
+-- The same host and port, whatever the case of their letters.
+abbrev pub same_host : List ℕ → List ℕ → Bool
+same_host one two = eqb (length one) (length two) && prefix_host one two
+
+abbrev pub start : Told
+start = record { host = false; left = Left.Any }
+
+abbrev pub measured : Bool → Left → Length → Option Told
+measured seen Left.Any (Length.Valid n) = Some (record { host = seen; left = Left.Exactly n })
+measured seen Left.Any Length.Invalid = None
+measured seen (Left.Exactly n) size = None
+
+-- `authority` is the value of `:authority`, or empty if there is none.
+abbrev pub accept : Told → List ℕ → About → List ℕ → Option Told
+accept told authority About.Host value =
+  cond (not told.host && (eqb (length authority) 0 || same_host authority value))
+    (Some (record { host = true; left = told.left })) None
+accept told authority About.Size value = measured told.host told.left (parse_length value)
+accept told authority About.Other value = Some told
+
+abbrev pub field : Told → List ℕ → List ℕ → List ℕ → Option Told
+field told authority name value = accept told authority (about name) value
+
+-- DATA with `size` bytes of the body.
+abbrev pub receive : Left → ℕ → Option Left
+receive Left.Any size = Some Left.Any
+receive (Left.Exactly n) size = cond (leb size n) (Some (Left.Exactly (n - size))) None
+
+-- END_STREAM.
+abbrev pub end : Left → Bool
+end Left.Any = true
+end (Left.Exactly n) = eqb n 0
