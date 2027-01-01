@@ -266,7 +266,7 @@ def machine(options, apps):
     with open("/proc/cpuinfo") as f:
         cpu = next(line.split(":")[1].strip() for line in f if line.startswith("model name"))
     # Ironwire is built on another machine, so say which files were measured.
-    built = {name: sha256(f"ironwire/{name}") for name in ("bench-crud", "libironwire_core.so")}
+    built = {name: sha256(f"ironwire/{name}") for name in ("bench-crud",)}
     return ({"ironwire": built} if "ironwire" in apps else {}) | {
         "date": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "commit": version("git", "describe", "--always", "--dirty"),

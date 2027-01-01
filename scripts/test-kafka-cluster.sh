@@ -63,6 +63,5 @@ export TEST_KAFKA_CLUSTER=$name TEST_KAFKA_CLUSTER_BROKERS=127.0.0.1:55461,127.0
 if [ -n "$program" ]; then
   "$program" --ignored --nocapture
 else
-  export LD_LIBRARY_PATH=$PWD/framework/core-lib
   (cd framework && cargo test --locked -p ironwire-messaging --features kafka --test kafka_cluster -- --ignored --nocapture)
 fi

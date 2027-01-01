@@ -28,7 +28,7 @@ a JDK 21 with Maven. From this directory:
     (cd spring && mvn -B package)
     # with framework/core-lib/ made by scripts/build-core.sh, which needs Bazel
     (cd ../../framework && cargo build --release --locked -p bench-crud)
-    mkdir -p ironwire && cp ../../framework/{target/release/bench-crud,core-lib/libironwire_core.so} ironwire/
+    mkdir -p ironwire && cp ../../framework/target/release/bench-crud ironwire/
     python3 run.py check          # about a minute: every answer against SPEC.md
     python3 run.py bench          # about two hours, on an otherwise idle machine
 

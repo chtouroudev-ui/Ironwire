@@ -18,7 +18,6 @@ mkdir -p "$out"
 (cd framework && cargo build --release --locked -q -p ironwire-web --features tls --examples) >&2
 demo=framework/target/release/examples/demo
 load=framework/target/release/examples/load_tls
-export LD_LIBRARY_PATH=framework/core-lib
 
 folder=$(mktemp -d)
 trap 'rm -rf "$folder"' EXIT

@@ -16,7 +16,8 @@ cd Ironwire
 
 ## 1. The proven core
 
-The framework calls it as a shared library, `framework/core-lib/libironwire_core.so`.
+The framework calls it as a shared library, `framework/core-lib/libironwire_core.so`, which the build puts
+into your program.
 The quick way, with no Bazel and no Rattle, on Linux x86-64 with glibc 2.34
 or later, is to fetch the one attached to the latest release:
 

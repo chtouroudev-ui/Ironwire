@@ -7,6 +7,14 @@ For each version: take the tag, and the core of the same tag with `scripts/fetch
 `scripts/build-core.sh`. A core from another version is refused at the first call. Then compile, run your
 tests, and let `migrations` run before the new version takes requests.
 
+## From 0.15 to the next version
+
+Nothing has to change. The proven core is inside your program now, so you can remove what helped to find it: the `build.rs` of an
+application from the template, `${IRONWIRE}/core-lib/libironwire_core.so` from the `cp` in its `Dockerfile`, and `LD_LIBRARY_PATH`.
+
+If you put another core next to a program without a build, or run it where `memfd_create` or `/proc` is not allowed, build with
+`IRONWIRE_CORE_LINK=dynamic` and [keep them](../framework/README.md#one-file-to-copy).
+
 ## From 0.14 to 0.15
 
 Few programs have to change:

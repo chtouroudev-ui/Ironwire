@@ -10,12 +10,11 @@
 # framework/fuzz/corpus.tar.xz, which `run` unpacks and adds to, and `tidy` packs again. Prints a line for
 # each target, and exits with status 1 if one has found something: the input is then in
 # framework/fuzz/artifacts, and
-#   (cd framework && LD_LIBRARY_PATH=$PWD/core-lib cargo fuzz run TARGET INPUT)
+#   (cd framework && cargo fuzz run TARGET INPUT)
 # shows it. FUZZ_JOBS (1) is how many processes each target gets.
 
 set -euo pipefail
 cd "$(dirname "$0")/../framework"
-export LD_LIBRARY_PATH=$PWD/core-lib
 what=${1:-}
 jobs=${FUZZ_JOBS:-1}
 seconds=0

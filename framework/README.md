@@ -2120,10 +2120,23 @@ its memory was not watched; the sanitizer for addresses was off.
     scripts/test-guide.sh        # follows docs/getting-started.md from a clean clone
     scripts/test-data.sh         # those with PostgreSQL or NATS, and the load test of examples/crud
 
-The build script of `ironwire-core` links the library from the directory in
+The build script of `ironwire-core` takes the library from the directory in
 `IRONWIRE_CORE_LIB_DIR`. By default that is `framework/core-lib/`
 (`.cargo/config.toml`), where `build-core.sh` puts it.
 
-A program outside this workspace has to find the library when it starts, so
-it needs its own rpath (its build script gets the directory as
-`DEP_IRONWIRE_CORE_LIB_DIR`) or `LD_LIBRARY_PATH`.
+### One file to copy
+
+A program has the library inside, unchanged, so it is one file, and starts from any folder on x86-64 Linux with
+glibc 2.34 or later. It adds about 240 KB. At the first call, which is when the routes are read,
+`ironwire-core` puts the library in a file that is only in memory (`memfd_create`), and the system's
+loader takes it from there: nothing is written to a disk, and no folder is searched.
+
+That needs `memfd_create` and `/proc`, which a container of Docker has, also with a file system that is read-only,
+without capabilities and without a shell. Where the program may not have them (`vm.memfd_noexec=2`, or a seccomp
+filter), it stops at its start and says so. For such a system, build it with `IRONWIRE_CORE_LINK=dynamic`: it is then
+linked to `libironwire_core.so`, and finds that by its own rpath (its build script gets the folder
+as `DEP_IRONWIRE_CORE_LIB_DIR`) or by `LD_LIBRARY_PATH`. Without the variable, `LD_LIBRARY_PATH` changes nothing:
+another core takes another build. A static libc (`crt-static`, musl) is not possible either way.
+
+A call costs the same both ways: on the 120 heads of `corpus/heads/`, medians of 143.9 to 144.3 ns inside the
+program and 143.0 to 143.3 ns linked, in three runs of `examples/bench` each (2026-12-28).

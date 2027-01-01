@@ -20,7 +20,6 @@ mkdir -p "$out"
 
 (cd framework && cargo build --release --locked -q -p ironwire-web --examples) >&2
 examples=framework/target/release/examples
-export LD_LIBRARY_PATH=framework/core-lib
 
 PORT=${address#*:} ACCESS_LOG=false "$examples/demo" 2> "$out/server.log" &
 pid=$!

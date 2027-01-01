@@ -1,6 +1,7 @@
 //! Safe calls to Ironwire's HTTP parsers, router and response writers, which
 //! are Rattle code in the shared library `libironwire_core.so` (`ffi/` in this
-//! repository).
+//! repository). A program that uses this crate has that library inside, so it is
+//! one file to copy: it needs no other file, no rpath and no `LD_LIBRARY_PATH`.
 //!
 //! UNPROVEN. The functions that the library exports call proven Rattle crates,
 //! but nothing here is proven: not this wrapper, not those exports, and not the
@@ -10,6 +11,8 @@
 //! costs about 15 ns before it does anything, so prefer a function that does
 //! more at once, such as [`read_fields`].
 
+#[cfg(not(ironwire_core_dynamic))]
+mod embedded;
 mod lifecycle;
 mod raw;
 mod routes;
@@ -51,6 +54,11 @@ impl std::error::Error for Mismatch {}
 ///
 /// Every other function here checks it first, and panics on a mismatch. A
 /// program can call this when it starts, to stop with an error instead.
+///
+/// # Panics
+///
+/// If the library, which is inside the program, cannot be loaded: that needs
+/// `memfd_create` and `/proc`. So does every other function here.
 pub fn check_library() -> Result<(), Mismatch> {
     static SAME: OnceLock<bool> = OnceLock::new();
     let same = *SAME.get_or_init(|| {

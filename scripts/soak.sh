@@ -69,7 +69,7 @@ case ${1:-} in
     if [ ! -e "$folder/app/soak" ]; then
       umask 022
       mkdir -p "$folder/app" "$folder/results"
-      cp "$program" framework/core-lib/libironwire_core.so "$folder/app/"
+      cp "$program" "$folder/app/"
       git describe --always --dirty > "$folder/commit"
       "$folder/app/soak" certificate "$folder/app"
       # Read by a user of the containers that is not the one here. It is worth nothing elsewhere.
@@ -112,7 +112,7 @@ case ${1:-} in
     new=$folder/clients-${SOAK_COMMIT:-$(git describe --always --dirty)}
     umask 022
     mkdir -p "$new"
-    cp framework/target/release/soak framework/core-lib/libironwire_core.so "$folder/app/cert" "$new/"
+    cp framework/target/release/soak "$folder/app/cert" "$new/"
     ! exists "$name-load" || docker rm --force "$name-load" > /dev/null
     make_load "$new"
     docker start "$name-load" > /dev/null

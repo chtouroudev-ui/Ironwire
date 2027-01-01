@@ -18,7 +18,6 @@ if [ -z "$program" ]; then
   (cd framework && cargo build --release --locked -q -p ironwire-websocket --example echo) >&2
   program=framework/target/release/examples/echo
 fi
-export LD_LIBRARY_PATH=framework/core-lib
 
 folder=$(mktemp -d)
 servers=()

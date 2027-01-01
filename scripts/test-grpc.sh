@@ -12,4 +12,4 @@ container=$(docker create "$image")
 trap 'docker rm "$container" > /dev/null; rm -rf "$folder"' EXIT
 docker cp -q "$container:/bin/grpcurl" "$folder/grpcurl"
 cd framework
-GRPCURL="$folder/grpcurl" LD_LIBRARY_PATH="$PWD/core-lib" cargo test --locked -p ironwire-grpc --all-features --test calls -- --include-ignored
+GRPCURL="$folder/grpcurl" cargo test --locked -p ironwire-grpc --all-features --test calls -- --include-ignored

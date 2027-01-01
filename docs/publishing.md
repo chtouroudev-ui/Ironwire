@@ -13,7 +13,7 @@ The other crates of `framework/` keep `publish = false` for now.
 
 ## The prebuilt core in the package
 
-`ironwire-core` links `libironwire_core.so`, which Rattle builds and cargo
+`ironwire-core` puts into the program `libironwire_core.so`, which Rattle builds and cargo
 cannot. So its package on crates.io brings two files that are not in git
 (`.gitignore` leaves them out):
 

@@ -15,7 +15,7 @@ COPY --from=interface src/lib.rt ${IRONWIRE}/../ffi/src/lib.rt
 COPY . .
 RUN cargo build --release --locked \
  && mkdir /out \
- && cp target/release/starter ${IRONWIRE}/core-lib/libironwire_core.so /out/
+ && cp target/release/starter /out/
 
 FROM gcr.io/distroless/cc-debian13:nonroot
 COPY --from=build /out/ /app/

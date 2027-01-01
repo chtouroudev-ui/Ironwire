@@ -14,6 +14,13 @@ The proven core has changed: until the next release, the tests of `framework/` o
 
 - `framework/examples/expenses`: a whole application, for friends who share expenses, and a list of what the framework did not have for it.
 
+### Changed
+
+- `ironwire-core`: the proven core is inside the program, unchanged, so an application is
+  [one file to copy](framework/README.md#one-file-to-copy). `LD_LIBRARY_PATH` and an rpath do nothing for it any more. It needs
+  `memfd_create` and `/proc`; `IRONWIRE_CORE_LINK=dynamic` at build time links to the library as before.
+  [What you can remove](docs/upgrading.md#from-015-to-the-next-version).
+
 ### Fixed
 
 - The request-line parser reads HTTP/1.2 through HTTP/1.9 as HTTP/1.1 (#122).

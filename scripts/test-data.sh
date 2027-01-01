@@ -38,7 +38,6 @@ cargo test --locked -p ironwire-tenants --test data -- --include-ignored
 cargo test --locked -p ironwire-mcp --all-features -- --include-ignored
 cargo build --release --locked -p crud --bins --examples
 cd ..
-export LD_LIBRARY_PATH=framework/core-lib
 {
   echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "cpu: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | sed 's/^ //')"
