@@ -1,0 +1,299 @@
+// Which fields make an HTTP/2 request: names, values, pseudo-header fields and
+// fields that have no place in HTTP/2 (RFC 9113, sections 8.1 to 8.3).
+// HTTP/2, step 6.
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+use response::{all_tchar, field_ok};
+
+/// Whether the two are the same bytes.
+#[total]
+pub fn same(one: &[u8], two: &[u8]) -> bool
+    ensures { result ≡ specs.same one.now two.now }
+{
+    if one.len() != two.len() {
+        return false;
+    }
+    let mut i = 0;
+    for &a in one {
+        if two[i] != a {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether no byte is from A to Z.
+#[total]
+fn no_upper(buf: &[u8]) -> bool
+    ensures { result ≡ specs.no_upper buf.now }
+{
+    for &b in buf {
+        if b >= b'A' && b <= b'Z' {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether every byte is a visible one of ASCII, and none is `never`.
+#[total]
+fn visible(never: u8, buf: &[u8]) -> bool
+    ensures { result ≡ specs.visible never buf.now }
+{
+    for &b in buf {
+        if !(b >= 33 && b <= 126 && b != never) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether `buf` starts with `c`.
+#[total]
+fn starts_with(c: u8, buf: &[u8]) -> bool
+    ensures { result ≡ specs.starts_with c buf.now }
+{
+    if buf.len() == 0 {
+        return false;
+    }
+    buf[0] == c
+}
+
+/// What the name of a field stands for.
+#[derive(Copy, Clone, Drop, PartialEq)]
+pub enum Kind {
+    /// `:method`.
+    Method,
+    /// `:scheme`.
+    Scheme,
+    /// `:path`.
+    Path,
+    /// `:authority`.
+    Authority,
+    /// `te`, which may only say `trailers`.
+    Te,
+    /// A field about one HTTP/1.1 connection, such as `transfer-encoding`.
+    Banned,
+    /// Any other field without a colon in front.
+    Regular,
+    /// Any other name that starts with a colon.
+    Unknown,
+}
+
+/// Whether `name` is a field about one connection of HTTP/1.1 (section 8.2.2).
+#[total]
+fn is_banned(name: &[u8]) -> bool
+    ensures { result ≡ specs.is_banned name.now }
+{
+    same(b"connection", name)
+        || same(b"proxy-connection", name)
+        || same(b"keep-alive", name)
+        || same(b"transfer-encoding", name)
+        || same(b"upgrade", name)
+}
+
+/// What `name` stands for.
+#[total]
+pub fn kind(name: &[u8]) -> Kind
+    ensures { result ≡ specs.kind name.now }
+{
+    if starts_with(b':', name) {
+        if same(b":method", name) {
+            Kind::Method
+        } else if same(b":scheme", name) {
+            Kind::Scheme
+        } else if same(b":path", name) {
+            Kind::Path
+        } else if same(b":authority", name) {
+            Kind::Authority
+        } else {
+            Kind::Unknown
+        }
+    } else if same(b"te", name) {
+        Kind::Te
+    } else if is_banned(name) {
+        Kind::Banned
+    } else {
+        Kind::Regular
+    }
+}
+
+/// Whether `value` is a token, as a method is.
+#[total]
+fn is_token(value: &[u8]) -> bool
+    ensures { result ≡ specs.is_token value.now }
+{
+    value.len() > 0 && all_tchar(value)
+}
+
+/// Whether `value` may be a `:path`.
+#[total]
+fn is_path(value: &[u8]) -> bool
+    ensures { result ≡ specs.is_path value.now }
+{
+    same(b"*", value) || (starts_with(b'/', value) && visible(0, value))
+}
+
+/// Whether `value` may be an `:authority`.
+#[total]
+fn is_authority(value: &[u8]) -> bool
+    ensures { result ≡ specs.is_authority value.now }
+{
+    value.len() > 0 && visible(b'@', value)
+}
+
+/// Whether HTTP/1.1 could carry the field as it is, and its name is in lower case.
+#[total]
+fn is_plain(name: &[u8], value: &[u8]) -> bool
+    ensures { result ≡ specs.is_plain name.now value.now }
+{
+    field_ok(name, value) && no_upper(name)
+}
+
+/// Which fields of a request came already.
+#[derive(Copy, Clone, Drop)]
+pub struct Seen {
+    pub method: bool,
+    /// The method is CONNECT.
+    pub connect: bool,
+    pub scheme: bool,
+    pub path: bool,
+    pub authority: bool,
+    /// A field that is no pseudo-header field.
+    pub regular: bool,
+}
+
+/// Before the first field.
+#[total]
+pub fn start() -> Seen
+    ensures { result ≡ specs.start }
+{
+    Seen { method: false, connect: false, scheme: false, path: false, authority: false, regular: false }
+}
+
+/// Another field came that is no pseudo-header field.
+#[total]
+fn with_regular(seen: Seen) -> Seen
+    ensures { result ≡ specs.with_regular seen }
+{
+    Seen {
+        method: seen.method,
+        connect: seen.connect,
+        scheme: seen.scheme,
+        path: seen.path,
+        authority: seen.authority,
+        regular: true,
+    }
+}
+
+/// The next field of a request, or `None` if the request is malformed: a
+/// stream error, PROTOCOL_ERROR (0x01).
+#[total]
+pub fn field(seen: Seen, name: &[u8], value: &[u8]) -> Option<Seen>
+    ensures { result ≡ specs.field seen name.now value.now }
+{
+    match kind(name) {
+        Kind::Method => {
+            if !seen.regular && !seen.method && is_token(value) {
+                Some(Seen {
+                    method: true,
+                    connect: same(b"CONNECT", value),
+                    scheme: seen.scheme,
+                    path: seen.path,
+                    authority: seen.authority,
+                    regular: seen.regular,
+                })
+            } else {
+                None
+            }
+        }
+        Kind::Scheme => {
+            if !seen.regular && !seen.scheme && is_token(value) {
+                Some(Seen {
+                    method: seen.method,
+                    connect: seen.connect,
+                    scheme: true,
+                    path: seen.path,
+                    authority: seen.authority,
+                    regular: seen.regular,
+                })
+            } else {
+                None
+            }
+        }
+        Kind::Path => {
+            if !seen.regular && !seen.path && is_path(value) {
+                Some(Seen {
+                    method: seen.method,
+                    connect: seen.connect,
+                    scheme: seen.scheme,
+                    path: true,
+                    authority: seen.authority,
+                    regular: seen.regular,
+                })
+            } else {
+                None
+            }
+        }
+        Kind::Authority => {
+            if !seen.regular && !seen.authority && is_authority(value) {
+                Some(Seen {
+                    method: seen.method,
+                    connect: seen.connect,
+                    scheme: seen.scheme,
+                    path: seen.path,
+                    authority: true,
+                    regular: seen.regular,
+                })
+            } else {
+                None
+            }
+        }
+        Kind::Te => {
+            if same(b"trailers", value) { Some(with_regular(seen)) } else { None }
+        }
+        Kind::Banned => None,
+        Kind::Regular => {
+            if is_plain(name, value) { Some(with_regular(seen)) } else { None }
+        }
+        Kind::Unknown => None,
+    }
+}
+
+/// Whether the request has all that it needs, after its last field. If not, it
+/// is malformed too.
+#[total]
+pub fn finish(seen: Seen) -> bool
+    ensures { result ≡ specs.finish seen }
+{
+    if !seen.method {
+        return false;
+    }
+    if seen.connect {
+        seen.authority && !seen.scheme && !seen.path
+    } else {
+        seen.scheme && seen.path
+    }
+}
+
+/// Whether the field may come after the body. If not, the request is malformed.
+#[total]
+pub fn trailer(name: &[u8], value: &[u8]) -> bool
+    ensures { result ≡ specs.trailer name.now value.now }
+{
+    match kind(name) {
+        Kind::Method => false,
+        Kind::Scheme => false,
+        Kind::Path => false,
+        Kind::Authority => false,
+        Kind::Te => false,
+        Kind::Banned => false,
+        Kind::Regular => is_plain(name, value),
+        Kind::Unknown => false,
+    }
+}

@@ -12,6 +12,7 @@ Proven Rattle crates, one directory per building block; see
 - `hpack/`: the integers and strings of HPACK, which compresses the fields of HTTP/2, and the start of its field lines; no server uses it yet.
 - `huffman/`: the Huffman code of those strings; no server uses it yet.
 - `h2conn/`: the streams of an HTTP/2 connection and their limits; no server uses it yet.
+- `h2field/`: which fields make an HTTP/2 request; no server uses it yet.
 - `h2flow/`: the windows of HTTP/2 flow control; no server uses it yet.
 - `h2stream/`: the states of an HTTP/2 stream; no server uses it yet.
 - `hpackblock/`: a whole block of HPACK fields, with a bound; no server uses it yet.
