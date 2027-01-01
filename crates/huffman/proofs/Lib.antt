@@ -6,8 +6,9 @@ from std.Path use sym
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.huffman.crate.needs use
     decode-loop-left-preserved-goal, decode-returns-clause-complete-goal, decode-returns-clause-invalid-goal,
-    decode-returns-then-child-ge512-clause-invalid-goal, decode-returns-then-n-len-clause-too_long-goal,
+    decode-returns-clause-only-goal,    decode-returns-then-child-ge512-clause-invalid-goal, decode-returns-then-n-len-clause-too_long-goal,
     next-returns-goal
+from Rattle.huffman.crate.proofs.Code use same-text
 from Rattle.huffman.crate.proofs.Loop use
     element, fetched, finished, met-eos, no-room, unfinished, went-down, wrote
 from Rattle.huffman.specs.Walk use next, tree
@@ -75,6 +76,20 @@ decode-returns-clause-complete known = λ n is.
         rw (e, known.end-out)
           (finished known.args.src.now now.out known.args.out.old now.n now.node now.i now.c now.left
             known.if-left-gt0.is done way.if-node-lt8.is now.invariant)
+    | inr way ↦ absurd (cc (way.value-is, is))
+  ]
+
+pub decode-returns-clause-only {𝓁} : decode-returns-clause-only-goal {𝓁}
+decode-returns-clause-only known = λ n is text code.
+  let now = known.loop-left in
+  let done : length known.args.src.now ≤ now.i = omega (known.if-i-len.is, known.len.ensures.value) in
+  elim known.if-node-lt8.branch [
+    | inl way ↦
+        let e : n ≡ now.n = cc (way.value-is, is) in
+        rw (e, known.end-out)
+          (same-text known.args.src.now text _ code
+            (finished known.args.src.now now.out known.args.out.old now.n now.node now.i now.c now.left
+              known.if-left-gt0.is done way.if-node-lt8.is now.invariant).1)
     | inr way ↦ absurd (cc (way.value-is, is))
   ]
 

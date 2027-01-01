@@ -559,7 +559,7 @@ request over HTTP/2 meets proven code that it did not meet before.
    - The dynamic table, never larger than its limit (`add`, `resize` and `lookup` in the same crate;
      sections 2.3.2 and 4). (Done.)
    - A whole block of fields, with a bound on what it decodes to (`crates/hpackblock`,
-     [spec](docs/spec-hpackblock.md); sections 3, 4.2 and 6). (Done.) Left: a proof that each refusal is right.
+     [spec](docs/spec-hpackblock.md); sections 3, 4.2 and 6), and a proof that each refusal is right. (Done.)
 5. **Streams**, in three parts:
    - The states of one stream (`crates/h2stream`, [spec](docs/spec-h2stream.md); RFC 9113, section 5.1). (Done.)
    - The streams of a connection (`crates/h2conn`, [spec](docs/spec-h2conn.md); sections 5.1.1, 5.1.2, 6.10

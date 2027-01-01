@@ -26,7 +26,7 @@ which has no octet.
 ## What is proven of `decode(src, out)`
 
 - `Complete(n)`: `src` is the code of the first `n` bytes of `out`, and `n` is at
-  most the length of `out`.
+  most the length of `out`. `src` is the code of no other text.
 - `TooLong`: any text of which `src` is the code is longer than `out`. There may
   be none: what comes after the point where `out` was full is not looked at.
 - `Invalid`: `src` is the code of no text.
