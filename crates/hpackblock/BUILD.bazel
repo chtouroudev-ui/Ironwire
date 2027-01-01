@@ -1,0 +1,18 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# HTTP/2, step 4: a whole block of compressed fields (RFC 7541, section 3).
+rattle_library(
+    name = "hpackblock",
+    deps = [
+        "//crates/hpack",
+        "//crates/hpacktable",
+        "//crates/huffman",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "tests",
+    size = "small",
+    crate = ":hpackblock",
+)

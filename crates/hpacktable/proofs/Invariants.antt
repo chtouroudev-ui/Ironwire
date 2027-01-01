@@ -1,0 +1,33 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.hpacktable.crate.given use lookup-given, resize-given, write-given
+from Rattle.hpacktable.specs use Field, stored_all
+from Rattle.hpacktable.specs.Memory use Ahead, Kept
+from RattleGenerated.Prelude use List, drop, length, take, ◌++◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
+
+abbrev pub resize {𝓁} : resize-given {𝓁, _}
+resize = record {
+  loop-pos = λ now.
+    (now.pos ≤ length now.bytes.now)
+    × (now.pos + now.room ≤ now.limit)
+    × ((table : List Field) → now.bytes.now ≡ stored_all table → Kept now.bytes.now now.limit now.pos now.room table);
+  loop-pos-measure = λ now. length now.bytes - now.pos;
+}
+
+abbrev pub lookup {𝓁} : lookup-given {𝓁, _}
+lookup = record {
+  loop-pos = λ now.
+    (now.pos ≤ length now.bytes.now)
+    × ((table : List Field) → now.bytes.now ≡ stored_all table → Ahead now.bytes.now now.index now.pos now.left table);
+  loop-pos-measure = λ now. length now.bytes - now.pos;
+}
+
+-- `i` of the bytes are written.
+abbrev pub write {𝓁} : write-given {𝓁, _}
+write = record {
+  loop-i = λ now.
+    (now.out.old ≡ take now.at now.args.out.old ++ (take now.i now.bytes.now ++ drop (now.at + now.i) now.args.out.old))
+    × (now.i ≤ length now.bytes.now);
+  loop-i-measure = λ now. length now.bytes - now.i;
+}

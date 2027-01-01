@@ -1,0 +1,64 @@
+use super::*;
+
+fn check(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+fn some(window: Option<Window>) -> Window {
+    match window {
+        Some(window) => window,
+        None => abort(),
+    }
+}
+
+fn fine(given: Given) -> Window {
+    match given {
+        Given::Fine(window) => window,
+        _ => abort(),
+    }
+}
+
+#[test]
+fn data_and_updates() {
+    let window = some(take(start(65535), 65535));
+    check(window.room == 0);
+    // Nothing more fits but an empty frame.
+    check(matches!(take(window, 1), None) && matches!(take(window, 0), Some(_)));
+    check(fine(give(window, 1000)).room == 1000);
+    check(matches!(give(window, 0), Given::Zero));
+    // As large as it may be, and one byte more.
+    check(fine(give(window, MOST)).room == MOST);
+    check(matches!(give(start(1), MOST), Given::Over));
+}
+
+#[test]
+fn smaller_and_larger() {
+    // The example of section 6.9.2: 60 KB are sent, then the window becomes 16 KB.
+    let sent = some(take(start(65535), 60000));
+    let small = some(set_initial(sent, 16384));
+    check(small.room == 0 && small.debt == 60000 - 16384);
+    check(matches!(take(small, 1), None));
+    // Updates pay the debt first.
+    let paid = fine(give(small, 40000));
+    check(paid.room == 0 && paid.debt == 3616);
+    let open = fine(give(paid, 4000));
+    check(open.room == 384 && open.debt == 0);
+    // Back to where it was.
+    check(some(set_initial(small, 65535)).room == 5535);
+    // Too large, by itself or for this window.
+    check(matches!(set_initial(sent, MOST + 1), None));
+    check(matches!(set_initial(fine(give(start(10), 10)), MOST), None));
+}
+
+#[test]
+fn both_windows() {
+    let conn = start(65535);
+    let stream = start(20000);
+    check(sendable(conn, stream, 100000, 16384) == 16384);
+    let after = some(take(stream, 16384));
+    check(sendable(some(take(conn, 16384)), after, 83616, 16384) == 3616);
+    check(sendable(start(10), after, 83616, 16384) == 10);
+    check(sendable(conn, stream, 5, 16384) == 5);
+}

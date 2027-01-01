@@ -1,0 +1,246 @@
+-- The parts of a line, in the variables of the program.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, Some, [], cond, drop, eqb, false, leb, length, min, take, true, ℕ, ◌++◌, ◌+◌, ◌-◌,
+    ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, refl
+from native.List use
+    drop-drop, drop-take, drop_left, length-append, length-drop, length-take_of_le, take-add, take-take, take_left
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+from Rattle.hpack.specs use parse_line, parse_str
+from Rattle.hpack.types use Kind, Line, Str
+from Rattle.huffman.specs use IsCode
+from Rattle.hpacktable.specs use over
+from Rattle.hpackblock.specs use
+    Field, LineAt, LiteralAt, NameAt, TextAt, after_literal, field_at, keep, lengths, nth, static_name,
+    static_value, stored, stored_all
+
+-- ---- strings
+
+octets-length : (bytes : List ℕ) (s n : ℕ) → s + n ≤ length bytes → length (take n (drop s bytes)) ≡ n
+octets-length bytes s n h = length-take_of_le n (drop s bytes) (omega (h, length-drop s bytes))
+
+pub over-start : (old src new : List ℕ) (n : ℕ) → n ≡ length src → new ≡ over old 0 src → take n new ≡ src
+over-start old src new n l is = rw (l, is) (take_left src (drop (0 + length src) old))
+
+pub text-coded : (bytes src text : List ℕ) (max s n : ℕ) (h : Bool) (r : Str) → max ≡ length bytes
+  → r ≡ parse_str max bytes → r ≡ Str.Complete h s n → src ≡ take n (drop s bytes) → h ≡ true
+  → IsCode src text → TextAt bytes text (drop (s + n) bytes)
+text-coded bytes src text max s n h r m v c o t code =
+  let p : parse_str (length bytes) bytes ≡ Str.Complete true s n =
+    ap (λ x. parse_str x bytes) (sym m) ∙ sym v ∙ c ∙ ap (λ x. Str.Complete x s n) t in
+  let code2 = rw o at code in
+  rw p (code2, refl)
+
+pub text-plain : (bytes src old new : List ℕ) (max s n : ℕ) (h : Bool) (r : Str) → max ≡ length bytes
+  → r ≡ parse_str max bytes → r ≡ Str.Complete h s n → src ≡ take n (drop s bytes) → h ≡ false
+  → s + n ≤ length bytes → new ≡ over old 0 src → TextAt bytes (take n new) (drop (s + n) bytes)
+text-plain bytes src old new max s n h r m v c o t fits w =
+  let p : parse_str (length bytes) bytes ≡ Str.Complete false s n =
+    ap (λ x. parse_str x bytes) (sym m) ∙ sym v ∙ c ∙ ap (λ x. Str.Complete x s n) t in
+  let l : n ≡ length src = sym (octets-length bytes s n fits) ∙ ap length (sym o) in
+  let done : take n (drop s bytes) ≡ take n new = sym o ∙ sym (over-start old src new n l w) in
+  rw p (done, refl)
+
+-- ---- a field of the tables
+
+pub both-is : (old w1 w2 name value : List ℕ) (n v : ℕ) → n ≡ length name → v ≡ length value
+  → w1 ≡ over old 0 name → w2 ≡ over w1 n value → take (n + v) w2 ≡ name ++ value
+both-is old w1 w2 name value n v nn vv e1 e2 =
+  let t : take n w1 ≡ name = over-start old name w1 n nn e1 in
+  let rest = drop (n + length value) w1 in
+  let e : w2 ≡ (name ++ value) ++ rest =
+    e2 ∙ ap (λ x. x ++ (value ++ rest)) t ∙ sym (append_assoc name value rest) in
+  let l : n + v ≡ length (name ++ value) = omega (nn, vv, length-append name value) in
+  ap (take (n + v)) e ∙ ap (λ k. take k ((name ++ value) ++ rest)) l ∙ take_left (name ++ value) rest
+
+abbrev pub Gives : ℕ → Bool → List Field → (n v : ℕ) → List ℕ → Type 0
+Gives i whole fields n v new =
+  (f : Field) × (field_at i fields ≡ Some f) × (n ≡ length f.0) × (v ≡ length (cond whole f.1 []))
+  × (take (n + v) new ≡ f.0 ++ cond whole f.1 [])
+
+abbrev Both : (n v : ℕ) (name value new : List ℕ) → Type 0
+Both n v name value new = (n ≡ length name) × (v ≡ length value) × (take (n + v) new ≡ name ++ value)
+
+gives : (i : ℕ) (whole : Bool) (fields : List Field) (n v : ℕ) (new name value : List ℕ) (f : Field)
+  → field_at i fields ≡ Some f → name ≡ f.0 → value ≡ cond whole f.1 [] → Both n v name value new
+  → Gives i whole fields n v new
+gives i whole fields n v new name value f at en ev (nn, vv, t) =
+  (f, at, nn ∙ ap length en, vv ∙ ap length ev, t ∙ ap (λ x. x ++ value) en ∙ ap (λ x. f.0 ++ x) ev)
+
+pub gives-static : (i : ℕ) (whole : Bool) (fields : List Field) (n v : ℕ) (new name value : List ℕ)
+  → (i ≡ 0 → ⊥) → i ≤ 61 → name ≡ static_name i → value ≡ cond whole (static_value i) []
+  → n ≡ length name → v ≡ length value → take (n + v) new ≡ name ++ value → Gives i whole fields n v new
+gives-static i whole fields n v new name value z low en ev nn vv t =
+  let a : eqb i 0 ≡ false = grind z in
+  let b : leb i 61 ≡ true = grind low in
+  gives i whole fields n v new name value (static_name i, static_value i) (rw (a, b) refl) en ev (nn, vv, t)
+
+pub gives-dynamic : (i : ℕ) (whole : Bool) (fields : List Field) (n v : ℕ) (new name value : List ℕ)
+  (table rest after : List ℕ) (s n0 v0 : ℕ) → 61 < i
+  → nth (i - 62) fields ≡ Some (take n0 (drop s table), take v0 (drop (s + n0) table))
+  → rest ≡ drop s table → after ≡ drop n0 rest → name ≡ take n0 rest → value ≡ cond whole (take v0 after) []
+  → n ≡ length name → v ≡ length value → take (n + v) new ≡ name ++ value → Gives i whole fields n v new
+gives-dynamic i whole fields n v new name value table rest after s n0 v0 high at er ea en ev nn vv t =
+  let a : eqb i 0 ≡ false = grind high in
+  let b : leb i 61 ≡ false = grind high in
+  let c : after ≡ drop (s + n0) table = ea ∙ ap (drop n0) er ∙ drop-drop n0 s table in
+  gives i whole fields n v new name value (take n0 (drop s table), take v0 (drop (s + n0) table))
+    (rw (a, b) at) (en ∙ ap (take n0) er) (ev ∙ ap (λ x. cond whole (take v0 x) []) c) (nn, vv, t)
+
+-- ---- the lengths in front
+
+drop-front : (old sub : List ℕ) (k : ℕ) → k ≤ length old → drop k (take k old ++ sub) ≡ sub
+drop-front old sub k h =
+  ap (λ n. drop n (take k old ++ sub)) (sym (length-take_of_le k old h)) ∙ drop_left (take k old) sub
+
+pub framed : (old whole sub final name value : List ℕ) (n v : ℕ) → 4 ≤ length old
+  → whole ≡ take 4 old ++ sub → final ≡ lengths n v ++ drop 4 whole → n ≡ length name → v ≡ length value
+  → take (n + v) sub ≡ name ++ value → take (4 + n + v) final ≡ stored (name, value)
+framed old whole sub final name value n v room ew ef nn vv t =
+  let d : drop 4 whole ≡ sub = ap (drop 4) ew ∙ drop-front old sub 4 room in
+  let f : final ≡ lengths n v ++ sub = ef ∙ ap (λ x. lengths n v ++ x) d in
+  let a : 4 + n + v ≡ 4 + (n + v) = omega in
+  let l : lengths n v ≡ lengths (length name) (length value) = rw (nn, vv) refl in
+  ap (λ k. take k final) a ∙ ap (take (4 + (n + v))) f ∙ take-add 4 (n + v) (lengths n v ++ sub)
+  ∙ ap (λ x. lengths n v ++ x) t ∙ ap (λ x. x ++ (name ++ value)) l
+
+pub indexed-written : (i : ℕ) (fields : List Field) (n v e : ℕ) (old whole sub final : List ℕ)
+  → 4 ≤ length old → whole ≡ take 4 old ++ sub → final ≡ lengths n v ++ drop 4 whole → e ≡ 0
+  → Gives i true fields n v sub
+  → (f : Field) × (field_at i fields ≡ Some f) × (e ≡ 0) × (take (4 + n + v) final ≡ stored f)
+indexed-written i fields n v e old whole sub final room ew ef z (f, at, nn, vv, t) =
+  (f, at, z, framed old whole sub final f.0 f.1 n v room ew ef nn vv t)
+
+-- ---- a literal field
+
+-- Its name is written: `n` bytes from the fourth byte of `out` on.
+abbrev pub Named : ℕ → List Field → List ℕ → (e n : ℕ) → List ℕ → Type 0
+Named i fields buf e n out =
+  (name : List ℕ) × NameAt i fields buf name (drop e buf) × (name ≡ take n (drop 4 out)) × (length name ≡ n)
+
+pub named-string : (i : ℕ) (fields : List Field) (buf old out sub : List ℕ) (e n : ℕ) → i ≡ 0
+  → 4 ≤ length old → out ≡ take 4 old ++ sub → n ≤ length sub → TextAt buf (take n sub) (drop e buf)
+  → Named i fields buf e n out
+named-string i fields buf old out sub e n z room eo fits text =
+  let d : drop 4 out ≡ sub = ap (drop 4) eo ∙ drop-front old sub 4 room in
+  (take n sub, rw z text, ap (take n) (sym d), length-take_of_le n sub fits)
+
+name-known : (i : ℕ) (fields : List Field) (buf : List ℕ) (f : Field) → (i ≡ 0 → ⊥) → field_at i fields ≡ Some f
+  → NameAt i fields buf f.0 (drop 0 buf)
+name-known zero fields buf f z at = absurd (z refl)
+name-known (suc k) fields buf f z at = (f.1, at, refl)
+
+pub named-known : (i : ℕ) (fields : List Field) (buf old out sub : List ℕ) (e n v : ℕ) → (i ≡ 0 → ⊥)
+  → 4 ≤ length old → out ≡ take 4 old ++ sub → e ≡ 0 → Gives i false fields n v sub → Named i fields buf e n out
+named-known i fields buf old out sub e n v z room eo ee (f, at, nn, vv, t) =
+  let d : drop 4 out ≡ sub = ap (drop 4) eo ∙ drop-front old sub 4 room in
+  let k : n ≡ n + v = omega vv in
+  let name : f.0 ≡ take n (drop 4 out) =
+    sym (append-nil f.0) ∙ sym t ∙ ap (λ x. take x sub) (sym k) ∙ ap (take n) (sym d) in
+  (f.0, rw ee (name-known i fields buf f z at), name, sym nn)
+
+pub literal-written : (i : ℕ) (fields : List Field) (buf after out whole sub final : List ℕ) (e d n v : ℕ)
+  → 4 ≤ length out → after ≡ drop e buf → whole ≡ take (4 + n) out ++ sub
+  → final ≡ lengths n v ++ drop 4 whole → v ≤ length sub → TextAt after (take v sub) (drop d after)
+  → Named i fields buf e n out
+  → (f : Field) × (n ≡ length f.0) × (v ≡ length f.1) × LiteralAt i fields buf f (drop (e + d) buf)
+  × (take (4 + n + v) final ≡ stored f)
+literal-written i fields buf after out whole sub final e d n v room ea ew ef fits text (name, at, is, l) =
+  let value = take v sub in
+  let lv : v ≡ length value = sym (length-take_of_le v sub fits) in
+  let w : whole ≡ take 4 out ++ (name ++ sub) =
+    ew ∙ ap (λ x. x ++ sub) (take-add 4 n out) ∙ append_assoc (take 4 out) (take n (drop 4 out)) sub
+    ∙ ap (λ x. take 4 out ++ (x ++ sub)) (sym is) in
+  let t : take (n + v) (name ++ sub) ≡ name ++ value =
+    ap (λ k. take (k + v) (name ++ sub)) (sym l) ∙ take-add (length name) v (name ++ sub)
+    ∙ ap (λ x. x ++ take v (drop (length name) (name ++ sub))) (take_left name sub)
+    ∙ ap (λ x. name ++ take v x) (drop_left name sub) in
+  let text2 = rw ea at text in
+  let text3 = rw (drop-drop d e buf) at text2 in
+  ((name, value), sym l, lv, (drop e buf, at, text3),
+    framed out whole (name ++ sub) final name value n v room w ef (sym l) lv t)
+
+-- ---- the field that a literal adds to the table
+
+below : (n v : ℕ) → min n (n + v) ≡ n
+below n v = omega
+
+field-parts : (out : List ℕ) (n v : ℕ) (f : Field) → take (4 + n + v) out ≡ stored f
+  → take (n + v) (drop 4 out) ≡ f.0 ++ f.1
+field-parts out n v f t =
+  let a : 4 + n + v - 4 ≡ n + v = omega in
+  ap (λ k. take k (drop 4 out)) (sym a) ∙ sym (drop-take 4 (4 + n + v) out) ∙ ap (drop 4) t
+
+pub field-name : (out field name : List ℕ) (n v : ℕ) (f : Field) → n ≡ length f.0
+  → take (4 + n + v) out ≡ stored f → field ≡ drop 4 out → name ≡ take n field → name ≡ f.0
+field-name out field name n v f nn t ef en =
+  let p = field-parts out n v f t in
+  en ∙ ap (take n) ef ∙ ap (λ k. take k (drop 4 out)) (sym (below n v))
+  ∙ sym (take-take n (n + v) (drop 4 out)) ∙ ap (take n) p ∙ ap (λ k. take k (f.0 ++ f.1)) nn ∙ take_left f.0 f.1
+
+pub field-value : (out field after value : List ℕ) (n v : ℕ) (f : Field) → n ≡ length f.0
+  → take (4 + n + v) out ≡ stored f → field ≡ drop 4 out → after ≡ drop n field → value ≡ take v after
+  → value ≡ f.1
+field-value out field after value n v f nn t ef ea ev =
+  let p = field-parts out n v f t in
+  let a : n + v - n ≡ v = omega in
+  ev ∙ ap (take v) (ea ∙ ap (drop n) ef) ∙ ap (λ k. take k (drop n (drop 4 out))) (sym a)
+  ∙ sym (drop-take n (n + v) (drop 4 out)) ∙ ap (drop n) p ∙ ap (λ k. drop k (f.0 ++ f.1)) nn ∙ drop_left f.0 f.1
+
+pub added : (kind : Kind) (limit : ℕ) (f : Field) (table : List Field) (name value store : List ℕ)
+  → kind ≡ Kind.Add → name ≡ f.0 → value ≡ f.1
+  → store ≡ stored_all (keep limit ((name, value) ∷ table)) → store ≡ stored_all (after_literal kind limit f table)
+added kind limit f table name value store k en ev is = let is2 = rw (en, ev) at is in rw k is2
+
+pub not-added : (kind other : Kind) (limit : ℕ) (f : Field) (table : List Field) (store : List ℕ) → kind ≡ other
+  → after_literal other limit f table ≡ table → store ≡ stored_all table
+  → store ≡ stored_all (after_literal kind limit f table)
+not-added kind other limit f table store k same is = is ∙ ap stored_all (sym (rw k same))
+
+pub resized : (store bytes : List ℕ) (used r limit : ℕ) (table : List Field) → used ≤ length store
+  → bytes ≡ take used store → r ≤ length bytes → take r bytes ≡ stored_all (keep limit table)
+  → take r store ≡ stored_all (keep limit table)
+resized store bytes used r limit table u eb h is =
+  let l : r ≤ used = omega (h, ap length eb, length-take_of_le used store u) in
+  let m : min r used ≡ r = omega l in
+  ap (λ k. take k store) (sym m) ∙ sym (take-take r used store) ∙ ap (take r) (sym eb) ∙ is
+
+-- ---- a line
+
+pub line-indexed : (max : ℕ) (fresh : Bool) (limit : ℕ) (table : List Field) (bytes : List ℕ) (r : Line) (i e : ℕ)
+  (f : Field) → r ≡ parse_line bytes → r ≡ Line.Indexed i e → field_at i table ≡ Some f
+  → LineAt max (fresh, limit, table) bytes (f ∷ []) (false, limit, table) (drop e bytes)
+line-indexed max fresh limit table bytes r i e f v is at =
+  let p : parse_line bytes ≡ Line.Indexed i e = sym v ∙ is in
+  rw p (f, at, refl, refl, refl)
+
+pub line-literal : (max : ℕ) (fresh : Bool) (limit : ℕ) (table : List Field) (bytes after : List ℕ) (r : Line)
+  (kind : Kind) (i e d : ℕ) (f : Field) → r ≡ parse_line bytes → r ≡ Line.Literal kind i e
+  → after ≡ drop e bytes → LiteralAt i table after f (drop d after)
+  → LineAt max (fresh, limit, table) bytes (f ∷ []) (false, limit, after_literal kind limit f table)
+    (drop (e + d) bytes)
+line-literal max fresh limit table bytes after r kind i e d f v is ea lit =
+  let p : parse_line bytes ≡ Line.Literal kind i e = sym v ∙ is in
+  let lit2 = rw ea at lit in
+  let lit3 = rw (drop-drop d e bytes) at lit2 in
+  rw p (f, lit3, refl, refl)
+
+pub line-resize : (max : ℕ) (fresh : Bool) (limit : ℕ) (table : List Field) (bytes : List ℕ) (r : Line) (l e : ℕ)
+  → r ≡ parse_line bytes → r ≡ Line.Resize l e → fresh ≡ true → l ≤ max
+  → LineAt max (fresh, limit, table) bytes [] (fresh, l, keep l table) (drop e bytes)
+line-resize max fresh limit table bytes r l e v is first low =
+  let p : parse_line bytes ≡ Line.Resize l e = sym v ∙ is in
+  rw p (first, low, refl, ap (λ x. (x, l, keep l table)) first, refl)
+
+-- ---- the output of a block
+
+pub grown : (out whole sub : List ℕ) (n m : ℕ) → n ≤ length out → whole ≡ take n out ++ sub
+  → take (n + m) whole ≡ take n out ++ take m sub
+grown out whole sub n m h is =
+  let l = length-take_of_le n out h in
+  let a : take n whole ≡ take n out =
+    ap (take n) is ∙ ap (λ k. take k (take n out ++ sub)) (sym l) ∙ take_left (take n out) sub in
+  let b : drop n whole ≡ sub = ap (drop n) is ∙ drop-front out sub n h in
+  take-add n m whole ∙ ap (λ x. x ++ take m (drop n whole)) a ∙ ap (λ x. take n out ++ take m x) b

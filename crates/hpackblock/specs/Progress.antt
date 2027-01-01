@@ -1,0 +1,14 @@
+-- Where the program is in a block. No contract of the crate names this: it is
+-- for proofs/Invariants.antt.
+
+from RattleGenerated.Prelude use Bool, List, drop, ℕ, ◌++◌, ◌≡◌
+from Rattle.hpackblock.specs use Field, Lines, State, stored_all
+
+-- The lines before `pos` gave the fields `front`, which are in `out`, and left
+-- the dynamic table in `store`: however the lines after them read, the whole
+-- block reads as `front` and then what they give.
+abbrev pub Read : ℕ → State → List ℕ → (pos : ℕ) → Bool → ℕ → List ℕ → List ℕ → Type 0
+Read max start block pos fresh limit out store =
+  (front : List Field) × (table : List Field) × (out ≡ stored_all front) × (store ≡ stored_all table)
+  × ((k : ℕ) (more : List Field) (t : State) → Lines max k (fresh, limit, table) (drop pos block) more t
+    → (j : ℕ) × Lines max j start block (front ++ more) t)

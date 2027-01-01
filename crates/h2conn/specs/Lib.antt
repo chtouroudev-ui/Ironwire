@@ -1,0 +1,69 @@
+-- The specification of the streams of one HTTP/2 connection, as its server
+-- counts them (RFC 9113, sections 4.3, 5.1.1, 5.1.2, 6.10 and 10.5).
+-- docs/spec-h2conn.md explains it in plain English.
+
+pub mod History
+pub mod Allows
+
+from RattleGenerated.Prelude use
+    Bool, None, Option, Some, cond, eqb, false, leb, ltb, min, true, ℕ, ◌%◌, ◌&&◌, ◌+◌, ◌-◌
+from Rattle.h2conn.types use Conn, Event, Failure, Limits, Step
+
+abbrev pub start : Limits → Conn
+start limits = record { last = 0; active = 0; spare = limits.resets; block = 0; room = 0 }
+
+-- What is left of `room` after a part of a field block. The head of its frame
+-- counts too, so that empty parts have an end.
+abbrev pub spend : ℕ → ℕ → Option ℕ
+spend room size = cond (leb (size + 9) room) (Some (room - (size + 9))) None
+
+-- A field block on stream `id` goes on, with `left` bytes to go, or is done.
+abbrev pub part : Conn → ℕ → ℕ → Bool → Conn
+part conn id left done =
+  record { last = conn.last; active = conn.active; spare = conn.spare; block = cond done 0 id; room = cond done 0 left }
+
+-- One reset less to spare, on a stream that was open or not.
+abbrev pub reset : Conn → Bool → Step
+reset conn live =
+  cond (eqb conn.spare 0) (Step.Fail Failure.Calm)
+    (Step.Go (record {
+      last = conn.last; active = conn.active - cond live 1 0; spare = conn.spare - 1;
+      block = conn.block; room = conn.room
+    }))
+
+-- HEADERS on stream `id`: one that was used, a new one, or one too many.
+abbrev pub enter : Limits → Conn → ℕ → Step
+enter limits conn id =
+  cond (leb id conn.last) (Step.Known conn)
+    (cond (ltb conn.active limits.streams)
+      (Step.Open (record {
+        last = id; active = conn.active + 1; spare = conn.spare; block = conn.block; room = conn.room
+      }))
+      (cond (eqb conn.spare 0) (Step.Fail Failure.Calm)
+        (Step.Full (record {
+          last = id; active = conn.active; spare = conn.spare - 1; block = conn.block; room = conn.room
+        }))))
+
+abbrev pub begin : Limits → Conn → ℕ → Bool → Option ℕ → Step
+begin limits conn id done (Some left) = enter limits (part conn id left done) id
+begin limits conn id done None = Step.Fail Failure.Calm
+
+abbrev pub continue : Conn → ℕ → Bool → Option ℕ → Step
+continue conn id done (Some left) = Step.Go (part conn id left done)
+continue conn id done None = Step.Fail Failure.Calm
+
+abbrev pub step : Limits → Conn → Event → Step
+step limits conn (Event.Headers id size done) =
+  cond (eqb conn.block 0 && eqb (id % 2) 1) (begin limits conn id done (spend limits.block size))
+    (Step.Fail Failure.Protocol)
+step limits conn (Event.Continuation id size done) =
+  cond (eqb conn.block 0) (Step.Fail Failure.Protocol)
+    (cond (eqb id conn.block) (continue conn id done (spend conn.room size)) (Step.Fail Failure.Protocol))
+step limits conn Event.Other = cond (eqb conn.block 0) (Step.Go conn) (Step.Fail Failure.Protocol)
+step limits conn (Event.Gone live) = cond (eqb conn.block 0) (reset conn live) (Step.Fail Failure.Protocol)
+step limits conn (Event.Reset live) = reset conn live
+step limits conn Event.Ended =
+  Step.Go (record {
+    last = conn.last; active = conn.active - 1; spare = min limits.resets (conn.spare + 1);
+    block = conn.block; room = conn.room
+  })

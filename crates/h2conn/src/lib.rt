@@ -1,0 +1,179 @@
+// The streams of one HTTP/2 connection, as its server counts them: their
+// numbers, how many are open, how many were reset, and field blocks in several
+// frames (RFC 9113, sections 4.3, 5.1.1, 5.1.2, 6.10 and 10.5). HTTP/2, step 5.
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+/// What one connection may use.
+#[derive(Copy, Clone, Drop)]
+pub struct Limits {
+    /// How many streams may be open at once.
+    pub streams: usize,
+    /// How many more streams may be reset than ended well.
+    pub resets: usize,
+    /// How many bytes one field block may take, with the 9 of the head of each
+    /// of its frames.
+    pub block: usize,
+}
+
+/// Where a connection is.
+#[derive(Copy, Clone, Drop)]
+pub struct Conn {
+    /// The highest number that a stream had, or 0.
+    pub last: usize,
+    /// How many streams are open.
+    pub active: usize,
+    /// How many streams may still be reset.
+    pub spare: usize,
+    /// The stream whose field block goes on in the next frame, or 0.
+    pub block: usize,
+    /// How many bytes that block may still take.
+    pub room: usize,
+}
+
+/// What happened.
+#[derive(Copy, Clone, Drop)]
+pub enum Event {
+    /// `Headers(id, size, done)`: HEADERS on stream `id`, with `size` bytes after its head,
+    /// and END_HEADERS if `done`.
+    Headers(usize, usize, bool),
+    /// CONTINUATION, in the same way.
+    Continuation(usize, usize, bool),
+    /// Any other frame from the client but RST_STREAM.
+    Other,
+    /// RST_STREAM from the client; true if the stream was open.
+    Gone(bool),
+    /// The server resets a stream; true if it was open.
+    Reset(bool),
+    /// An open stream ended on both sides, without a reset.
+    Ended,
+}
+
+/// Why the connection ends.
+#[derive(Copy, Clone, Drop, PartialEq)]
+pub enum Failure {
+    /// PROTOCOL_ERROR (0x01).
+    Protocol,
+    /// ENHANCE_YOUR_CALM (0x0b): over a limit.
+    Calm,
+}
+
+/// What to do.
+#[derive(Copy, Clone, Drop)]
+pub enum Step {
+    /// A new stream begins.
+    Open(Conn),
+    /// HEADERS on a stream that began before, or that was passed over. What they
+    /// mean depends on its state (`h2stream`).
+    Known(Conn),
+    /// Too many streams are open: refuse this one, with RST_STREAM and
+    /// REFUSED_STREAM (0x07). That reset is counted here. Its field block still has to go
+    /// through HPACK.
+    Full(Conn),
+    /// Go on.
+    Go(Conn),
+    /// End the connection.
+    Fail(Failure),
+}
+
+/// A connection where nothing came yet.
+#[total]
+pub fn start(limits: Limits) -> Conn
+    ensures { result ≡ specs.start limits }
+{
+    Conn { last: 0, active: 0, spare: limits.resets, block: 0, room: 0 }
+}
+
+/// What is left of `room` after a frame with `size` bytes after its head.
+#[total]
+fn spend(room: usize, size: usize) -> Option<usize>
+    ensures { result ≡ specs.spend room size }
+{
+    if room >= 9 && size <= room - 9 { Some(room - 9 - size) } else { None }
+}
+
+/// A field block on stream `id` goes on, with `left` bytes to go, or is done.
+#[total]
+fn part(conn: Conn, id: usize, left: usize, done: bool) -> Conn
+    ensures { result ≡ specs.part conn id left done }
+{
+    if done {
+        Conn { last: conn.last, active: conn.active, spare: conn.spare, block: 0, room: 0 }
+    } else {
+        Conn { last: conn.last, active: conn.active, spare: conn.spare, block: id, room: left }
+    }
+}
+
+/// One stream is reset, which was open or not.
+#[total]
+fn reset(conn: Conn, live: bool) -> Step
+    ensures { result ≡ specs.reset conn live }
+{
+    if conn.spare == 0 {
+        return Step::Fail(Failure::Calm);
+    }
+    let active = if live && conn.active > 0 { conn.active - 1 } else { conn.active };
+    Step::Go(Conn { last: conn.last, active, spare: conn.spare - 1, block: conn.block, room: conn.room })
+}
+
+/// HEADERS on stream `id`, whose field block `conn` already counts.
+#[total]
+fn enter(limits: Limits, conn: Conn, id: usize) -> Step
+    ensures { result ≡ specs.enter limits conn id }
+{
+    if id <= conn.last {
+        Step::Known(conn)
+    } else if conn.active < limits.streams {
+        Step::Open(Conn { last: id, active: conn.active + 1, spare: conn.spare, block: conn.block, room: conn.room })
+    } else if conn.spare == 0 {
+        Step::Fail(Failure::Calm)
+    } else {
+        Step::Full(Conn { last: id, active: conn.active, spare: conn.spare - 1, block: conn.block, room: conn.room })
+    }
+}
+
+/// What to do when `event` happens.
+#[total]
+pub fn step(limits: Limits, conn: Conn, event: Event) -> Step
+    ensures { result ≡ specs.step limits conn event }
+{
+    match event {
+        Event::Headers(id, size, done) => {
+            if conn.block == 0 && id % 2 == 1 {
+                match spend(limits.block, size) {
+                    Some(left) => enter(limits, part(conn, id, left, done), id),
+                    None => Step::Fail(Failure::Calm),
+                }
+            } else {
+                Step::Fail(Failure::Protocol)
+            }
+        }
+        Event::Continuation(id, size, done) => {
+            if conn.block == 0 {
+                Step::Fail(Failure::Protocol)
+            } else if id == conn.block {
+                match spend(conn.room, size) {
+                    Some(left) => Step::Go(part(conn, id, left, done)),
+                    None => Step::Fail(Failure::Calm),
+                }
+            } else {
+                Step::Fail(Failure::Protocol)
+            }
+        }
+        Event::Other => {
+            if conn.block == 0 { Step::Go(conn) } else { Step::Fail(Failure::Protocol) }
+        }
+        Event::Gone(live) => {
+            if conn.block == 0 { reset(conn, live) } else { Step::Fail(Failure::Protocol) }
+        }
+        Event::Reset(live) => reset(conn, live),
+        Event::Ended => {
+            let active = if conn.active > 0 { conn.active - 1 } else { 0 };
+            let spare = if conn.spare < limits.resets { conn.spare + 1 } else { limits.resets };
+            Step::Go(Conn { last: conn.last, active, spare, block: conn.block, room: conn.room })
+        }
+    }
+}

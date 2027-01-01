@@ -1,0 +1,121 @@
+use super::*;
+
+fn check(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+fn is_field(i: usize, name: &[u8], value: &[u8]) -> bool {
+    1 <= i && i <= FIELDS && static_name(i) == name && static_value(i) == value
+}
+
+// The whole of RFC 7541, appendix A, in letters.
+#[test]
+fn fields() {
+    check(is_field(1, b":authority", b""));
+    check(is_field(2, b":method", b"GET"));
+    check(is_field(3, b":method", b"POST"));
+    check(is_field(4, b":path", b"/"));
+    check(is_field(5, b":path", b"/index.html"));
+    check(is_field(6, b":scheme", b"http"));
+    check(is_field(7, b":scheme", b"https"));
+    check(is_field(8, b":status", b"200"));
+    check(is_field(9, b":status", b"204"));
+    check(is_field(10, b":status", b"206"));
+    check(is_field(11, b":status", b"304"));
+    check(is_field(12, b":status", b"400"));
+    check(is_field(13, b":status", b"404"));
+    check(is_field(14, b":status", b"500"));
+    check(is_field(15, b"accept-charset", b""));
+    check(is_field(16, b"accept-encoding", b"gzip, deflate"));
+    check(is_field(17, b"accept-language", b""));
+    check(is_field(18, b"accept-ranges", b""));
+    check(is_field(19, b"accept", b""));
+    check(is_field(20, b"access-control-allow-origin", b""));
+    check(is_field(21, b"age", b""));
+    check(is_field(22, b"allow", b""));
+    check(is_field(23, b"authorization", b""));
+    check(is_field(24, b"cache-control", b""));
+    check(is_field(25, b"content-disposition", b""));
+    check(is_field(26, b"content-encoding", b""));
+    check(is_field(27, b"content-language", b""));
+    check(is_field(28, b"content-length", b""));
+    check(is_field(29, b"content-location", b""));
+    check(is_field(30, b"content-range", b""));
+    check(is_field(31, b"content-type", b""));
+    check(is_field(32, b"cookie", b""));
+    check(is_field(33, b"date", b""));
+    check(is_field(34, b"etag", b""));
+    check(is_field(35, b"expect", b""));
+    check(is_field(36, b"expires", b""));
+    check(is_field(37, b"from", b""));
+    check(is_field(38, b"host", b""));
+    check(is_field(39, b"if-match", b""));
+    check(is_field(40, b"if-modified-since", b""));
+    check(is_field(41, b"if-none-match", b""));
+    check(is_field(42, b"if-range", b""));
+    check(is_field(43, b"if-unmodified-since", b""));
+    check(is_field(44, b"last-modified", b""));
+    check(is_field(45, b"link", b""));
+    check(is_field(46, b"location", b""));
+    check(is_field(47, b"max-forwards", b""));
+    check(is_field(48, b"proxy-authenticate", b""));
+    check(is_field(49, b"proxy-authorization", b""));
+    check(is_field(50, b"range", b""));
+    check(is_field(51, b"referer", b""));
+    check(is_field(52, b"refresh", b""));
+    check(is_field(53, b"retry-after", b""));
+    check(is_field(54, b"server", b""));
+    check(is_field(55, b"set-cookie", b""));
+    check(is_field(56, b"strict-transport-security", b""));
+    check(is_field(57, b"transfer-encoding", b""));
+    check(is_field(58, b"user-agent", b""));
+    check(is_field(59, b"vary", b""));
+    check(is_field(60, b"via", b""));
+    check(is_field(61, b"www-authenticate", b""));
+}
+
+fn is_entry(bytes: &[u8], index: usize, name: &[u8], value: &[u8]) -> bool {
+    match lookup(bytes, index) {
+        Entry::At(s, n, v) => {
+            if s + n + v <= bytes.len() {
+                let rest = &bytes[s..];
+                let after = &rest[n..];
+                &rest[..n] == name && &after[..v] == value
+            } else {
+                false
+            }
+        }
+        Entry::Missing => false,
+    }
+}
+
+// RFC 7541, appendix C.5: the table of 256 of a server's first three answers.
+#[test]
+fn dynamic() {
+    let mut store = [0u8; 256];
+    let date = b"Mon, 21 Oct 2013 20:13:21 GMT";
+    let place = b"https://www.example.com";
+    let mut used = add(&mut store, 0, 256, b":status", b"302");
+    used = add(&mut store, used, 256, b"cache-control", b"private");
+    used = add(&mut store, used, 256, b"date", date);
+    used = add(&mut store, used, 256, b"location", place);
+    // 222 of 256: four fields of 42, 52, 65 and 63, each stored in 28 fewer.
+    check(used == 222 - 4 * 28);
+    check(is_entry(&store[..used], 0, b"location", place) && is_entry(&store[..used], 1, b"date", date));
+    check(is_entry(&store[..used], 2, b"cache-control", b"private"));
+    check(is_entry(&store[..used], 3, b":status", b"302"));
+    check(matches!(lookup(&store[..used], 4), Entry::Missing));
+    // The second answer takes the oldest away.
+    used = add(&mut store, used, 256, b":status", b"307");
+    check(used == 222 - 4 * 28);
+    check(is_entry(&store[..used], 0, b":status", b"307") && is_entry(&store[..used], 1, b"location", place));
+    check(is_entry(&store[..used], 3, b"cache-control", b"private"));
+    check(matches!(lookup(&store[..used], 4), Entry::Missing));
+    // A smaller table keeps the newest, and a field too large empties it.
+    let less = resize(&store[..used], 42 + 63);
+    check(less == 42 + 63 - 2 * 28 && matches!(lookup(&store[..less], 2), Entry::Missing));
+    check(resize(&store[..used], 41) == 0 && resize(&store[..used], 256) == used);
+    check(add(&mut store, used, 41, b":status", b"307") == 0);
+}
