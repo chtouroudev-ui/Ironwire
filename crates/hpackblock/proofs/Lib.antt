@@ -11,7 +11,7 @@ from Rattle.hpackblock.crate.needs use
     known-returns-then-i-eq0-clause-right-goal, line-returns-clause-field-goal, line-returns-clause-right-goal,
     line-returns-clause-size-goal, literal-returns-clause-read-goal, literal-returns-clause-right-goal,
     literal-returns-in-Invalid-clause-right-goal, literal-returns-in-Missing-clause-right-goal,
-    literal-returns-in-TooLong-clause-right-goal, literal-returns-in-TooLong-known-clause-right-goal,
+    literal-returns-in-TooLong-clause-right-goal, literal-returns-in-TooLong-2-clause-right-goal,
     literal-returns-then-len-lt4-clause-right-goal, literal-returns-then-n-len-clause-right-goal,
     text-returns-clause-read-goal, text-returns-clause-right-goal
 from Rattle.hpackblock.crate.proofs.Block use Does, read-end, read-next, read-start
@@ -565,8 +565,8 @@ literal-returns-in-Invalid-clause-right known = λ fields f rest holds lit.
   let name = name-string known.args.i fields known.args.buf.now f.0 lit.0 known.if-i-eq0.is lit.1 in
   absurd (rw known.in-Invalid.is at (known.text.ensures.right f.0 lit.0 name))
 
-pub literal-returns-in-TooLong-known-clause-right {𝓁} : literal-returns-in-TooLong-known-clause-right-goal {𝓁}
-literal-returns-in-TooLong-known-clause-right known = λ fields f rest holds lit.
+pub literal-returns-in-TooLong-2-clause-right {𝓁} : literal-returns-in-TooLong-2-clause-right-goal {𝓁}
+literal-returns-in-TooLong-2-clause-right known = λ fields f rest holds lit.
   let old = known.args.out.old in
   let room : 4 ≤ length old = omega (known.if-len-lt4.is, known.len.ensures.value) in
   let left = ap length known.index-else-i-eq0.ensures.value.0 ∙ length-drop 4 old in
@@ -716,7 +716,7 @@ line-returns-clause-right known = λ table fields t rest holds at.
         let line = says (Line.Resize l0 d) way.in-Resize.is in
         elim way.after-if-not-fresh.branch [
           | inl it ↦
-              absurd (elim it.after-if-not-fresh-2.branch [
+              absurd (elim it.after-if-not-fresh-in-Resize.branch [
                 | inl one ↦ cc (one.if-not-fresh.is, line.0)
                 | inr one ↦ omega (one.if-l-max.is, line.1)
               ])

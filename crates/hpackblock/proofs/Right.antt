@@ -55,7 +55,7 @@ static-size i fields f z low at =
   let e = some-same (rw (a, b) at at) in
   (ap (λ x. x.0) e, ap (λ x. x.1) e)
 
-pub dynamic-is : (i : ℕ) (fields : List Field) (f : Field) → (i ≤ 61 → ⊥) → field_at i fields ≡ Some f
+pub dynamic-is : (i : ℕ) (fields : List Field) (f : Field) → 61 < i → field_at i fields ≡ Some f
   → nth (i - 62) fields ≡ Some f
 dynamic-is i fields f high at =
   let a : eqb i 0 ≡ false = grind high in
@@ -63,7 +63,7 @@ dynamic-is i fields f high at =
   rw (a, b) at at
 
 pub dynamic-size : (i : ℕ) (fields : List Field) (f : Field) (name value table rest after : List ℕ) (s n0 v0 : ℕ)
-  → (i ≤ 61 → ⊥) → field_at i fields ≡ Some f
+  → 61 < i → field_at i fields ≡ Some f
   → nth (i - 62) fields ≡ Some (take n0 (drop s table), take v0 (drop (s + n0) table))
   → rest ≡ drop s table → after ≡ drop n0 rest → name ≡ take n0 rest → value ≡ take v0 after
   → (name ≡ f.0) × (value ≡ f.1)
@@ -72,7 +72,7 @@ dynamic-size i fields f name value table rest after s n0 v0 high at found er ea 
   let c : after ≡ drop (s + n0) table = ea ∙ ap (drop n0) er ∙ drop-drop n0 s table in
   (en ∙ ap (take n0) er ∙ ap (λ x. x.0) e, ev ∙ ap (take v0) c ∙ ap (λ x. x.1) e)
 
-pub dynamic-none : (i : ℕ) (fields : List Field) (f : Field) → (i ≤ 61 → ⊥) → field_at i fields ≡ Some f
+pub dynamic-none : (i : ℕ) (fields : List Field) (f : Field) → 61 < i → field_at i fields ≡ Some f
   → nth (i - 62) fields ≡ None → ⊥
 dynamic-none i fields f high at none =
   let e = sym none ∙ dynamic-is i fields f high at in
