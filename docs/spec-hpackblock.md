@@ -49,8 +49,8 @@ And a refusal is right (`BlockRight`):
 - `Invalid`: the block has no meaning at all.
 - `TooLong`: in any meaning that the block has, the fields take more bytes than `out`
   has. It may have none: what comes after the field that did not fit is not looked at.
-- After `Complete`, any other meaning of the block would be the same fields, the same limit
-  and the same table. So a block never means two things.
+- After `Complete`, any meaning that the block has gives fields that are stored as those same `n`
+  bytes, a table that is stored as those same `u` bytes, and the limit `l`.
 
 The functions for the parts of a block, `text`, `known`, `indexed`, `literal` and `line`, say the
 same of a part (`TextRight`, `KnownRight`, `StoredRight` and `StepRight`).
