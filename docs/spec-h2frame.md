@@ -1,4 +1,4 @@
-# Specification: the head of an HTTP/2 frame
+# Specification: an HTTP/2 frame, its head and its content
 
 This document explains in plain English what `crates/h2frame/specs/Lib.antt`
 says. The AnTT file is the reference; this text is a reading aid. Source:
@@ -52,7 +52,7 @@ the way in which the spec looks for them.
   an error of a stream as one of the connection (section 5.4.2). This is
   stricter than it has to be, and simpler.
 - **Only what a head can say.** Not here: whether the stream is open, that
-  CONTINUATION follows HEADERS, a padding longer than its frame, a
+  CONTINUATION follows HEADERS, a
   WINDOW_UPDATE of 0, and the values of settings. They need the payload or the
   state of the connection.
 - **Frames from a client.** A client would need another table, since a server
@@ -66,3 +66,35 @@ there too. It is proven that `9 + len ≤ length buf` and `len ≤ max`.
 
 An answer other than `Partial` is proven to stay the same whatever bytes come
 after (`specs/Stable.antt`), as for the parsers of HTTP/1.1.
+
+## What is in a payload (`content`)
+
+With the flag PADDED, a payload of DATA or HEADERS starts with the length of the padding at its end. With
+PRIORITY, one of HEADERS has five bytes of priority before its fields (sections 6.1 and 6.2).
+
+    [Pad Length (8)], [Priority (40)], content, [Padding]
+
+`content(kind, flags, payload)` takes the whole payload of DATA, HEADERS or CONTINUATION, and says where
+the data or the part of the field block is: `At(start, len)`. CONTINUATION has neither padding nor
+priority, so all of it is content.
+
+| Wrong | Answer |
+|---|---|
+| a padding longer than what is left after the length and the priority | `Bad(Protocol)` |
+| no room for the length of the padding or for the priority, which `check` refuses before | `Bad(FrameSize)` |
+
+`proofs/Rules.antt` proves, for every payload:
+
+- `content-found`: the payload is the bytes before the content, the content, and a padding of just the length
+  that the payload says;
+- `content-only`: whatever payload can be cut up so, its content is the one that is found, so nothing is refused
+  wrongly;
+- `size-was-checked`: after a head that `check` accepts, only the padding can be wrong.
+
+Choices:
+
+- **The bytes of the padding are not looked at.** A sender has to make them 0, and a receiver may refuse
+  others but does not have to (section 6.1).
+- **The priority is skipped.** RFC 9113 gives it no meaning any more (section 5.3.2).
+- **Padding counts for flow control** (section 6.1), so a window shrinks by the length of the frame, not by `len`.
+- PUSH_PROMISE may be padded too, but a client cannot send it, and `content` is not for it.

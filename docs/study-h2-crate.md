@@ -16,7 +16,8 @@ its files included. The proven crates for HTTP/2 have about 2,100, contracts inc
 | Work of `h2` | Proven crate | Missing for a replacement |
 |---|---|---|
 | reads the head of a frame | `h2frame` | |
-| takes padding and priority out of HEADERS and DATA; reads SETTINGS, WINDOW_UPDATE and the other payloads | | all of it: small, and worth proving |
+| takes padding and priority out of HEADERS and DATA | `h2frame` | |
+| reads SETTINGS, WINDOW_UPDATE and the other payloads | | all of it: small, and worth proving |
 | decodes HPACK | `hpack`, `huffman`, `hpacktable`, `hpackblock` | |
 | checks the fields of a request | `h2field`, `h2message` | trailers only in part (`h2field::trailer`) |
 | states of a stream, limits of a connection | `h2stream`, `h2conn` | |
@@ -72,7 +73,8 @@ Each step is of use alone, and each is a pull request of its own.
 1. **Heads of frames with `h2frame`**, in `Frames` of `ironwire-web/src/http2.rs`, which reads them unproven
    today. It goes with the next release, since it changes `ffi/`.
 2. **The payload of HEADERS** (RFC 9113, section 6.2): a small proven crate or function that takes out
-   padding and priority. It is the one proven piece that step 3 still needs.
+   padding and priority. It is the one proven piece that step 3 still needs. (Done: `content` in
+   [`h2frame`](spec-h2frame.md#what-is-in-a-payload-content).)
 3. **The fields of each request**: the same bytes go through `hpackblock`, `h2field` and `h2message` before
    `h2` sees them. What `h2` then gives has to be the same fields for the same stream, or the connection ends.
 4. **The limits of a connection with `h2conn`**, in place of the counters that `ironwire-web` keeps by itself.

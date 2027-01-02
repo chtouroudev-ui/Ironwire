@@ -169,3 +169,57 @@ pub fn parse_frame(max: usize, buf: &[u8]) -> Frame
         },
     }
 }
+
+/// Whether a payload starts with the length of its padding: PADDED (0x08) of
+/// DATA and HEADERS.
+#[total]
+pub fn is_padded(kind: u8, flags: u8) -> bool
+    ensures { result ≡ specs.is_padded kind flags }
+{
+    kind <= 1 && flags / 8 % 2 == 1
+}
+
+/// How many bytes of a payload come before its content: the length of the
+/// padding, and the priority of HEADERS, each if there is one.
+#[total]
+pub fn front(kind: u8, flags: u8) -> usize
+    ensures { result ≡ specs.front kind flags }
+{
+    let length = if is_padded(kind, flags) { 1 } else { 0 };
+    let priority = if kind == 1 { (flags / 32 % 2) as usize * 5 } else { 0 };
+    length + priority
+}
+
+/// Where the content of a payload is.
+#[derive(Copy, Clone, Drop)]
+pub enum Content {
+    /// `At(start, len)`: it is `payload[start..start + len]`. What is before
+    /// it is the length of the padding and the priority, and what is after it
+    /// is padding.
+    At(usize, usize),
+    /// The payload is too short for what its flags say. The connection ends
+    /// with this error.
+    Bad(Fault),
+}
+
+/// Finds the data of DATA (0), and the part of a field block that is in
+/// HEADERS (1) or CONTINUATION (9). `payload` is the whole payload of the frame.
+#[total]
+pub fn content(kind: u8, flags: u8, payload: &[u8]) -> Content
+    ensures { result ≡ specs.content kind flags payload.now }
+    ensures in_bounds {
+        (s n : ℕ) → result ≡ types.Content.At s n → s + n ≤ length payload.now
+    }
+{
+    let start = front(kind, flags);
+    let padding = if is_padded(kind, flags) && 0 < payload.len() { byte(payload, 0) as usize } else { 0 };
+    if start <= payload.len() {
+        if padding <= payload.len() - start {
+            Content::At(start, payload.len() - start - padding)
+        } else {
+            Content::Bad(Fault::Protocol)
+        }
+    } else {
+        Content::Bad(Fault::FrameSize)
+    }
+}

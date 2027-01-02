@@ -1,9 +1,13 @@
 -- What a frame that `check` accepts is: the rules of RFC 9113, each one
 -- stated apart from the way in which the spec looks for them.
 
-from RattleGenerated.Prelude use ℕ, inl, inr, ◌%◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
-from Rattle.h2frame.specs use check
-from Rattle.h2frame.types use Check
+from RattleGenerated.Prelude use
+    Bool, List, cond, drop, false, inl, inr, leb, length, take, true, ℕ, ◌%◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌,
+    ◌⊎◌, refl
+from native.List use drop_left, length-append, length-drop, length-take_of_le, take-append-drop, take_left
+from std.Path use ap, sym, ◌∙◌
+from Rattle.h2frame.specs use check, content, front, pad_length
+from Rattle.h2frame.types use Check, Content, Fault
 
 -- Section 4.2: no frame is longer than the server allows.
 pub within-max : (max len kind flags stream : ℕ) → check max len kind flags stream ≡ Check.Fine → len ≤ max
@@ -55,3 +59,64 @@ settings-ack-size max len flags stream a h = grind (a, h)
 pub unknown-is-fine : (max len kind flags stream : ℕ) → 9 < kind → len ≤ max
   → check max len kind flags stream ≡ Check.Fine
 unknown-is-fine max len kind flags stream k m = grind (k, m)
+
+-- Sections 6.1, 6.2 and 6.10: a payload is what comes before the content, the
+-- content `inside`, and as much padding as the payload says.
+abbrev pub Layout : (kind flags : ℕ) (payload inside : List ℕ) → Type 0
+Layout kind flags payload inside =
+  (before : List ℕ) × (after : List ℕ) × (payload ≡ before ++ (inside ++ after))
+  × (length before ≡ front kind flags) × (length after ≡ pad_length kind flags payload)
+
+split : (n : ℕ) (xs : List ℕ) → xs ≡ take n xs ++ drop n xs
+split n xs = sym (take-append-drop n xs)
+
+-- What `content` answers, by the two comparisons it makes.
+answers : (kind flags : ℕ) (payload : List ℕ) (s n : ℕ) → content kind flags payload ≡ Content.At s n
+  → (s ≡ front kind flags) × (s + (n + pad_length kind flags payload) ≡ length payload)
+answers kind flags payload s n h =
+  by (front kind flags) (pad_length kind flags payload) (length payload)
+    (leb (front kind flags) (length payload))
+    (leb (pad_length kind flags payload) (length payload - front kind flags)) refl refl h
+  where
+    by : (f p l : ℕ) (a b : Bool) → leb f l ≡ a → leb p (l - f) ≡ b
+      → cond a (cond b (Content.At f (l - f - p)) (Content.Bad Fault.Protocol)) (Content.Bad Fault.FrameSize)
+        ≡ Content.At s n
+      → (s ≡ f) × (s + (n + p) ≡ l)
+    by f p l true true ea eb e =
+      let es : f ≡ s = cc e in
+      let en : l - f - p ≡ n = cc e in
+      let a : f ≤ l = grind ea in
+      let b : p ≤ l - f = grind eb in
+      (sym es, omega (es, en, a, b))
+    by f p l true false ea eb e = absurd (cc e)
+    by f p l false b ea eb e = absurd (cc e)
+
+-- The content that is found is that of the payload.
+pub content-found : (kind flags : ℕ) (payload : List ℕ) (s n : ℕ) → content kind flags payload ≡ Content.At s n
+  → Layout kind flags payload (take n (drop s payload))
+content-found kind flags payload s n h =
+  let (es, all) = answers kind flags payload s n h in
+  let d = length-drop s payload in
+  let rest = drop s payload in
+  (take s payload, drop n rest, split s payload ∙ ap (λ x. take s payload ++ x) (split n rest),
+    length-take_of_le s payload (omega all) ∙ es,
+    length-drop n rest ∙ omega (d, all))
+
+-- And there is no other: whatever payload has a content, it is the one found.
+pub content-only : (kind flags : ℕ) (payload inside : List ℕ) → Layout kind flags payload inside
+  → (content kind flags payload ≡ Content.At (front kind flags) (length inside))
+    × (take (length inside) (drop (front kind flags) payload) ≡ inside)
+content-only kind flags payload inside (before, after, is, lb, la) =
+  let l : length payload ≡ front kind flags + (length inside + pad_length kind flags payload) =
+    ap length is ∙ length-append before (inside ++ after) ∙ omega (lb, la, length-append inside after) in
+  let a : leb (front kind flags) (length payload) ≡ true = grind l in
+  let b : leb (pad_length kind flags payload) (length payload - front kind flags) ≡ true = grind l in
+  let c : length payload - front kind flags - pad_length kind flags payload ≡ length inside = omega l in
+  let d : drop (front kind flags) payload ≡ inside ++ after =
+    ap (λ n. drop n payload) (sym lb) ∙ ap (drop (length before)) is ∙ drop_left before (inside ++ after) in
+  (rw (a, b) (ap (Content.At (front kind flags)) c), ap (take (length inside)) d ∙ take_left inside after)
+
+-- After a head that `check` accepts, a payload can only be wrong in its padding.
+pub size-was-checked : (max len kind flags stream : ℕ) (payload : List ℕ) → length payload ≡ len
+  → check max len kind flags stream ≡ Check.Fine → front kind flags ≤ length payload
+size-was-checked max len kind flags stream payload l h = grind (l, h)
