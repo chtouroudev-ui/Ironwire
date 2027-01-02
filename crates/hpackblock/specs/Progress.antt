@@ -12,3 +12,12 @@ Read max start block pos fresh limit out store =
   (front : List Field) × (table : List Field) × (out ≡ stored_all front) × (store ≡ stored_all table)
   × ((k : ℕ) (more : List Field) (t : State) → Lines max k (fresh, limit, table) (drop pos block) more t
     → (j : ℕ) × Lines max j start block (front ++ more) t)
+
+-- And the other way: whatever the whole block reads as, it is what is in `out`,
+-- and then what the lines after `pos` give, from the table in `store` on.
+abbrev pub Must : ℕ → State → List ℕ → (pos : ℕ) → Bool → ℕ → List ℕ → List ℕ → Type 0
+Must max start block pos fresh limit out store =
+  (k : ℕ) (fields : List Field) (t : State) → Lines max k start block fields t
+  → (front : List Field) × (more : List Field) × (table : List Field) × (j : ℕ)
+  × (out ≡ stored_all front) × (store ≡ stored_all table) × (fields ≡ front ++ more)
+  × Lines max j (fresh, limit, table) (drop pos block) more t

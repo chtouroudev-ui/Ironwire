@@ -3,7 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.hpackblock.crate.given use decode_block-given
 from Rattle.hpackblock.specs use Field, State, stored_all
-from Rattle.hpackblock.specs.Progress use Read
+from Rattle.hpackblock.specs.Progress use Must, Read
 from RattleGenerated.Prelude use List, drop, length, take, true, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
 
 abbrev pub decode_block {𝓁} : decode_block-given {𝓁, _}
@@ -17,6 +17,9 @@ decode_block = record {
     × (now.l ≤ length now.args.store.old)
     × ((table : List Field) → take now.used now.args.store.old ≡ stored_all table
       → Read now.max (true, now.limit, table) now.block.now now.pos now.fresh now.l (take now.n now.out.old)
+        (take now.u now.store.old))
+    × ((table : List Field) → take now.used now.args.store.old ≡ stored_all table
+      → Must now.max (true, now.limit, table) now.block.now now.pos now.fresh now.l (take now.n now.out.old)
         (take now.u now.store.old));
   loop-pos-measure = λ now. length now.block - now.pos;
 }

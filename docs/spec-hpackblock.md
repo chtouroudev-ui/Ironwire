@@ -44,6 +44,17 @@ stores one, so `hpacktable::lookup` finds them there. If it answers
   limit `l`, ready for the next block;
 - `n` is at most the length of `out`.
 
+And a refusal is right (`BlockRight`):
+
+- `Invalid`: the block has no meaning at all.
+- `TooLong`: in any meaning that the block has, the fields take more bytes than `out`
+  has. It may have none: what comes after the field that did not fit is not looked at.
+- After `Complete`, any meaning that the block has gives fields that are stored as those same `n`
+  bytes, a table that is stored as those same `u` bytes, and the limit `l`.
+
+The functions for the parts of a block, `text`, `known`, `indexed`, `literal` and `line`, say the
+same of a part (`TextRight`, `KnownRight`, `StoredRight` and `StepRight`).
+
 So the length of `out` bounds what a block decodes to, whatever it says. A few
 bytes can name a large field many times, which is how a small block becomes a huge one;
 here that ends with `TooLong`.
@@ -53,9 +64,8 @@ was given.
 
 ## What is not proven
 
-- **That a refusal is right.** No contract says when `decode_block` answers `Invalid` or
-  `TooLong`; `src/tests.rt` tries some cases of each. A decoder that refused
-  too much would keep the contract.
+- **That the spec gives a meaning to enough.** A refusal is right by `specs/Lib.antt`, which
+  reads numbers as [`hpack`](spec-hpack.md) does, with at most four bytes after the prefix.
 - **That a new limit comes when it must.** After a server lowers its `max`, section 4.2
   asks the client for a new limit in its next block. A block without one is
   accepted here, with the limit that the caller gives.

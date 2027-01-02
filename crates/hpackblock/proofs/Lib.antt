@@ -4,24 +4,37 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.hpackblock.crate.needs use
     both-returns-goal, decode_block-loop-pos-init-goal, decode_block-loop-pos-preserved-goal,
-    decode_block-returns-clause-read-goal, indexed-returns-clause-read-goal, known-returns-clause-read-goal,
-    line-returns-clause-field-goal, line-returns-clause-size-goal, literal-returns-clause-read-goal,
-    text-returns-clause-read-goal
+    decode_block-returns-clause-read-goal, decode_block-returns-clause-right-goal,
+    decode_block-returns-in-Invalid-clause-right-goal, decode_block-returns-in-TooLong-clause-right-goal,
+    indexed-returns-clause-read-goal, indexed-returns-clause-right-goal,
+    indexed-returns-then-len-lt4-clause-right-goal, known-returns-clause-read-goal, known-returns-clause-right-goal,
+    known-returns-then-i-eq0-clause-right-goal, line-returns-clause-field-goal, line-returns-clause-right-goal,
+    line-returns-clause-size-goal, literal-returns-clause-read-goal, literal-returns-clause-right-goal,
+    literal-returns-in-Invalid-clause-right-goal, literal-returns-in-Missing-clause-right-goal,
+    literal-returns-in-TooLong-clause-right-goal, literal-returns-in-TooLong-2-clause-right-goal,
+    literal-returns-then-len-lt4-clause-right-goal, literal-returns-then-n-len-clause-right-goal,
+    text-returns-clause-read-goal, text-returns-clause-right-goal
 from Rattle.hpackblock.crate.proofs.Block use Does, read-end, read-next, read-start
 from Rattle.hpackblock.crate.proofs.Parts use
     Gives, Named, added, both-is, field-name, field-value, gives-dynamic, gives-static, grown, indexed-written,
-    line-indexed, line-literal, line-resize, literal-written, named-known, named-string, not-added, resized,
-    text-coded, text-plain
-from Rattle.hpack.types use Kind
+    line-indexed, line-literal, line-resize, literal-written, named-known, named-string, not-added, over-start,
+    resized, text-coded, text-plain
+from Rattle.hpackblock.crate.proofs.Right use
+    NamedRight, Says, asked, at-least, dynamic-none, dynamic-size, indexed-right, indexed-step, is-coded, is-plain,
+    known-right, line-says, literal-long, literal-never, literal-right, literal-step, must-end, must-next, must-start,
+    name-field, name-string, no-field, one-field, resize-step, static-size, string-right, stored-length, stuck-long,
+    stuck-never, text-says
+from Rattle.hpack.types use Kind, Line, Str
 from Rattle.hpackblock.specs use Field, after_literal, keep, stored, stored_all
 from RattleGenerated.Prelude use
-    List, [], drop, false, inl, inr, length, take, true, ℕ, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌, ◌∷◌, refl
-from native.List use length-drop
+    List, [], drop, false, inl, inr, length, take, true, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, refl
+from native.List use drop-drop, length-drop, length-take_of_le
 from std.List use append-nil
 from std.Path use ap, sym, ◌∙◌
 
 pub mod Block
 pub mod Parts
+pub mod Right
 
 pub ruleset default_tactic = (auto)
 
@@ -320,6 +333,9 @@ decode_block-loop-pos-init known =
   (omega, omega, refl, refl, known.requires.0, known.requires.1,
     λ table holds.
       read-start known.args.max known.args.limit table known.args.block.now
+        (take known.args.used known.args.store.old) holds,
+    λ table holds.
+      must-start known.args.max known.args.limit table known.args.block.now
         (take known.args.used known.args.store.old) holds)
 
 pub decode_block-loop-pos-preserved {𝓁} : decode_block-loop-pos-preserved-goal {𝓁}
@@ -339,6 +355,7 @@ decode_block-loop-pos-preserved known =
   let lo = ap length known.index-2.ensures.value.0 ∙ length-drop now.n now.out in
   let out-length = known.borrow-index.length ∙ inv.2 in
   let store-length = known.borrow-line.length ∙ inv.3 in
+  let more : now.pos < length block = omega (known.loop-pos-test.is, known.len.ensures.value) in
   elim known.match-line.branch [
     | inl way ↦
         let m = way.in-Field.field-0 in
@@ -350,13 +367,21 @@ decode_block-loop-pos-preserved known =
             let r = known.line.ensures.field table m e w s way.in-Field.is in
             let line = rw bytes at r.2 in
             (r.0 ∷ [], r.1, line, r.3 ∙ sym (append-nil (stored r.0)), r.4) in
+        let says : Says max (drop now.pos block) e now.fresh now.l old false now.l (take w new) (take m sub) =
+          λ table one t rest s line.
+            rw bytes at
+              (rw way.in-Field.is at (known.line.ensures.right table one t rest s (rw (sym bytes) at line))) in
         rw (way.l-is, way.n-is, way.pos-is, way.u-is, way.fresh-is, way.n.is, way.pos.is)
           (omega (b.2, lb, inv.0), omega (b.0, lo, inside, inv.2), out-length, store-length,
             omega (b.3, inv.3), inv.5,
             λ table holds.
               rw (grown now.out known.borrow-index.new sub now.n m inside whole)
                 (read-next max (true, known.args.limit, table) block now.pos e now.fresh false now.l now.l
-                  (take now.n now.out) old (take m sub) (take w new) (inv.6 table holds) does))
+                  (take now.n now.out) old (take m sub) (take w new) (inv.6 table holds) does),
+            λ table holds.
+              rw (grown now.out known.borrow-index.new sub now.n m inside whole)
+                (must-next max (true, known.args.limit, table) block now.pos e now.fresh false now.l now.l
+                  (take now.n now.out) old (take m sub) (take w new) more (inv.7 table holds) says))
     | inr way ↦
         let k = way.in-Size.field-0 in
         let e = way.in-Size.field-1 in
@@ -367,6 +392,11 @@ decode_block-loop-pos-preserved known =
             let r = known.line.ensures.size table k e w s way.in-Size.is in
             let line = rw bytes at r.1 in
             ([], r.0, line, refl, r.2) in
+        let says : Says max (drop now.pos block) e now.fresh now.l old now.fresh k (take w new) [] =
+          λ table one t rest s line.
+            let r = rw bytes at
+              (rw way.in-Size.is at (known.line.ensures.right table one t rest s (rw (sym bytes) at line))) in
+            (ap stored_all (sym r.0), r.1, r.2, r.3, r.4) in
         let same : take now.n known.borrow-index.new ≡ take now.n now.out ++ [] =
           let z : now.n + 0 ≡ now.n = omega in
           ap (λ x. take x known.borrow-index.new) (sym z) ∙ grown now.out known.borrow-index.new sub now.n 0 inside whole in
@@ -376,7 +406,11 @@ decode_block-loop-pos-preserved known =
             λ table holds.
               rw same
                 (read-next max (true, known.args.limit, table) block now.pos e now.fresh now.fresh now.l k
-                  (take now.n now.out) old [] (take w new) (inv.6 table holds) does))
+                  (take now.n now.out) old [] (take w new) (inv.6 table holds) does),
+            λ table holds.
+              rw same
+                (must-next max (true, known.args.limit, table) block now.pos e now.fresh now.fresh now.l k
+                  (take now.n now.out) old [] (take w new) more (inv.7 table holds) says))
   ]
 
 pub decode_block-returns-clause-read {𝓁} : decode_block-returns-clause-read-goal {𝓁}
@@ -389,3 +423,346 @@ decode_block-returns-clause-read known = λ table n u l holds is.
   rw (known.end-out, known.end-store, en, eu, el)
     (read-end known.args.max known.args.limit table known.args.block.now now.pos now.fresh now.l
       (take now.n now.out) (take now.u now.store) done (now.invariant.6 table holds))
+
+-- ---- the answers are right (proofs/Right.antt)
+
+pub text-returns-clause-right {𝓁} : text-returns-clause-right-goal {𝓁}
+text-returns-clause-right known = λ t rest at.
+  let buf = known.args.buf.now in
+  let max = known.len.ensures.value in
+  let value = known.parse_str.ensures.value in
+  let says = λ (now : Str). text-says buf t rest known.len.result known.parse_str.result now max value in
+  elim known.match-parse_str.branch [
+    | inl way ↦
+        let h = way.in-Complete.field-0 in
+        let s = way.in-Complete.field-1 in
+        let k = way.in-Complete.field-2 in
+        let fits = (known.parse_str.ensures.in_bounds _ s k way.in-Complete.is).0 in
+        let src = way.index-octets.result.now in
+        let octets : src ≡ take k (drop s buf) =
+          way.index-octets.ensures.value ∙ ap (take k) way.index-rest.ensures.value in
+        let whole = says (Str.Complete h s k) way.in-Complete.is at in
+        elim way.if-h.branch [
+          | inl it ↦
+              let c = is-coded buf src t rest h s k octets it.if-h.is whole in
+              elim it.match-decode.branch [
+                | inl one ↦
+                    let m = one.in-Complete-decode.field-0 in
+                    rw (way.value-is, it.value-is, one.value-is, known.end-out, way.out-is, it.out-is)
+                      (it.decode.ensures.only m one.in-Complete-decode.is t c.0, c.1)
+                | inr (inl one) ↦
+                    rw (way.value-is, it.value-is, one.value-is) (it.decode.ensures.too_long one.in-TooLong.is t c.0)
+                | inr (inr one) ↦ absurd (it.decode.ensures.invalid one.in-Invalid.is t c.0)
+              ]
+          | inr it ↦
+              let p = is-plain buf src t rest h s k octets it.if-h.is fits whole in
+              let l : k ≡ length src = sym p.2 ∙ ap length p.0 in
+              elim it.if-n-len.branch [
+                | inl one ↦
+                    rw (way.value-is, it.value-is, one.value-is, known.end-out, way.out-is, it.out-is, one.out-is)
+                      (p.0 ∙ sym (over-start known.args.out.old src one.borrow-write.new k l one.write.ensures.value),
+                        p.1)
+                | inr one ↦
+                    let long : length known.args.out.old < length t =
+                      omega (one.if-n-len.is, it.len-else-h.ensures.value, p.2) in
+                    rw (way.value-is, it.value-is, one.value-is) long
+              ]
+        ]
+    | inr (inl way) ↦ absurd (says Str.Partial way.in-Partial.is at)
+    | inr (inr way) ↦ absurd (says Str.Invalid way.in-Invalid-parse_str.is at)
+  ]
+
+pub known-returns-then-i-eq0-clause-right {𝓁} : known-returns-then-i-eq0-clause-right-goal {𝓁}
+known-returns-then-i-eq0-clause-right known = λ fields f holds at.
+  absurd (no-field known.args.i fields f known.if-i-eq0.is at)
+
+pub known-returns-clause-right {𝓁} : known-returns-clause-right-goal {𝓁}
+known-returns-clause-right known = λ fields f holds is.
+  let i = known.args.i in
+  let whole = known.args.whole in
+  let table = known.args.table.now in
+  elim known.if-i-le61.branch [
+    | inl way ↦
+        let e = static-size i fields f known.if-i-eq0.is way.if-i-le61.is is in
+        elim way.if-whole.branch [
+          | inl at ↦
+              let same = asked whole true f at.static_name.result.now at.static_value.result.now at.if-whole.is
+                (at.static_name.ensures.value ∙ e.0) (at.static_value.ensures.value ∙ e.1) in
+              rw (way.value-is, at.value-is) (rw same at at.both.ensures.right)
+          | inr at ↦
+              let same = asked whole false f at.static_name-else-whole.result.now [] at.if-whole.is
+                (at.static_name-else-whole.ensures.value ∙ e.0) refl in
+              rw (way.value-is, at.value-is) (rw same at at.both-else-whole.ensures.right)
+        ]
+    | inr way ↦
+        elim way.match-lookup.branch [
+          | inl at ↦
+              let s = at.in-At.field-0 in
+              let n0 = at.in-At.field-1 in
+              let v0 = at.in-At.field-2 in
+              let found = way.lookup.ensures.found fields s n0 v0 holds at.in-At.is in
+              let rest = at.index-rest in
+              let after = at.index-after in
+              let parts = λ (name value : List ℕ).
+                dynamic-size i fields f name value table rest.result.now after.result.now s n0 v0 way.if-i-le61.is is
+                  found rest.ensures.value after.ensures.value in
+              elim at.if-whole-in-At.branch [
+                | inl it ↦
+                    let e = parts it.index.result.now it.index-then-whole.result.now it.index.ensures.value
+                      it.index-then-whole.ensures.value in
+                    let same = asked whole true f it.index.result.now it.index-then-whole.result.now
+                      it.if-whole-in-At.is e.0 e.1 in
+                    rw (way.value-is, at.value-is, it.value-is) (rw same at it.both-then-whole.ensures.right)
+                | inr it ↦
+                    let e = parts it.index-else-whole.result.now (take v0 after.result.now)
+                      it.index-else-whole.ensures.value refl in
+                    let same = asked whole false f it.index-else-whole.result.now [] it.if-whole-in-At.is e.0 refl in
+                    rw (way.value-is, at.value-is, it.value-is) (rw same at it.both-else-whole-2.ensures.right)
+              ]
+          | inr at ↦
+              absurd (dynamic-none i fields f way.if-i-le61.is is (way.lookup.ensures.missing fields holds at.in-Missing.is))
+        ]
+  ]
+
+pub indexed-returns-then-len-lt4-clause-right {𝓁} : indexed-returns-then-len-lt4-clause-right-goal {𝓁}
+indexed-returns-then-len-lt4-clause-right known = λ fields f bytes holds at.
+  at-least (length known.args.out.old) f (omega (known.if-len-lt4.is, known.len.ensures.value))
+
+pub indexed-returns-clause-right {𝓁} : indexed-returns-clause-right-goal {𝓁}
+indexed-returns-clause-right known = λ fields f bytes holds at.
+  let old = known.args.out.old in
+  let room : 4 ≤ length old = omega (known.if-len-lt4.is, known.len.ensures.value) in
+  let left = ap length known.index.ensures.value.0 ∙ length-drop 4 old in
+  let right = known.known.ensures.right fields f holds at in
+  elim known.match-known.branch [
+    | inl way ↦
+        let n = way.in-At.field-0 in
+        let v = way.in-At.field-1 in
+        rw way.value-is
+          (indexed-right known.args.i fields f n v 0 known.args.out.new bytes at
+            (indexed-returns-clause-read known fields n v 0 holds way.value-is))
+    | inr (inl way) ↦
+        let long : length old < length (stored f) =
+          omega (rw way.in-TooLong.is at right, left, room, stored-length f) in
+        rw way.value-is long
+    | inr (inr way) ↦ absurd (rw way.in-Missing.is at right)
+  ]
+
+pub literal-returns-then-len-lt4-clause-right {𝓁} : literal-returns-then-len-lt4-clause-right-goal {𝓁}
+literal-returns-then-len-lt4-clause-right known = λ fields f rest holds lit.
+  at-least (length known.args.out.old) f (omega (known.if-len-lt4.is, known.len.ensures.value))
+
+pub literal-returns-in-TooLong-clause-right {𝓁} : literal-returns-in-TooLong-clause-right-goal {𝓁}
+literal-returns-in-TooLong-clause-right known = λ fields f rest holds lit.
+  let old = known.args.out.old in
+  let room : 4 ≤ length old = omega (known.if-len-lt4.is, known.len.ensures.value) in
+  let left = ap length known.index.ensures.value.0 ∙ length-drop 4 old in
+  let name = name-string known.args.i fields known.args.buf.now f.0 lit.0 known.if-i-eq0.is lit.1 in
+  omega (rw known.in-TooLong.is at (known.text.ensures.right f.0 lit.0 name), left, room, stored-length f)
+
+pub literal-returns-in-Invalid-clause-right {𝓁} : literal-returns-in-Invalid-clause-right-goal {𝓁}
+literal-returns-in-Invalid-clause-right known = λ fields f rest holds lit.
+  let name = name-string known.args.i fields known.args.buf.now f.0 lit.0 known.if-i-eq0.is lit.1 in
+  absurd (rw known.in-Invalid.is at (known.text.ensures.right f.0 lit.0 name))
+
+pub literal-returns-in-TooLong-2-clause-right {𝓁} : literal-returns-in-TooLong-2-clause-right-goal {𝓁}
+literal-returns-in-TooLong-2-clause-right known = λ fields f rest holds lit.
+  let old = known.args.out.old in
+  let room : 4 ≤ length old = omega (known.if-len-lt4.is, known.len.ensures.value) in
+  let left = ap length known.index-else-i-eq0.ensures.value.0 ∙ length-drop 4 old in
+  let (g, at, same, _) = name-field known.args.i fields known.args.buf.now f.0 lit.0 known.if-i-eq0.is lit.1 in
+  omega (rw known.in-TooLong-known.is at (known.known.ensures.right fields g holds at), left, room, ap length same,
+    stored-length f)
+
+pub literal-returns-in-Missing-clause-right {𝓁} : literal-returns-in-Missing-clause-right-goal {𝓁}
+literal-returns-in-Missing-clause-right known = λ fields f rest holds lit.
+  let (g, at, _, _) = name-field known.args.i fields known.args.buf.now f.0 lit.0 known.if-i-eq0.is lit.1 in
+  absurd (rw known.in-Missing.is at (known.known.ensures.right fields g holds at))
+
+pub literal-returns-then-n-len-clause-right {𝓁} : literal-returns-then-n-len-clause-right-goal {𝓁}
+literal-returns-then-n-len-clause-right known = λ fields f rest holds lit.
+  let old = known.args.out.old in
+  let i = known.args.i in
+  let buf = known.args.buf.now in
+  let now = known.if-i-eq0 in
+  let room : 4 ≤ length old = omega (known.if-len-lt4.is, known.len.ensures.value) in
+  let named : NamedRight i fields buf now.e now.n now.out = elim now.branch [
+    | inl way ↦
+        let m = way.in-At.field-0 in
+        let d = way.in-At.field-1 in
+        let fits : m ≤ length way.borrow.new =
+          omega ((way.text.ensures.in_bounds m d way.in-At.is).0, way.borrow.length) in
+        rw (way.out-is, way.n-is, way.e-is)
+          (string-right i fields buf old way.borrow-index.new way.borrow.new d m way.if-i-eq0.is room
+            (way.index.ensures.value.1 ∙ ap (λ x. take 4 old ++ x) way.end-value) fits
+            (λ text rest2 at2. rw way.in-At.is at (way.text.ensures.right text rest2 at2)))
+    | inr way ↦
+        let m = way.in-At-known.field-0 in
+        let w = way.in-At-known.field-1 in
+        rw (way.out-is, way.n-is)
+          (known-right i fields buf old way.borrow-index-else-i-eq0.new way.borrow.new now.e m w way.if-i-eq0.is room
+            (way.index-else-i-eq0.ensures.value.1 ∙ ap (λ x. take 4 old ++ x) way.end-value) way.e-is
+            (way.known.ensures.read fields m w holds way.in-At-known.is))
+  ] in
+  omega (known.if-n-len.is, known.len-2.ensures.value, now.out-keeps_length, room, (named f.0 lit.0 lit.1).2,
+    stored-length f)
+
+pub literal-returns-clause-right {𝓁} : literal-returns-clause-right-goal {𝓁}
+literal-returns-clause-right known = λ fields f rest holds lit.
+  let old = known.args.out.old in
+  let i = known.args.i in
+  let buf = known.args.buf.now in
+  let now = known.if-i-eq0 in
+  let room : 4 ≤ length old = omega (known.if-len-lt4.is, known.len.ensures.value) in
+  let named : NamedRight i fields buf now.e now.n now.out = elim now.branch [
+    | inl way ↦
+        let m = way.in-At.field-0 in
+        let d = way.in-At.field-1 in
+        let fits : m ≤ length way.borrow.new =
+          omega ((way.text.ensures.in_bounds m d way.in-At.is).0, way.borrow.length) in
+        rw (way.out-is, way.n-is, way.e-is)
+          (string-right i fields buf old way.borrow-index.new way.borrow.new d m way.if-i-eq0.is room
+            (way.index.ensures.value.1 ∙ ap (λ x. take 4 old ++ x) way.end-value) fits
+            (λ text rest2 at2. rw way.in-At.is at (way.text.ensures.right text rest2 at2)))
+    | inr way ↦
+        let m = way.in-At-known.field-0 in
+        let w = way.in-At-known.field-1 in
+        rw (way.out-is, way.n-is)
+          (known-right i fields buf old way.borrow-index-else-i-eq0.new way.borrow.new now.e m w way.if-i-eq0.is room
+            (way.index-else-i-eq0.ensures.value.1 ∙ ap (λ x. take 4 old ++ x) way.end-value) way.e-is
+            (way.known.ensures.read fields m w holds way.in-At-known.is))
+  ] in
+  let after = known.index-2.result.now in
+  let ea = known.index-2.ensures.value in
+  let left = ap length known.index-3.ensures.value.0 ∙ length-drop (4 + now.n) now.out in
+  elim known.match-text-2.branch [
+    | inl way ↦
+        let w = way.in-At-text.field-0 in
+        let d = way.in-At-text.field-1 in
+        rw way.value-is
+          (literal-right i fields buf now.out after known.borrow.new known.args.out.new rest f now.e d now.n w ea
+            named lit (λ text rest2 at. rw way.in-At-text.is at (known.text-2.ensures.right text rest2 at))
+            (literal-returns-clause-read known fields now.n w (now.e + d) holds way.value-is))
+    | inr (inl way) ↦
+        rw way.value-is
+          (literal-long i fields buf now.out after rest f now.e now.n (length old) named ea lit
+            (λ text rest2 at.
+              omega (rw way.in-TooLong-text.is at (known.text-2.ensures.right text rest2 at), left,
+                now.out-keeps_length)))
+    | inr (inr way) ↦
+        absurd (literal-never i fields buf now.out after rest f now.e now.n named ea lit
+          (λ text rest2 at. rw way.in-Invalid-text.is at (known.text-2.ensures.right text rest2 at)))
+  ]
+
+pub line-returns-clause-right {𝓁} : line-returns-clause-right-goal {𝓁}
+line-returns-clause-right known = λ table fields t rest holds at.
+  let buf = known.args.buf.now in
+  let max = known.args.max in
+  let fresh = known.args.fresh in
+  let limit = known.args.limit in
+  let used = known.args.used in
+  let out = known.args.out.new in
+  let read = known.parse_line.result in
+  let value = known.parse_line.ensures.value in
+  let says = λ (now : Line) (is : read ≡ now). line-says max (fresh, limit, table) buf read now fields t rest value is at in
+  elim known.match-parse_line.branch [
+    | inl way ↦
+        let i = way.in-Indexed.field-0 in
+        let d = way.in-Indexed.field-1 in
+        let line = says (Line.Indexed i d) way.in-Indexed.is in
+        let g = line.0 in
+        let right = way.indexed.ensures.right table g buf (way.index.ensures.value ∙ holds) line.1 in
+        elim way.match-indexed.branch [
+          | inl it ↦
+              let n = 4 + it.in-At.field-0 + it.in-At.field-1 in
+              rw (way.value-is, it.value-is, known.end-out, way.out-is, known.end-store, way.store-is)
+                (indexed-step max (fresh, limit, table) buf way.borrow-indexed.new (take used known.args.store.old)
+                  fields t rest g i d n line.1 line (rw it.in-At.is at right).0 holds)
+          | inr (inl it) ↦
+              rw (way.value-is, it.value-is) (rw (one-field fields g line.2) (rw it.in-TooLong.is at right))
+          | inr (inr it) ↦ absurd (rw it.in-Invalid.is at right)
+        ]
+    | inr (inl way) ↦
+        let kind = way.in-Literal.field-0 in
+        let i = way.in-Literal.field-1 in
+        let e0 = way.in-Literal.field-2 in
+        let line = says (Line.Literal kind i e0) way.in-Literal.is in
+        let f = line.0 in
+        let eb = way.index-in-Literal-2.ensures.value in
+        let right = way.literal.ensures.right table f rest (way.index-in-Literal.ensures.value ∙ holds)
+          (rw (sym eb) at line.1) in
+        elim way.match-literal.branch [
+          | inl it ↦
+              let n0 = it.in-At-literal.field-0 in
+              let v0 = it.in-At-literal.field-1 in
+              let d = it.in-At-literal.field-2 in
+              let n = 4 + n0 + v0 in
+              let u = it.match-kind.now in
+              let did = line-returns-clause-field known table n (e0 + d) u holds (way.value-is ∙ it.value-is) in
+              let b = rw it.in-At-literal.is at right in
+              let wrote : take n out ≡ stored f = rw (known.end-out, way.out-is) b.0 in
+              let step = literal-step max fresh limit table buf out (take u known.args.store.new) read fields t rest
+                (drop (e0 + d) buf) kind i e0 n f did.0 did.1 value way.in-Literal.is line.2 line.3 wrote did.2 did.3
+                did.4 in
+              rw (way.value-is, it.value-is)
+                (step.0, step.1, step.2, step.3, b.1 ∙ ap (drop d) eb ∙ drop-drop d e0 buf)
+          | inr (inl it) ↦
+              rw (way.value-is, it.value-is) (rw (one-field fields f line.2) (rw it.in-TooLong-literal.is at right))
+          | inr (inr it) ↦ absurd (rw it.in-Invalid-literal.is at right)
+        ]
+    | inr (inr (inl way)) ↦
+        let l0 = way.in-Resize.field-0 in
+        let d = way.in-Resize.field-1 in
+        let line = says (Line.Resize l0 d) way.in-Resize.is in
+        elim way.after-if-not-fresh.branch [
+          | inl it ↦
+              absurd (elim it.after-if-not-fresh-in-Resize.branch [
+                | inl one ↦ cc (one.if-not-fresh.is, line.0)
+                | inr one ↦ omega (one.if-l-max.is, line.1)
+              ])
+          | inr it ↦
+              let u = it.resize.result in
+              let did = line-returns-clause-size known table l0 d u holds (way.value-is ∙ it.value-is) in
+              rw (way.value-is, it.value-is)
+                (resize-step max fresh limit table buf (take u known.args.store.new) read fields t rest (drop d buf)
+                  l0 d did.0 value way.in-Resize.is line did.1 did.2)
+        ]
+    | inr (inr (inr (inl way))) ↦ absurd (says Line.Partial way.in-Partial.is)
+    | inr (inr (inr (inr way))) ↦ absurd (says Line.Invalid way.in-Invalid-parse_line.is)
+  ]
+
+pub decode_block-returns-in-TooLong-clause-right {𝓁} : decode_block-returns-in-TooLong-clause-right-goal {𝓁}
+decode_block-returns-in-TooLong-clause-right known = λ table fields l after holds lines.
+  let now = known.loop-pos in
+  let inv = now.invariant in
+  let max = known.args.max in
+  let bytes = known.index.ensures.value in
+  let left = ap length known.index-2.ensures.value.0 ∙ length-drop now.n now.out in
+  let inside : now.n ≤ length now.out = omega (inv.1, inv.2) in
+  let front = length-take_of_le now.n now.out inside in
+  stuck-long max (true, known.args.limit, table) known.args.block.now now.pos now.fresh now.l (take now.n now.out)
+    (take now.u now.store) lines.0 fields (lines.1, l, after) (length now.out - now.n) (length known.args.out.old)
+    (omega (known.loop-pos-test.is, known.len.ensures.value)) (inv.7 table holds)
+    (λ table2 one t rest s line.
+      omega (rw known.in-TooLong.is at (known.line.ensures.right table2 one t rest s (rw (sym bytes) at line)), left))
+    (omega (front, inside, inv.2)) lines.2
+
+pub decode_block-returns-in-Invalid-clause-right {𝓁} : decode_block-returns-in-Invalid-clause-right-goal {𝓁}
+decode_block-returns-in-Invalid-clause-right known = λ table fields l after holds lines.
+  let now = known.loop-pos in
+  let bytes = known.index.ensures.value in
+  stuck-never known.args.max (true, known.args.limit, table) known.args.block.now now.pos now.fresh now.l
+    (take now.n now.out) (take now.u now.store) lines.0 fields (lines.1, l, after)
+    (omega (known.loop-pos-test.is, known.len.ensures.value)) (now.invariant.7 table holds)
+    (λ table2 one t rest s line.
+      rw known.in-Invalid.is at (known.line.ensures.right table2 one t rest s (rw (sym bytes) at line)))
+    lines.2
+
+pub decode_block-returns-clause-right {𝓁} : decode_block-returns-clause-right-goal {𝓁}
+decode_block-returns-clause-right known = λ table fields l after holds lines.
+  let now = known.loop-pos in
+  let done : length known.args.block.now ≤ now.pos = omega (known.loop-pos-test.is, known.len.ensures.value) in
+  rw (known.end-out, known.end-store)
+    (must-end known.args.max (true, known.args.limit, table) known.args.block.now now.pos now.fresh now.l
+      (take now.n now.out) (take now.u now.store) lines.0 fields lines.1 l after done (now.invariant.7 table holds)
+      lines.2)

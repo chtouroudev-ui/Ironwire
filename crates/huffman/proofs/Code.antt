@@ -264,3 +264,7 @@ read-is_code src text e =
 
 pub is_code-read : (src text : List ℕ) → IsCode src text → read 0 (all_bits src) ≡ some text
 is_code-read src text h = ap (read 0) (bits-all src ∙ h.3) ∙ complete text h.1 h.0 h.2
+
+-- A string is the code of one text at most.
+pub same-text : (src one two : List ℕ) → IsCode src one → IsCode src two → one ≡ two
+same-text src one two a b = some-same (sym (is_code-read src one a) ∙ is_code-read src two b)

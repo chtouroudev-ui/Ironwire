@@ -7,11 +7,12 @@ pub mod Allows
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, take, true, ℕ, ◌++◌, ◌+◌, ◌-◌,
-    ◌≡◌, ◌≤◌, ◌∷◌
+    ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ⊤
 from Rattle.hpack.specs use parse_line, parse_str
 from Rattle.hpack.types use Kind, Line, Str
 pub from Rattle.hpacktable.specs use Field, keep, lengths, nth, static_name, static_value, stored, stored_all
 from Rattle.huffman.specs use IsCode
+from Rattle.hpackblock.types use Block, Known, Step, Stored, Text
 
 -- The octets `src` of a string are `text`, Huffman coded if `h`.
 abbrev pub IsText : Bool → List ℕ → List ℕ → Type 0
@@ -83,3 +84,43 @@ Lines max (suc k) s bytes fields t =
 abbrev pub IsBlock : ℕ → ℕ → List Field → List ℕ → List Field → ℕ → List Field → Type 0
 IsBlock max limit table bytes fields l after =
   (k : ℕ) × (fresh : Bool) × Lines max k (true, limit, table) bytes fields (fresh, l, after)
+
+-- ---- what an answer says of bytes that do have a meaning
+
+-- The contracts say these for every meaning that the bytes have. So `Invalid`
+-- and `Missing` are only answers to bytes without one, `TooLong` says that the
+-- meaning takes more than `room`, and any other answer gives the only meaning
+-- there is. `out` and `store` are the two buffers after the call.
+
+abbrev pub TextRight : Text → (room : ℕ) (out bytes text rest : List ℕ) → Type 0
+TextRight (Text.At n e) room out bytes text rest = (text ≡ take n out) × (rest ≡ drop e bytes)
+TextRight Text.TooLong room out bytes text rest = room < length text
+TextRight Text.Invalid room out bytes text rest = ⊥
+
+-- `size` is the length of what was asked of a field.
+abbrev pub KnownRight : Known → (room size : ℕ) → Type 0
+KnownRight (Known.At n v) room size = ⊤
+KnownRight Known.TooLong room size = room < size
+KnownRight Known.Missing room size = ⊥
+
+abbrev pub StoredRight : Stored → (room : ℕ) (out bytes : List ℕ) → Field → (rest : List ℕ) → Type 0
+StoredRight (Stored.At n v e) room out bytes f rest = (take (4 + n + v) out ≡ stored f) × (rest ≡ drop e bytes)
+StoredRight Stored.TooLong room out bytes f rest = room < length (stored f)
+StoredRight Stored.Invalid room out bytes f rest = ⊥
+
+-- `s` and `t` are the states before and after the line.
+abbrev pub StepRight : Step → (room : ℕ) (out store bytes : List ℕ) → State → List Field → State
+  → (rest : List ℕ) → Type 0
+StepRight (Step.Field n e u) room out store bytes s fields t rest =
+  (take n out ≡ stored_all fields) × (t.0 ≡ false) × (t.1 ≡ s.1) × (take u store ≡ stored_all t.2)
+  × (rest ≡ drop e bytes)
+StepRight (Step.Size l e u) room out store bytes s fields t rest =
+  (fields ≡ []) × (t.0 ≡ s.0) × (t.1 ≡ l) × (take u store ≡ stored_all t.2) × (rest ≡ drop e bytes)
+StepRight Step.TooLong room out store bytes s fields t rest = room < length (stored_all fields)
+StepRight Step.Invalid room out store bytes s fields t rest = ⊥
+
+abbrev pub BlockRight : Block → (room : ℕ) (out store : List ℕ) → List Field → (limit : ℕ) → List Field → Type 0
+BlockRight (Block.Complete n u l) room out store fields limit after =
+  (take n out ≡ stored_all fields) × (l ≡ limit) × (take u store ≡ stored_all after)
+BlockRight Block.TooLong room out store fields limit after = room < length (stored_all fields)
+BlockRight Block.Invalid room out store fields limit after = ⊥

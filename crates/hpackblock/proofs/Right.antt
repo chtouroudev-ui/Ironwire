@@ -1,0 +1,339 @@
+-- The answers are right: what a meaning of the bytes has to be, whatever the
+-- program did with them. Parts.antt is the other way.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Some, [], cond, drop, eqb, false, leb, length, take, true, ℕ, ◌%◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌,
+    ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, refl
+from native.List use
+    drop-drop, drop_left, drop_of_length-le, length-append, length-drop, length-take_of_le, take_left
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+from Rattle.hpack.specs use parse_line, parse_str
+from Rattle.hpack.types use Kind, Line, Str
+from Rattle.huffman.specs use IsCode
+from Rattle.hpackblock.specs use
+    Field, LineAt, LineOf, Lines, LiteralAt, NameAt, State, TextAt, TextOf, after_literal, field_at, nth,
+    static_name, static_value, stored, stored_all
+from Rattle.hpackblock.specs.Progress use Must
+from Rattle.hpackblock.crate.proofs.Block use stored-append
+from Rattle.hpackblock.crate.proofs.Parts use Gives
+
+-- ---- strings
+
+pub text-says : (bytes text rest : List ℕ) (max : ℕ) (r now : Str) → max ≡ length bytes
+  → r ≡ parse_str max bytes → r ≡ now → TextAt bytes text rest → TextOf bytes now text rest
+text-says bytes text rest max r now m v c at =
+  let p : parse_str (length bytes) bytes ≡ now = ap (λ x. parse_str x bytes) (sym m) ∙ sym v ∙ c in
+  rw p at at
+
+pub is-coded : (bytes src text rest : List ℕ) (h : Bool) (s n : ℕ) → src ≡ take n (drop s bytes) → h ≡ true
+  → TextOf bytes (Str.Complete h s n) text rest → IsCode src text × (rest ≡ drop (s + n) bytes)
+is-coded bytes src text rest h s n o t at = let b = rw t at at in (rw o b.0, b.1)
+
+pub is-plain : (bytes src text rest : List ℕ) (h : Bool) (s n : ℕ) → src ≡ take n (drop s bytes) → h ≡ false
+  → s + n ≤ length bytes → TextOf bytes (Str.Complete h s n) text rest
+  → (text ≡ src) × (rest ≡ drop (s + n) bytes) × (length text ≡ n)
+is-plain bytes src text rest h s n o t fits at =
+  let b = rw t at at in
+  (sym b.0 ∙ sym o, b.1,
+    ap length (sym b.0) ∙ length-take_of_le n (drop s bytes) (omega (fits, length-drop s bytes)))
+
+-- ---- a field of the tables
+
+some-same : {a b : Field} → Some a ≡ Some b → a ≡ b
+some-same e = cc e
+
+pub no-field : (i : ℕ) (fields : List Field) (f : Field) → i ≡ 0 → field_at i fields ≡ Some f → ⊥
+no-field i fields f z at = let b = rw z at at in absurd (cc b)
+
+pub static-size : (i : ℕ) (fields : List Field) (f : Field) → (i ≡ 0 → ⊥) → i ≤ 61 → field_at i fields ≡ Some f
+  → (static_name i ≡ f.0) × (static_value i ≡ f.1)
+static-size i fields f z low at =
+  let a : eqb i 0 ≡ false = grind z in
+  let b : leb i 61 ≡ true = grind low in
+  let e = some-same (rw (a, b) at at) in
+  (ap (λ x. x.0) e, ap (λ x. x.1) e)
+
+pub dynamic-is : (i : ℕ) (fields : List Field) (f : Field) → 61 < i → field_at i fields ≡ Some f
+  → nth (i - 62) fields ≡ Some f
+dynamic-is i fields f high at =
+  let a : eqb i 0 ≡ false = grind high in
+  let b : leb i 61 ≡ false = grind high in
+  rw (a, b) at at
+
+pub dynamic-size : (i : ℕ) (fields : List Field) (f : Field) (name value table rest after : List ℕ) (s n0 v0 : ℕ)
+  → 61 < i → field_at i fields ≡ Some f
+  → nth (i - 62) fields ≡ Some (take n0 (drop s table), take v0 (drop (s + n0) table))
+  → rest ≡ drop s table → after ≡ drop n0 rest → name ≡ take n0 rest → value ≡ take v0 after
+  → (name ≡ f.0) × (value ≡ f.1)
+dynamic-size i fields f name value table rest after s n0 v0 high at found er ea en ev =
+  let e = some-same (sym found ∙ dynamic-is i fields f high at) in
+  let c : after ≡ drop (s + n0) table = ea ∙ ap (drop n0) er ∙ drop-drop n0 s table in
+  (en ∙ ap (take n0) er ∙ ap (λ x. x.0) e, ev ∙ ap (take v0) c ∙ ap (λ x. x.1) e)
+
+pub dynamic-none : (i : ℕ) (fields : List Field) (f : Field) → 61 < i → field_at i fields ≡ Some f
+  → nth (i - 62) fields ≡ None → ⊥
+dynamic-none i fields f high at none =
+  let e = sym none ∙ dynamic-is i fields f high at in
+  absurd (cc e)
+
+-- What was asked of a field: its name, and its value if `whole`.
+pub asked : (whole w : Bool) (f : Field) (name value : List ℕ) → whole ≡ w → name ≡ f.0
+  → value ≡ cond w f.1 [] → length name + length value ≡ length f.0 + length (cond whole f.1 [])
+asked whole w f name value e en ev = rw (e, en, ev) refl
+
+pub stored-length : (f : Field) → length (stored f) ≡ 4 + (length f.0 + length f.1)
+stored-length f = let a = length-append f.0 f.1 in grind a
+
+pub at-least : (room : ℕ) (f : Field) → room < 4 → room < length (stored f)
+at-least room f h = omega (h, stored-length f)
+
+pub indexed-right : (i : ℕ) (fields : List Field) (f : Field) (n v e : ℕ) (out bytes : List ℕ)
+  → field_at i fields ≡ Some f
+  → (g : Field) × (field_at i fields ≡ Some g) × (e ≡ 0) × (take (4 + n + v) out ≡ stored g)
+  → (take (4 + n + v) out ≡ stored f) × (bytes ≡ drop e bytes)
+indexed-right i fields f n v e out bytes at (g, ag, z, t) =
+  (t ∙ ap stored (some-same (sym ag ∙ at)), rw z refl)
+
+-- ---- a literal field
+
+-- Whatever name the bytes give, it is the one that is written.
+abbrev pub NamedRight : ℕ → List Field → List ℕ → (e n : ℕ) → List ℕ → Type 0
+NamedRight i fields buf e n out =
+  (name mid : List ℕ) → NameAt i fields buf name mid
+  → (name ≡ take n (drop 4 out)) × (mid ≡ drop e buf) × (length name ≡ n)
+
+pub name-string : (i : ℕ) (fields : List Field) (buf name mid : List ℕ) → i ≡ 0 → NameAt i fields buf name mid
+  → TextAt buf name mid
+name-string i fields buf name mid z at = rw z at at
+
+pub name-field : (i : ℕ) (fields : List Field) (buf name mid : List ℕ) → (i ≡ 0 → ⊥)
+  → NameAt i fields buf name mid → (f : Field) × (field_at i fields ≡ Some f) × (name ≡ f.0) × (mid ≡ buf)
+name-field zero fields buf name mid z at = absurd (z refl)
+name-field (suc k) fields buf name mid z (value, at, r) = ((name, value), at, refl, r)
+
+drop-front : (old sub : List ℕ) (k : ℕ) → k ≤ length old → drop k (take k old ++ sub) ≡ sub
+drop-front old sub k h =
+  ap (λ n. drop n (take k old ++ sub)) (sym (length-take_of_le k old h)) ∙ drop_left (take k old) sub
+
+pub string-right : (i : ℕ) (fields : List Field) (buf old out sub : List ℕ) (e n : ℕ) → i ≡ 0
+  → 4 ≤ length old → out ≡ take 4 old ++ sub → n ≤ length sub
+  → ((text rest : List ℕ) → TextAt buf text rest → (text ≡ take n sub) × (rest ≡ drop e buf))
+  → NamedRight i fields buf e n out
+string-right i fields buf old out sub e n z room eo fits says name mid at =
+  let d : drop 4 out ≡ sub = ap (drop 4) eo ∙ drop-front old sub 4 room in
+  let b = says name mid (name-string i fields buf name mid z at) in
+  (b.0 ∙ ap (take n) (sym d), b.1, ap length b.0 ∙ length-take_of_le n sub fits)
+
+pub known-right : (i : ℕ) (fields : List Field) (buf old out sub : List ℕ) (e n v : ℕ) → (i ≡ 0 → ⊥)
+  → 4 ≤ length old → out ≡ take 4 old ++ sub → e ≡ 0 → Gives i false fields n v sub → NamedRight i fields buf e n out
+known-right i fields buf old out sub e n v z room eo ee (f, at, nn, vv, t) name mid named =
+  let d : drop 4 out ≡ sub = ap (drop 4) eo ∙ drop-front old sub 4 room in
+  let k : n ≡ n + v = omega vv in
+  let is : f.0 ≡ take n (drop 4 out) =
+    sym (append-nil f.0) ∙ sym t ∙ ap (λ x. take x sub) (sym k) ∙ ap (take n) (sym d) in
+  let (g, ag, en, em) = name-field i fields buf name mid z named in
+  let same : name ≡ f.0 = en ∙ ap (λ x. x.0) (some-same (sym ag ∙ at)) in
+  (same ∙ is, em ∙ rw ee refl, ap length same ∙ sym nn)
+
+pub literal-long : (i : ℕ) (fields : List Field) (buf out after rest : List ℕ) (f : Field) (e n room : ℕ)
+  → NamedRight i fields buf e n out → after ≡ drop e buf → LiteralAt i fields buf f rest
+  → ((text rest2 : List ℕ) → TextAt after text rest2 → room < 4 + n + length text) → room < length (stored f)
+literal-long i fields buf out after rest f e n room named ea (mid, at, text) long =
+  let b = named f.0 mid at in
+  let text2 = rw b.1 at text in
+  let text3 : TextAt after f.1 rest = rw ea text2 in
+  omega (long f.1 rest text3, b.2, stored-length f)
+
+pub literal-never : (i : ℕ) (fields : List Field) (buf out after rest : List ℕ) (f : Field) (e n : ℕ)
+  → NamedRight i fields buf e n out → after ≡ drop e buf → LiteralAt i fields buf f rest
+  → ((text rest2 : List ℕ) → TextAt after text rest2 → ⊥) → ⊥
+literal-never i fields buf out after rest f e n named ea (mid, at, text) never =
+  let text2 = rw (named f.0 mid at).1 at text in
+  let text3 : TextAt after f.1 rest = rw ea text2 in
+  never f.1 rest text3
+
+pub literal-right : (i : ℕ) (fields : List Field) (buf out after sub final rest : List ℕ) (f : Field)
+  (e d n v : ℕ) → after ≡ drop e buf
+  → NamedRight i fields buf e n out → LiteralAt i fields buf f rest
+  → ((text rest2 : List ℕ) → TextAt after text rest2 → (text ≡ take v sub) × (rest2 ≡ drop d after))
+  → (g : Field) × (n ≡ length g.0) × (v ≡ length g.1) × LiteralAt i fields buf g (drop (e + d) buf)
+    × (take (4 + n + v) final ≡ stored g)
+  → (take (4 + n + v) final ≡ stored f) × (rest ≡ drop (e + d) buf)
+literal-right i fields buf out after sub final rest f e d n v ea named (mid, at, text) says
+  (g, gn, gv, (mid2, at2, text4), t) =
+  let b = named f.0 mid at in
+  let b2 = named g.0 mid2 at2 in
+  let text3 : TextAt after f.1 rest = rw ea (rw b.1 at text) in
+  let text5 : TextAt after g.1 (drop (e + d) buf) = rw ea (rw b2.1 at text4) in
+  let c = says f.1 rest text3 in
+  let c2 = says g.1 _ text5 in
+  let one : g.0 ≡ f.0 = b2.0 ∙ sym b.0 in
+  let two : g.1 ≡ f.1 = c2.0 ∙ sym c.0 in
+  (t ∙ ap (λ x. stored (x, g.1)) one ∙ ap (λ x. stored (f.0, x)) two,
+    c.1 ∙ ap (drop d) ea ∙ drop-drop d e buf)
+
+-- ---- a line
+
+pub line-says : (max : ℕ) (s : State) (bytes : List ℕ) (r now : Line) (fields : List Field) (t : State)
+  (rest : List ℕ) → r ≡ parse_line bytes → r ≡ now → LineAt max s bytes fields t rest
+  → LineOf max s bytes now fields t rest
+line-says max s bytes r now fields t rest v is at =
+  let p : parse_line bytes ≡ now = sym v ∙ is in
+  rw p at at
+
+pub one-field : (fields : List Field) (f : Field) → fields ≡ f ∷ [] → stored_all fields ≡ stored f
+one-field fields f e = ap stored_all e ∙ append-nil (stored f)
+
+-- The bytes of a field are those of no other.
+stored-same : (f g : Field) → stored f ≡ stored g → f ≡ g
+stored-same f g e =
+  let a : length f.0 / 256 ≡ length g.0 / 256 = cc e in
+  let b : length f.0 % 256 ≡ length g.0 % 256 = cc e in
+  let l : length f.0 ≡ length g.0 = omega (a, b) in
+  let rest : f.0 ++ f.1 ≡ g.0 ++ g.1 = ap (drop 4) e in
+  let one : f.0 ≡ g.0 =
+    sym (take_left f.0 f.1) ∙ ap (take (length f.0)) rest ∙ ap (λ n. take n (g.0 ++ g.1)) l ∙ take_left g.0 g.1 in
+  let two : f.1 ≡ g.1 =
+    sym (drop_left f.0 f.1) ∙ ap (drop (length f.0)) rest ∙ ap (λ n. drop n (g.0 ++ g.1)) l ∙ drop_left g.0 g.1 in
+  ap (λ x. (x, f.1)) one ∙ ap (λ x. (g.0, x)) two
+
+pub indexed-step : (max : ℕ) (s : State) (bytes out store : List ℕ) (fields : List Field) (t : State)
+  (rest : List ℕ) (f : Field) (i e n : ℕ) → field_at i s.2 ≡ Some f
+  → LineOf max s bytes (Line.Indexed i e) fields t rest → take n out ≡ stored f → store ≡ stored_all s.2
+  → (take n out ≡ stored_all fields) × (t.0 ≡ false) × (t.1 ≡ s.1) × (store ≡ stored_all t.2) × (rest ≡ drop e bytes)
+indexed-step max s bytes out store fields t rest f i e n at (g, ag, ef, et, er) w h =
+  let same = some-same (sym at ∙ ag) in
+  (w ∙ ap stored same ∙ sym (one-field fields g ef), ap (λ x. x.0) et, ap (λ x. x.1) et,
+    h ∙ ap stored_all (sym (ap (λ x. x.2) et)), er)
+
+-- `g` and `after` are what the program did with the line, which is also one way
+-- to read it.
+pub literal-step : (max : ℕ) (fresh : Bool) (limit : ℕ) (table : List Field) (bytes out store : List ℕ)
+  (r : Line) (fields : List Field) (t : State) (rest rest2 : List ℕ) (kind : Kind) (i e n : ℕ) (f g : Field)
+  (after : List Field) → r ≡ parse_line bytes → r ≡ Line.Literal kind i e
+  → fields ≡ f ∷ [] → t ≡ (false, limit, after_literal kind limit f table) → take n out ≡ stored f
+  → LineAt max (fresh, limit, table) bytes (g ∷ []) (false, limit, after) rest2
+  → take n out ≡ stored g → store ≡ stored_all after
+  → (take n out ≡ stored_all fields) × (t.0 ≡ false) × (t.1 ≡ limit) × (store ≡ stored_all t.2)
+literal-step max fresh limit table bytes out store r fields t rest rest2 kind i e n f g after v is ef et w line w2 h =
+  let (g2, _, eg, ea) = line-says max (fresh, limit, table) bytes r (Line.Literal kind i e) (g ∷ []) _ rest2 v is line in
+  let one : g ≡ g2 = cc eg in
+  let two : f ≡ g2 = stored-same f g (sym w ∙ w2) ∙ one in
+  let three : after ≡ after_literal kind limit f table =
+    ap (λ x. x.2) ea ∙ ap (λ x. after_literal kind limit x table) (sym two) in
+  (w ∙ sym (one-field fields f ef), ap (λ x. x.0) et, ap (λ x. x.1) et,
+    h ∙ ap stored_all (three ∙ sym (ap (λ x. x.2) et)))
+
+pub resize-step : (max : ℕ) (fresh : Bool) (limit : ℕ) (table : List Field) (bytes store : List ℕ) (r : Line)
+  (fields : List Field) (t : State) (rest rest2 : List ℕ) (l e : ℕ) (after : List Field)
+  → r ≡ parse_line bytes → r ≡ Line.Resize l e
+  → LineOf max (fresh, limit, table) bytes (Line.Resize l e) fields t rest
+  → LineAt max (fresh, limit, table) bytes [] (fresh, l, after) rest2 → store ≡ stored_all after
+  → (fields ≡ []) × (t.0 ≡ fresh) × (t.1 ≡ l) × (store ≡ stored_all t.2) × (rest ≡ drop e bytes)
+resize-step max fresh limit table bytes store r fields t rest rest2 l e after v is (first, _, ef, et, er) line h =
+  let (_, _, _, ea, _) = line-says max (fresh, limit, table) bytes r (Line.Resize l e) [] _ rest2 v is line in
+  (ef, ap (λ x. x.0) et ∙ sym first, ap (λ x. x.1) et,
+    h ∙ ap stored_all (ap (λ x. x.2) ea ∙ sym (ap (λ x. x.2) et)), er)
+
+-- ---- a block
+
+pub must-start : (max limit : ℕ) (table : List Field) (block store : List ℕ) → store ≡ stored_all table
+  → Must max (true, limit, table) block 0 true limit [] store
+must-start max limit table block store is k fields t lines = ([], fields, table, k, refl, is, refl, lines)
+
+-- What a line does, whatever it says.
+abbrev pub Says : ℕ → List ℕ → (e : ℕ) → (fresh : Bool) (l : ℕ) (store : List ℕ)
+  → (fresh2 : Bool) (l2 : ℕ) (store2 piece : List ℕ) → Type 0
+Says max bytes e fresh l store fresh2 l2 store2 piece =
+  (table one : List Field) (t : State) (rest : List ℕ) → store ≡ stored_all table
+  → LineAt max (fresh, l, table) bytes one t rest
+  → (piece ≡ stored_all one) × (t.0 ≡ fresh2) × (t.1 ≡ l2) × (store2 ≡ stored_all t.2) × (rest ≡ drop e bytes)
+
+not-empty : (bytes : List ℕ) → bytes ≡ [] → 0 < length bytes → ⊥
+not-empty bytes e h = let l = ap length e in omega (h, l)
+
+pub must-next : (max : ℕ) (start : State) (block : List ℕ) (pos e : ℕ) (fresh fresh2 : Bool) (l l2 : ℕ)
+  (out store piece store2 : List ℕ) → pos < length block
+  → Must max start block pos fresh l out store
+  → Says max (drop pos block) e fresh l store fresh2 l2 store2 piece
+  → Must max start block (pos + e) fresh2 l2 (out ++ piece) store2
+must-next max start block pos e fresh fresh2 l l2 out store piece store2 more go says k fields t lines =
+  let (front, left, table, j, o, s, is, rest) = go k fields t lines in
+  step front left table j o s is rest
+  where
+    step : (front left table : List Field) (j : ℕ) → out ≡ stored_all front → store ≡ stored_all table
+      → fields ≡ front ++ left → Lines max j (fresh, l, table) (drop pos block) left t
+      → (front2 : List Field) × (more2 : List Field) × (table2 : List Field) × (i : ℕ)
+      × (out ++ piece ≡ stored_all front2) × (store2 ≡ stored_all table2) × (fields ≡ front2 ++ more2)
+      × Lines max i (fresh2, l2, table2) (drop (pos + e) block) more2 t
+    step front left table zero o s is (empty, _, _) =
+      absurd (not-empty (drop pos block) empty (omega (more, length-drop pos block)))
+    step front left table (suc j) o s is (one, others, (f, lim, after), rest, line, lines2, split) =
+      let (p, ef, el, s2, er) = says table one (f, lim, after) rest s line in
+      let lines3 = rw (ef, el, er, drop-drop e pos block) at lines2 in
+      (front ++ one, others, after, j, rw (o, p) (sym (stored-append front one)), s2,
+        is ∙ ap (λ x. front ++ x) split ∙ sym (append_assoc front one others), lines3)
+
+-- At a line that the program refuses.
+pub stuck-never : (max : ℕ) (start : State) (block : List ℕ) (pos : ℕ) (fresh : Bool) (l : ℕ)
+  (out store : List ℕ) (k : ℕ) (fields : List Field) (t : State) → pos < length block
+  → Must max start block pos fresh l out store
+  → ((table one : List Field) (t2 : State) (rest : List ℕ) → store ≡ stored_all table
+    → LineAt max (fresh, l, table) (drop pos block) one t2 rest → ⊥)
+  → Lines max k start block fields t → ⊥
+stuck-never max start block pos fresh l out store k fields t more go never lines =
+  let (front, left, table, j, o, s, is, rest) = go k fields t lines in
+  step left table j s rest
+  where
+    step : (left table : List Field) (j : ℕ) → store ≡ stored_all table
+      → Lines max j (fresh, l, table) (drop pos block) left t → ⊥
+    step left table zero s (empty, _, _) =
+      not-empty (drop pos block) empty (omega (more, length-drop pos block))
+    step left table (suc j) s (one, others, mid, rest, line, _, _) = never table one mid rest s line
+
+pub stuck-long : (max : ℕ) (start : State) (block : List ℕ) (pos : ℕ) (fresh : Bool) (l : ℕ)
+  (out store : List ℕ) (k : ℕ) (fields : List Field) (t : State) (room size : ℕ) → pos < length block
+  → Must max start block pos fresh l out store
+  → ((table one : List Field) (t2 : State) (rest : List ℕ) → store ≡ stored_all table
+    → LineAt max (fresh, l, table) (drop pos block) one t2 rest → room < length (stored_all one))
+  → size ≤ length out + room → Lines max k start block fields t → size < length (stored_all fields)
+stuck-long max start block pos fresh l out store k fields t room size more go long fits lines =
+  let (front, left, table, j, o, s, is, rest) = go k fields t lines in
+  step front left table j o s is rest
+  where
+    step : (front left table : List Field) (j : ℕ) → out ≡ stored_all front → store ≡ stored_all table
+      → fields ≡ front ++ left → Lines max j (fresh, l, table) (drop pos block) left t
+      → size < length (stored_all fields)
+    step front left table zero o s is (empty, _, _) =
+      absurd (not-empty (drop pos block) empty (omega (more, length-drop pos block)))
+    step front left table (suc j) o s is (one, others, mid, rest, line, _, split) =
+      let h = long table one mid rest s line in
+      let all : stored_all fields ≡ out ++ (stored_all one ++ stored_all others) =
+        ap stored_all (is ∙ ap (λ x. front ++ x) split) ∙ stored-append front (one ++ others)
+        ∙ ap (λ x. x ++ stored_all (one ++ others)) (sym o) ∙ ap (λ x. out ++ x) (stored-append one others) in
+      omega (h, fits, ap length all, length-append out (stored_all one ++ stored_all others),
+        length-append (stored_all one) (stored_all others))
+
+no-line : (max : ℕ) (s : State) (bytes : List ℕ) (one : List Field) (t : State) (rest : List ℕ) → bytes ≡ []
+  → LineAt max s bytes one t rest → ⊥
+no-line max s bytes one t rest e line = rw e at line
+
+pub must-end : (max : ℕ) (start : State) (block : List ℕ) (pos : ℕ) (fresh : Bool) (l : ℕ)
+  (out store : List ℕ) (k : ℕ) (fields : List Field) (fresh2 : Bool) (limit : ℕ) (after : List Field)
+  → length block ≤ pos → Must max start block pos fresh l out store
+  → Lines max k start block fields (fresh2, limit, after)
+  → (out ≡ stored_all fields) × (l ≡ limit) × (store ≡ stored_all after)
+must-end max start block pos fresh l out store k fields fresh2 limit after done go lines =
+  let (front, left, table, j, o, s, is, rest) = go k fields (fresh2, limit, after) lines in
+  step front left table j o s is rest
+  where
+    step : (front left table : List Field) (j : ℕ) → out ≡ stored_all front → store ≡ stored_all table
+      → fields ≡ front ++ left → Lines max j (fresh, l, table) (drop pos block) left (fresh2, limit, after)
+      → (out ≡ stored_all fields) × (l ≡ limit) × (store ≡ stored_all after)
+    step front left table zero o s is (_, none, same) =
+      (o ∙ ap stored_all (sym (append-nil front) ∙ ap (λ x. front ++ x) (sym none) ∙ sym is),
+        sym (ap (λ x. x.1) same), s ∙ ap stored_all (sym (ap (λ x. x.2) same)))
+    step front left table (suc j) o s is (one, others, mid, rest, line, _, _) =
+      absurd (no-line max (fresh, l, table) (drop pos block) one mid rest (drop_of_length-le block done) line)

@@ -31,6 +31,10 @@ pub fn text(buf: &[u8], out: &mut [u8]) -> Text
     ensures read {
         (n e : ℕ) → result ≡ types.Text.At n e → specs.TextAt buf.now (take n out.new) (drop e buf.now)
     }
+    ensures right {
+        (text rest : List ℕ) → specs.TextAt buf.now text rest
+        → specs.TextRight result (length out.old) out.new buf.now text rest
+    }
 ```
 
 ### `known`
@@ -46,6 +50,11 @@ pub fn known(table: &[u8], i: usize, whole: bool, out: &mut [u8]) -> Known
         (fields : List specs.Field) (n v : ℕ) → table.now ≡ specs.stored_all fields → result ≡ types.Known.At n v
         → (f : specs.Field) × (specs.field_at i fields ≡ Some f) × (n ≡ length f.0)
         × (v ≡ length (cond whole f.1 [])) × (take (n + v) out.new ≡ f.0 ++ cond whole f.1 [])
+    }
+    ensures right {
+        (fields : List specs.Field) (f : specs.Field) → table.now ≡ specs.stored_all fields
+        → specs.field_at i fields ≡ Some f
+        → specs.KnownRight result (length out.old) (length f.0 + length (cond whole f.1 []))
     }
 ```
 
@@ -63,6 +72,11 @@ pub fn indexed(table: &[u8], i: usize, out: &mut [u8]) -> Stored
         (fields : List specs.Field) (n v e : ℕ) → table.now ≡ specs.stored_all fields → result ≡ types.Stored.At n v e
         → (f : specs.Field) × (specs.field_at i fields ≡ Some f) × (e ≡ 0)
         × (take (4 + n + v) out.new ≡ specs.stored f)
+    }
+    ensures right {
+        (fields : List specs.Field) (f : specs.Field) (bytes : List ℕ) → table.now ≡ specs.stored_all fields
+        → specs.field_at i fields ≡ Some f
+        → specs.StoredRight result (length out.old) out.new bytes f bytes
     }
 ```
 
@@ -83,6 +97,11 @@ pub fn literal(table: &[u8], i: usize, buf: &[u8], out: &mut [u8]) -> Stored
         → (f : specs.Field) × (n ≡ length f.0) × (v ≡ length f.1)
         × specs.LiteralAt i fields buf.now f (drop e buf.now)
         × (take (4 + n + v) out.new ≡ specs.stored f)
+    }
+    ensures right {
+        (fields : List specs.Field) (f : specs.Field) (rest : List ℕ) → table.now ≡ specs.stored_all fields
+        → specs.LiteralAt i fields buf.now f rest
+        → specs.StoredRight result (length out.old) out.new buf.now f rest
     }
 ```
 
@@ -129,6 +148,12 @@ pub fn line(
         × specs.LineAt max (fresh, limit, table) buf.now [] (fresh, l, after) (drop e buf.now)
         × (take u store.new ≡ specs.stored_all after)
     }
+    ensures right {
+        (table : List specs.Field) (fields : List specs.Field) (t : specs.State) (rest : List ℕ)
+        → take used store.old ≡ specs.stored_all table
+        → specs.LineAt max (fresh, limit, table) buf.now fields t rest
+        → specs.StepRight result (length out.old) out.new store.new buf.now (fresh, limit, table) fields t rest
+    }
 ```
 
 ### `decode_block`
@@ -160,5 +185,11 @@ pub fn decode_block(
         → (fields : List specs.Field) × (after : List specs.Field)
         × specs.IsBlock max limit table block.now fields l after
         × (take n out.new ≡ specs.stored_all fields) × (take u store.new ≡ specs.stored_all after)
+    }
+    ensures right {
+        (table : List specs.Field) (fields : List specs.Field) (l : ℕ) (after : List specs.Field)
+        → take used store.old ≡ specs.stored_all table
+        → specs.IsBlock max limit table block.now fields l after
+        → specs.BlockRight result (length out.old) out.new store.new fields l after
     }
 ```
