@@ -69,7 +69,8 @@ The rules that no proof checks where Rust calls the core are in
   [tables](docs/spec-hpacktable.md) and [whole blocks of fields](docs/spec-hpackblock.md), the
   [states of a stream](docs/spec-h2stream.md), the [streams of a connection](docs/spec-h2conn.md) with
   their limits, [flow control](docs/spec-h2flow.md), the [fields of a
-  request](docs/spec-h2field.md), and [what it says twice](docs/spec-h2message.md), its host and its length. The Rust framework
+  request](docs/spec-h2field.md), and [what it says twice](docs/spec-h2message.md), its host and its length. They are
+  to check what the crate `h2` decodes, [not to replace it](docs/study-h2-crate.md). The Rust framework
   [has HTTP/2 as an option](framework/README.md#http2), unproven, with limits for each client address,
   [HTTP/3](framework/README.md#http3) as an experiment, and WebSocket, tried in three real browsers.
 

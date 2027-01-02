@@ -577,7 +577,14 @@ change of `ffi/` needs a release before CI is green again, since its other jobs 
 this goes with the next release.
 Gate: the tests of floods and h2spec pass as before, and the cost for each request is published.
 
-Whether `h2` can be replaced is a question for after step 5, with a measurement.
+**Whether `h2` can be replaced**: studied on 2027-01-02, with measurements, in
+[docs/study-h2-crate.md](docs/study-h2-crate.md). It should not be. The proven crates go in front of it instead, and check that
+what it decodes is what the client sent. Next, in this order:
+
+1. Step 1 in `ironwire-web`, as above, with the next release.
+2. The payload of HEADERS, without its padding and priority, proven (RFC 9113, section 6.2).
+3. The fields of each request, read by the proven crates and compared with those that `h2` gives.
+4. `h2conn` in place of the counters of `ironwire-web`.
 
 ### Toward a framework that others can use
 

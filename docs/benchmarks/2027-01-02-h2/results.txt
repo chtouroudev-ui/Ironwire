@@ -1,0 +1,53 @@
+date: 2027-01-02T10:19:51Z
+commit: v0.15.0-67-g804941e
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz, 4 threads
+== HPACK, three times
+browser=false block of 17 bytes, 4 fields, 69 bytes out
+browser=false block of 4 bytes, 4 fields, 69 bytes out
+browser=false block of 17 bytes, 4 fields, 84 bytes out
+  first block: h2 220 ns, ours 167 ns; repeated: h2 125 ns, ours 62 ns
+browser=true block of 471 bytes, 18 fields, 719 bytes out
+browser=true block of 57 bytes, 18 fields, 719 bytes out
+browser=true block of 70 bytes, 18 fields, 734 bytes out
+  first block: h2 3997 ns, ours 4059 ns; repeated: h2 974 ns, ours 817 ns
+browser=false block of 17 bytes, 4 fields, 69 bytes out
+browser=false block of 4 bytes, 4 fields, 69 bytes out
+browser=false block of 17 bytes, 4 fields, 84 bytes out
+  first block: h2 223 ns, ours 164 ns; repeated: h2 126 ns, ours 62 ns
+browser=true block of 471 bytes, 18 fields, 719 bytes out
+browser=true block of 57 bytes, 18 fields, 719 bytes out
+browser=true block of 70 bytes, 18 fields, 734 bytes out
+  first block: h2 3965 ns, ours 4043 ns; repeated: h2 971 ns, ours 812 ns
+browser=false block of 17 bytes, 4 fields, 69 bytes out
+browser=false block of 4 bytes, 4 fields, 69 bytes out
+browser=false block of 17 bytes, 4 fields, 84 bytes out
+  first block: h2 228 ns, ours 165 ns; repeated: h2 133 ns, ours 63 ns
+browser=true block of 471 bytes, 18 fields, 719 bytes out
+browser=true block of 57 bytes, 18 fields, 719 bytes out
+browser=true block of 70 bytes, 18 fields, 734 bytes out
+  first block: h2 3992 ns, ours 4084 ns; repeated: h2 991 ns, ours 822 ns
+== Instructions of the server for each GET / over TLS, in user space
+https
+instructions of a request: 41079
+  no source (libc, cryptography, libironwire_core.so): 24149 (58.8%)
+  std: 7512 (18.3%)
+  ironwire: 2332 (5.7%)
+  tokio: 1436 (3.5%)
+  http: 1346 (3.3%)
+  rustls: 1264 (3.1%)
+  tracing-subscriber: 807 (2.0%)
+  sharded-slab: 613 (1.5%)
+  bytes: 440 (1.1%)
+  hashbrown: 308 (0.8%)
+h2
+instructions of a request: 80184
+  no source (libc, cryptography, libironwire_core.so): 35326 (44.1%)
+  std: 17848 (22.3%)
+  h2: 8642 (10.8%)
+  http: 4300 (5.4%)
+  tokio: 3807 (4.7%)
+  ironwire: 3496 (4.4%)
+  bytes: 1588 (2.0%)
+  rustls: 1371 (1.7%)
+  tracing-subscriber: 807 (1.0%)
+  sharded-slab: 613 (0.8%)
