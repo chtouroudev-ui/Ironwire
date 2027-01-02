@@ -103,3 +103,33 @@ fn frames() {
     check_that(is_partial(16385, &[0, 64, 1, 0, 0, 0, 0, 0, 1]));
     check_that(is_bad(16384, &[0, 0, 4, 5, 4, 0, 0, 0, 1], Fault::Protocol));
 }
+
+fn is_at(kind: u8, flags: u8, payload: &[u8], start: usize, len: usize) -> bool {
+    match content(kind, flags, payload) {
+        Content::At(s, n) => s == start && n == len,
+        Content::Bad(_) => false,
+    }
+}
+
+fn is_cut(kind: u8, flags: u8, payload: &[u8], fault: Fault) -> bool {
+    match content(kind, flags, payload) {
+        Content::At(_, _) => false,
+        Content::Bad(e) => e == fault,
+    }
+}
+
+#[test]
+fn contents() {
+    // Without flags, all of it. CONTINUATION has no padding, whatever its flags say.
+    check_that(is_at(0, 1, b"abc", 0, 3) && is_at(1, 4, b"", 0, 0) && is_at(9, 44, &[2, 1, 0], 0, 3));
+    // Padding alone, priority alone, and both.
+    check_that(is_at(0, 8, &[2, 65, 66, 0, 0], 1, 2) && is_at(0, 8, &[0], 1, 0));
+    check_that(is_at(1, 32, &[0, 0, 0, 0, 16, 130], 5, 1) && is_at(1, 40, &[1, 0, 0, 0, 0, 16, 130, 0], 6, 1));
+    // DATA has no priority.
+    check_that(is_at(0, 32, &[1, 2], 0, 2));
+    // All padding, and one byte too much of it.
+    check_that(is_at(0, 8, &[2, 0, 0], 1, 0) && is_cut(0, 8, &[3, 0, 0], Fault::Protocol));
+    check_that(is_cut(1, 40, &[2, 0, 0, 0, 0, 16, 130], Fault::Protocol));
+    // `check` refuses these by their heads.
+    check_that(is_cut(0, 8, b"", Fault::FrameSize) && is_cut(1, 40, &[0, 0, 0, 0, 16], Fault::FrameSize));
+}

@@ -5,9 +5,9 @@ pub mod Stable
 pub mod Allows
 
 from RattleGenerated.Prelude use
-    Bool, List, cond, eqb, false, leb, length, ltb, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌/◌, ◌||◌
+    Bool, List, cond, eqb, false, leb, length, ltb, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌||◌
 from native.List use get_or
-from Rattle.h2frame.types use Check, Fault, Frame, Head
+from Rattle.h2frame.types use Check, Content, Fault, Frame, Head
 
 -- Byte `i` of a buffer (0 past its end, which no answer below depends on).
 abbrev pub byte : List ℕ → ℕ → ℕ
@@ -87,3 +87,28 @@ finish max size (Head.Complete len kind flags stream) =
 
 abbrev pub parse_frame : ℕ → List ℕ → Frame
 parse_frame max buf = finish max (length buf) (parse_head buf)
+
+-- ---- the payload of DATA, HEADERS and CONTINUATION
+
+-- Sections 6.1 and 6.2: with PADDED, DATA and HEADERS start with a byte that
+-- is the length of the padding at their end. CONTINUATION has none.
+abbrev pub is_padded : ℕ → ℕ → Bool
+is_padded kind flags = leb kind 1 && eqb (padding flags) 1
+
+-- How many bytes come before the content: that byte, and then, with PRIORITY,
+-- the five of the priority of HEADERS, which mean nothing any more.
+abbrev pub front : ℕ → ℕ → ℕ
+front kind flags = cond (is_padded kind flags) 1 0 + cond (eqb kind 1) (priority flags) 0
+
+abbrev pub pad_length : ℕ → ℕ → List ℕ → ℕ
+pad_length kind flags payload = cond (is_padded kind flags && ltb 0 (length payload)) (byte payload 0) 0
+
+-- A padding that is longer than what is left is a PROTOCOL_ERROR. A payload
+-- without room for what its flags say is a FRAME_SIZE_ERROR, as for `check`.
+abbrev pub content : ℕ → ℕ → List ℕ → Content
+content kind flags payload =
+  cond (leb (front kind flags) (length payload))
+    (cond (leb (pad_length kind flags payload) (length payload - front kind flags))
+      (Content.At (front kind flags) (length payload - front kind flags - pad_length kind flags payload))
+      (Content.Bad Fault.Protocol))
+    (Content.Bad Fault.FrameSize)
