@@ -1060,7 +1060,8 @@ any other. So the same proven functions still decide what is a valid request:
 | route and values of the path | `dispatch_indexed`, `param`, `check_value` | the same |
 | head of the answer | `push_status`, `push_field`, `push_content_length` | only to check it; `h2` writes the bytes |
 
-What this does not show: that the client sent what `h2` has decoded.
+What this does not show: that the client sent what `h2` has decoded
+([plan](../docs/study-h2-crate.md#the-plan) to close that gap).
 
 - **Settings**: `HTTP2=false` turns it off without a new build. `HTTP2_MAX_STREAMS` (100) is how
   many requests of one connection are worked on at once.
